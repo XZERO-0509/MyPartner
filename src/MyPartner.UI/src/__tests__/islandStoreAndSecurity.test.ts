@@ -1,0 +1,364 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ALLOWED_BRIDGE_COMMANDS,
+  type BridgeCommandType,
+  type BridgeResponse,
+  type HostPushMessage,
+} from '../bridge/types';
+import { createHostBridge } from '../bridge/hostBridge';
+import { startHitRectReporting } from '../bridge/hitRectReporter';
+import { createIslandStore } from '../state/islandStore';
+import { parseSafeMarkdown } from '../utils/safeMarkdown';
+
+describe('bridge contract & hostBridge', () => {
+  it('defines the exact 23 allowlisted commands from BridgeSecurityGuard', () => {
+    const expected = [
+      'island:setHitRects',
+      'island:requestFocus',
+      'island:releaseFocus',
+      'media:control',
+      'audio:setVolume',
+      'audio:toggleMute',
+      'display:setBrightness',
+      'shelf:startDragOut',
+      'shelf:openFile',
+      'shelf:revealFile',
+      'shelf:removeItem',
+      'shelf:pickFiles',
+      'clipboard:copyItem',
+      'clipboard:togglePin',
+      'clipboard:deleteItem',
+      'clipboard:clearUnpinned',
+      'data:crud',
+      'calendar:importIcs',
+      'app:openSettingsWindow',
+      'app:setStartup',
+      'app:exportBackup',
+      'app:importBackup',
+      'app:openExternalLink',
+    ];
+    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(23);
+    expect([...ALLOWED_BRIDGE_COMMANDS].sort()).toEqual([...expected].sort());
+  });
+
+  it('correlates WebView2 postMessage request/response and dispatches push events', async () => {
+    const listeners = new Set<(event: { data: unknown }) => void>();
+    const posted: Array<{ id?: string; type: string; payload: unknown }> = [];
+    const mockWebView = {
+      postMessage: (message: unknown) => {
+        const envelope = message as { id?: string; type: string; payload: unknown };
+        posted.push(envelope);
+        const response: BridgeResponse<{ volume: number }> = {
+          id: envelope.id,
+          type: envelope.type,
+          ok: true,
+          data: { volume: 0.75 },
+        };
+        queueMicrotask(() => {
+          listeners.forEach((cb) => cb({ data: response }));
+        });
+      },
+      addEventListener: (_type: 'message', listener: (event: { data: unknown }) => void) => {
+        listeners.add(listener);
+      },
+      removeEventListener: (_type: 'message', listener: (event: { data: unknown }) => void) => {
+        listeners.delete(listener);
+      },
+    };
+
+    const bridge = createHostBridge({ webview: mockWebView });
+    const pushed: HostPushMessage[] = [];
+    const unsubscribe = bridge.subscribe((msg) => pushed.push(msg));
+
+    const res = await bridge.send('audio:setVolume', { volume: 0.75 });
+    expect(res.ok).toBe(true);
+    expect(res.data).toEqual({ volume: 0.75 });
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.type).toBe('audio:setVolume');
+
+    listeners.forEach((cb) =>
+      cb({
+        data: JSON.stringify({
+          type: 'fullscreen:state',
+          payload: { isFullscreen: true },
+        }),
+      }),
+    );
+
+    expect(pushed).toEqual([
+      {
+        type: 'fullscreen:state',
+        payload: { isFullscreen: true },
+      },
+    ]);
+
+    unsubscribe();
+    bridge.dispose();
+  });
+
+  it('rejects commands outside the allowlist client-side', async () => {
+    const bridge = createHostBridge({ webview: null });
+    await expect(
+      bridge.send('shell:exec' as unknown as BridgeCommandType, {} as never),
+    ).rejects.toThrow(/not in the bridge allowlist/i);
+    bridge.dispose();
+  });
+});
+
+describe('islandStore state machine', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('debounces hover open at 220ms and pauses leave collapse while typing', () => {
+    const sendSpy = vi.fn().mockResolvedValue({ ok: true, type: 'island:requestFocus' });
+    const store = createIslandStore({ sendCommand: sendSpy });
+
+    store.getState().onMouseEnterPill();
+    vi.advanceTimersByTime(150);
+    expect(store.getState().mode).toBe('idle');
+    vi.advanceTimersByTime(80);
+    expect(store.getState().mode).toBe('expanded');
+
+    store.getState().setTyping(true);
+    expect(sendSpy).toHaveBeenCalledWith('island:requestFocus', {});
+
+    store.getState().onMouseLeavePill();
+    vi.advanceTimersByTime(500);
+    expect(store.getState().mode).toBe('expanded');
+
+    store.getState().setTyping(false);
+    expect(sendSpy).toHaveBeenCalledWith('island:releaseFocus', {});
+
+    vi.advanceTimersByTime(300);
+    expect(store.getState().mode).toBe('idle');
+  });
+
+  it('interrupts active transient HUD smoothly on rapid updates without dropping back early', () => {
+    const store = createIslandStore();
+    store.getState().pushTransient({ kind: 'volume', label: '50%', value: 0.5 });
+    expect(store.getState().mode).toBe('transient');
+
+    vi.advanceTimersByTime(1500);
+    store.getState().pushTransient({ kind: 'volume', label: '60%', value: 0.6 });
+    vi.advanceTimersByTime(1000);
+
+    expect(store.getState().mode).toBe('transient');
+    expect(store.getState().transient?.label).toBe('60%');
+
+    vi.advanceTimersByTime(1300);
+    expect(store.getState().mode).toBe('idle');
+    expect(store.getState().transient).toBeNull();
+  });
+
+  it('resolves all 6 modes, activity priority tiers, secondary cycling, and fullscreen suppression', () => {
+    const store = createIslandStore();
+    expect(store.getState().mode).toBe('idle');
+
+    store.getState().setActivities([
+      { id: 'media-1', kind: 'Media', title: 'Song', isActive: true, isPaused: false },
+    ]);
+    expect(store.getState().mode).toBe('compact');
+    expect(store.getState().primaryActivity?.id).toBe('media-1');
+
+    store.getState().setActivities([
+      { id: 'media-1', kind: 'Media', title: 'Song', isActive: true, isPaused: false },
+      { id: 'pomo-1', kind: 'Pomodoro', title: 'Focus', isActive: true, remainingSeconds: 1200 },
+      { id: 'agenda-1', kind: 'Agenda', title: 'Standup', isActive: true, remainingSeconds: 300 },
+    ]);
+    expect(store.getState().mode).toBe('split');
+    expect(store.getState().primaryActivity?.id).toBe('pomo-1');
+    expect(store.getState().secondaryActivity?.id).toBe('media-1');
+
+    store.getState().cycleSecondary(1);
+    expect(store.getState().secondaryCycleIndex).toBe(1);
+    expect(store.getState().secondaryActivity?.id).toBe('agenda-1');
+
+    // Fullscreen hides island and suppresses visual transients
+    store.getState().setFullscreen(true);
+    expect(store.getState().mode).toBe('hidden');
+    store.getState().pushTransient({ kind: 'volume', label: '80%', value: 0.8 });
+    expect(store.getState().mode).toBe('hidden');
+
+    // Summoning over fullscreen expands, and collapsing returns cleanly to hidden
+    store.getState().summonOverFullscreen();
+    expect(store.getState().mode).toBe('expanded');
+    store.getState().collapse();
+    expect(store.getState().mode).toBe('hidden');
+  });
+
+  it('returns from transient back to active compact/split mode and locks collapse while pinned or dragging', () => {
+    const store = createIslandStore();
+    store.getState().setActivities([
+      { id: 'timer-1', kind: 'Timer', title: 'Tea', isActive: true, remainingSeconds: 180 },
+    ]);
+    expect(store.getState().mode).toBe('compact');
+
+    store.getState().pushTransient({ kind: 'brightness', label: '70%', value: 0.7 });
+    expect(store.getState().mode).toBe('transient');
+    vi.advanceTimersByTime(2200);
+    expect(store.getState().mode).toBe('compact');
+
+    store.getState().expand('notes');
+    expect(store.getState().mode).toBe('expanded');
+    store.getState().setPinned(true);
+    store.getState().onMouseLeavePill();
+    vi.advanceTimersByTime(500);
+    expect(store.getState().mode).toBe('expanded');
+
+    store.getState().setDragging(true);
+    store.getState().setPinned(false);
+    vi.advanceTimersByTime(500);
+    expect(store.getState().mode).toBe('expanded');
+
+    store.getState().setDragging(false);
+    vi.advanceTimersByTime(300);
+    expect(store.getState().mode).toBe('compact');
+  });
+
+  it('applies host push messages including media:state, privacy:state, and privacyMode toggle', () => {
+    const store = createIslandStore();
+    store.getState().applyHostMessage({
+      type: 'media:state',
+      payload: {
+        status: 'playing',
+        title: 'Midnight City',
+        artist: 'M83',
+        positionSec: 12,
+        durationSec: 243,
+      },
+    });
+    expect(store.getState().mode).toBe('compact');
+    expect(store.getState().primaryActivity?.title).toBe('Midnight City');
+
+    store.getState().applyHostMessage({
+      type: 'privacy:state',
+      payload: { cameraActive: true, cameraApps: ['Teams'], micActive: false, micApps: [] },
+    });
+    expect(store.getState().privacy.cameraActive).toBe(true);
+
+    store.getState().applyHostMessage({
+      type: 'island:command',
+      payload: { command: 'setPrivacyMode', enabled: true },
+    });
+    expect(store.getState().privacyMode).toBe(true);
+  });
+});
+
+describe('hitRectReporter', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.replaceChildren();
+  });
+
+  it('emits island:setHitRects only when rounded coordinates change by >= 1px', () => {
+    const el = document.createElement('div');
+    el.setAttribute('data-island-hit', 'pill');
+    el.setAttribute('data-island-radius', '16');
+    document.body.appendChild(el);
+
+    let currentRect = { left: 100.2, top: 10.1, width: 126.4, height: 32.3 };
+    el.getBoundingClientRect = () =>
+      ({
+        left: currentRect.left,
+        top: currentRect.top,
+        width: currentRect.width,
+        height: currentRect.height,
+        right: currentRect.left + currentRect.width,
+        bottom: currentRect.top + currentRect.height,
+        x: currentRect.left,
+        y: currentRect.top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    const sendSpy = vi.fn().mockResolvedValue({ ok: true, type: 'island:setHitRects' });
+    const reporter = startHitRectReporting(document.body, sendSpy);
+
+    vi.runOnlyPendingTimers();
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect(sendSpy).toHaveBeenLastCalledWith('island:setHitRects', {
+      rects: [{ x: 100, y: 10, width: 126, height: 32, cornerRadius: 16 }],
+    });
+
+    // Subpixel jitter (< 1px change after rounding) should NOT emit
+    currentRect = { left: 100.4, top: 10.4, width: 126.1, height: 32.4 };
+    reporter.scheduleMeasure();
+    vi.runOnlyPendingTimers();
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+
+    // >= 1px change MUST emit
+    currentRect = { left: 101.2, top: 10.1, width: 220.0, height: 36.0 };
+    reporter.scheduleMeasure();
+    vi.runOnlyPendingTimers();
+    expect(sendSpy).toHaveBeenCalledTimes(2);
+    expect(sendSpy).toHaveBeenLastCalledWith('island:setHitRects', {
+      rects: [{ x: 101, y: 10, width: 220, height: 36, cornerRadius: 16 }],
+    });
+
+    // Removing hit elements clears rects so C# host restores full click-through
+    el.remove();
+    reporter.scheduleMeasure();
+    vi.runOnlyPendingTimers();
+    expect(sendSpy).toHaveBeenCalledTimes(3);
+    expect(sendSpy).toHaveBeenLastCalledWith('island:setHitRects', { rects: [] });
+
+    reporter.stop();
+  });
+});
+
+describe('safeMarkdown & strict CSP', () => {
+  it('blocks raw HTML and javascript: links in safeMarkdown', () => {
+    const blocks = parseSafeMarkdown(
+      '<img src=x onerror=alert(1)> [bad](javascript:alert(1)) [ok](https://example.com)',
+    );
+    const serialized = JSON.stringify(blocks);
+    expect(serialized).not.toContain('javascript:');
+    expect(serialized).toContain('https://example.com');
+  });
+
+  it('rejects file:, data:, ms-settings:, and whitespace-obfuscated schemes while keeping markdown formatting', () => {
+    const blocks = parseSafeMarkdown(
+      [
+        '# Heading **Bold**',
+        '',
+        '- [win](ms-settings:privacy) and [local](file:///C:/Windows/win.ini)',
+        '- [obf](jav\tascript:alert(1)) and [valid](http://localhost:5173/docs)',
+        '',
+        '```ts',
+        'const safe = "<script>alert(1)</script>";',
+        '```',
+      ].join('\n'),
+    );
+    const serialized = JSON.stringify(blocks);
+    expect(serialized).not.toContain('ms-settings:');
+    expect(serialized).not.toContain('file:');
+    expect(serialized).not.toContain('javascript');
+    expect(serialized).toContain('http://localhost:5173/docs');
+    expect(blocks.some((b) => b.type === 'heading')).toBe(true);
+    expect(blocks.some((b) => b.type === 'list')).toBe(true);
+    expect(blocks.some((b) => b.type === 'code')).toBe(true);
+  });
+
+  it('enforces the exact strict connect-src none CSP meta tag in island.html and settings.html', () => {
+    const expectedCsp =
+      "default-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline';";
+    const currentDir = dirname(fileURLToPath(import.meta.url));
+    const uiRoot = resolve(currentDir, '../..');
+    const islandHtml = readFileSync(resolve(uiRoot, 'island.html'), 'utf8');
+    const settingsHtml = readFileSync(resolve(uiRoot, 'settings.html'), 'utf8');
+
+    expect(islandHtml).toContain(expectedCsp);
+    expect(settingsHtml).toContain(expectedCsp);
+  });
+});

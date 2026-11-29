@@ -1,0 +1,483 @@
+/**
+ * Typed WebView2 JSON bridge contract matching MyPartner.Core (BridgeEnvelope, HostCommandDispatcher,
+ * BridgeSecurityGuard, ActivityPriorityEngine, HitTestGeometry, and Repository Models).
+ */
+
+export const ALLOWED_BRIDGE_COMMANDS = [
+  'island:setHitRects',
+  'island:requestFocus',
+  'island:releaseFocus',
+  'media:control',
+  'audio:setVolume',
+  'audio:toggleMute',
+  'display:setBrightness',
+  'shelf:startDragOut',
+  'shelf:openFile',
+  'shelf:revealFile',
+  'shelf:removeItem',
+  'shelf:pickFiles',
+  'clipboard:copyItem',
+  'clipboard:togglePin',
+  'clipboard:deleteItem',
+  'clipboard:clearUnpinned',
+  'data:crud',
+  'calendar:importIcs',
+  'app:openSettingsWindow',
+  'app:setStartup',
+  'app:exportBackup',
+  'app:importBackup',
+  'app:openExternalLink',
+] as const;
+
+export type BridgeCommandType = (typeof ALLOWED_BRIDGE_COMMANDS)[number];
+
+export const ALLOWED_BRIDGE_COMMAND_SET: ReadonlySet<string> = new Set<string>(
+  ALLOWED_BRIDGE_COMMANDS,
+);
+
+export interface BridgeEnvelope<TPayload extends object = Record<string, unknown>> {
+  id?: string;
+  type: string;
+  payload: TPayload;
+}
+
+export interface BridgeResponse<TData = unknown> {
+  id?: string | null;
+  type: string;
+  ok: boolean;
+  data?: TData;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+}
+
+export interface HitRectDip {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  cornerRadius?: number;
+}
+
+export interface ChecklistItem {
+  id: number;
+  text: string;
+  completed: boolean;
+  isFocusTask: boolean;
+  sortOrder: number;
+  createdAt: string;
+  completedAt?: string | null;
+}
+
+export interface PomodoroSession {
+  id: number;
+  taskId?: number | null;
+  phase: string;
+  durationSec: number;
+  completed: boolean;
+  startedAt: string;
+  endedAt?: string | null;
+}
+
+export interface PomodoroStats {
+  totalSessions: number;
+  completedSessions: number;
+  totalFocusSeconds: number;
+  todayFocusSeconds: number;
+  weekFocusSeconds: number;
+}
+
+export interface TimerAlarmItem {
+  id: number;
+  kind: 'timer' | 'alarm' | string;
+  label: string;
+  durationSec?: number | null;
+  targetTime?: string | null;
+  recurrenceJson?: string | null;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface ScratchpadNote {
+  id: number;
+  title: string;
+  content: string;
+  pinned: boolean;
+  updatedAt: string;
+}
+
+export interface CalendarEvent {
+  id: number;
+  title: string;
+  notes: string;
+  startAt: string;
+  endAt: string;
+  recurrence: string;
+  reminderMinutes: number;
+  source: 'local' | 'ics' | string;
+  externalUid?: string | null;
+  createdAt?: string | null;
+}
+
+export interface CalendarOccurrence {
+  event: CalendarEvent;
+  startAt: string;
+  endAt: string;
+}
+
+export interface FileShelfItem {
+  id: number;
+  filePath: string;
+  displayName: string;
+  fileSize: number;
+  addedAt: string;
+}
+
+export interface ClipboardEntry {
+  id: number;
+  contentType: 'text' | 'image' | string;
+  textContent?: string | null;
+  imagePath?: string | null;
+  pinned: boolean;
+  createdAt: string;
+}
+
+export interface BackupImportResult {
+  success: boolean;
+  importedSettings: number;
+  importedCalendarEvents: number;
+  importedChecklistItems: number;
+  importedScratchpadNotes: number;
+  importedTimersAlarms: number;
+  importedShelfItems: number;
+  skippedReasons: string[];
+  errorMessage?: string | null;
+}
+
+export type LiveActivityKind =
+  | 'Alarm'
+  | 'Reminder'
+  | 'Pomodoro'
+  | 'Timer'
+  | 'Stopwatch'
+  | 'Media'
+  | 'Agenda'
+  | 'SystemPulse';
+
+export interface LiveActivity {
+  id: string;
+  kind: LiveActivityKind;
+  title: string;
+  subtitle?: string | null;
+  isActive: boolean;
+  isPaused?: boolean;
+  isActionableAlert?: boolean;
+  triggerAt?: string | null;
+  remainingSeconds?: number | null;
+}
+
+export type IslandMode =
+  | 'hidden'
+  | 'idle'
+  | 'compact'
+  | 'split'
+  | 'transient'
+  | 'expanded';
+
+export type IslandTabId = 'live' | 'focus' | 'agenda' | 'notes' | 'shelf' | 'system';
+
+export type TransientHudKind =
+  | 'volume'
+  | 'brightness'
+  | 'battery'
+  | 'bluetooth'
+  | 'keyState'
+  | 'wellness'
+  | 'notification';
+
+export interface TransientHudItem {
+  kind: TransientHudKind;
+  label?: string;
+  value?: number;
+  muted?: boolean;
+  charging?: boolean;
+  deviceName?: string;
+  appName?: string;
+  title?: string;
+  body?: string;
+  durationMs?: number;
+}
+
+export interface MediaStatePayload {
+  status: 'playing' | 'paused' | 'stopped' | string;
+  title: string;
+  artist: string;
+  albumArtDataUrl?: string | null;
+  accentColor?: string | null;
+  positionSec: number;
+  durationSec: number;
+}
+
+export interface PrivacyStatePayload {
+  cameraActive: boolean;
+  cameraApps: string[];
+  micActive: boolean;
+  micApps: string[];
+}
+
+export interface SystemPulsePayload {
+  cpuPercent: number;
+  ramUsedGb: number;
+  ramTotalGb: number;
+  batteryPercent: number;
+  isCharging: boolean;
+  netUpKbps: number;
+  netDownKbps: number;
+}
+
+export type IslandStyle = 'pill' | 'notch';
+export type IdleDisplayMode = 'minimal' | 'clock' | 'clockPulse';
+export type AnimationFeel = 'snappy' | 'balanced' | 'soft';
+export type TriggerMode = 'hoverAndClick' | 'clickOnly';
+
+export interface SettingsSnapshot {
+  style: IslandStyle;
+  scalePercent: number;
+  topMarginPx: number;
+  rimIntensity: number;
+  ambientGlow: boolean;
+  idleDisplay: IdleDisplayMode;
+  animationFeel: AnimationFeel;
+  targetMonitorId: string;
+  triggerMode: TriggerMode;
+  hoverOpenDelayMs: number;
+  leaveCollapseDelayMs: number;
+  fullscreenAutoHide: boolean;
+  wakeOnAlarm: boolean;
+  privacyMode: boolean;
+  dndMode: boolean;
+  clipboardCapturePaused: boolean;
+  clipboardMaxUnpinned: number;
+  clipboardClearOnLock: boolean;
+  pomodoroFocusMinutes: number;
+  pomodoroShortBreakMinutes: number;
+  pomodoroLongBreakMinutes: number;
+  pomodoroCyclesBeforeLongBreak: number;
+  pomodoroAutoPauseMedia: boolean;
+  wellnessWaterMinutes: number;
+  wellnessEyeBreakMinutes: number;
+  wellnessStretchMinutes: number;
+  notificationsBridgeEnabled: boolean;
+  mutedNotificationApps: string[];
+  startupEnabled: boolean;
+}
+
+export const DEFAULT_SETTINGS: SettingsSnapshot = {
+  style: 'pill',
+  scalePercent: 100,
+  topMarginPx: 10,
+  rimIntensity: 12,
+  ambientGlow: true,
+  idleDisplay: 'minimal',
+  animationFeel: 'balanced',
+  targetMonitorId: 'primary',
+  triggerMode: 'hoverAndClick',
+  hoverOpenDelayMs: 220,
+  leaveCollapseDelayMs: 300,
+  fullscreenAutoHide: true,
+  wakeOnAlarm: false,
+  privacyMode: false,
+  dndMode: false,
+  clipboardCapturePaused: false,
+  clipboardMaxUnpinned: 20,
+  clipboardClearOnLock: false,
+  pomodoroFocusMinutes: 25,
+  pomodoroShortBreakMinutes: 5,
+  pomodoroLongBreakMinutes: 15,
+  pomodoroCyclesBeforeLongBreak: 4,
+  pomodoroAutoPauseMedia: false,
+  wellnessWaterMinutes: 45,
+  wellnessEyeBreakMinutes: 20,
+  wellnessStretchMinutes: 60,
+  notificationsBridgeEnabled: true,
+  mutedNotificationApps: [],
+  startupEnabled: false,
+};
+
+export type DataCrudPayload =
+  | { entity: 'settings'; action: 'getAll' }
+  | { entity: 'settings'; action: 'get' | 'delete'; key: string }
+  | { entity: 'settings'; action: 'set'; key: string; value: unknown }
+  | { entity: 'checklist'; action: 'list' }
+  | { entity: 'checklist'; action: 'create' | 'add'; text: string; sortOrder?: number }
+  | {
+      entity: 'checklist';
+      action: 'update';
+      id: number;
+      text: string;
+      completed: boolean;
+      sortOrder: number;
+    }
+  | { entity: 'checklist'; action: 'delete' | 'setFocus'; id: number }
+  | { entity: 'pomodoro'; action: 'list' }
+  | { entity: 'pomodoro'; action: 'stats'; now?: string }
+  | {
+      entity: 'pomodoro';
+      action: 'log' | 'create';
+      phase: string;
+      durationSec: number;
+      completed: boolean;
+      taskId?: number | null;
+      startedAt?: string;
+      endedAt?: string;
+    }
+  | { entity: 'timerAlarm' | 'timersAlarms'; action: 'list' }
+  | { entity: 'timerAlarm' | 'timersAlarms'; action: 'get' | 'delete'; id: number }
+  | {
+      entity: 'timerAlarm' | 'timersAlarms';
+      action: 'create';
+      kind: string;
+      label?: string;
+      durationSec?: number | null;
+      targetTime?: string | null;
+      recurrenceJson?: string | null;
+      enabled?: boolean;
+    }
+  | {
+      entity: 'timerAlarm' | 'timersAlarms';
+      action: 'update';
+      id: number;
+      label?: string;
+      durationSec?: number | null;
+      targetTime?: string | null;
+      recurrenceJson?: string | null;
+      enabled?: boolean;
+    }
+  | { entity: 'scratchpad'; action: 'list' }
+  | { entity: 'scratchpad'; action: 'get' | 'delete'; id: number }
+  | {
+      entity: 'scratchpad';
+      action: 'create';
+      title?: string;
+      content?: string;
+      pinned?: boolean;
+    }
+  | {
+      entity: 'scratchpad';
+      action: 'update';
+      id: number;
+      title?: string;
+      content?: string;
+      pinned?: boolean;
+    }
+  | { entity: 'calendar'; action: 'list' | 'occurrences'; from?: string; to?: string }
+  | { entity: 'calendar'; action: 'get' | 'delete'; id: number }
+  | {
+      entity: 'calendar';
+      action: 'create' | 'update' | 'upsert';
+      id?: number;
+      title: string;
+      notes?: string;
+      startAt: string;
+      endAt: string;
+      recurrence?: string;
+      reminderMinutes?: number;
+      source?: string;
+      externalUid?: string | null;
+    }
+  | { entity: 'shelf'; action: 'list' }
+  | { entity: 'clipboard'; action: 'list' };
+
+export interface BridgeCommandPayloadMap {
+  'island:setHitRects': { rects: HitRectDip[] };
+  'island:requestFocus': Record<string, never>;
+  'island:releaseFocus': Record<string, never>;
+  'media:control':
+    | { action: 'playPause' | 'next' | 'previous' }
+    | { action: 'seek'; positionSec: number };
+  'audio:setVolume': { volume: number };
+  'audio:toggleMute': Record<string, never>;
+  'display:setBrightness': { brightness: number };
+  'shelf:startDragOut': { itemId: number };
+  'shelf:openFile': { itemId: number };
+  'shelf:revealFile': { itemId: number };
+  'shelf:removeItem': { itemId: number };
+  'shelf:pickFiles': Record<string, never>;
+  'clipboard:copyItem': { itemId: number };
+  'clipboard:togglePin': { itemId: number };
+  'clipboard:deleteItem': { itemId: number };
+  'clipboard:clearUnpinned': Record<string, never>;
+  'data:crud': DataCrudPayload;
+  'calendar:importIcs': { icsContent?: string };
+  'app:openSettingsWindow': Record<string, never>;
+  'app:setStartup': { enabled: boolean };
+  'app:exportBackup': Record<string, never>;
+  'app:importBackup': { json?: string };
+  'app:openExternalLink': { url: string };
+}
+
+export interface BridgeCommandResponseMap {
+  'island:setHitRects': { count: number };
+  'island:requestFocus': undefined;
+  'island:releaseFocus': undefined;
+  'media:control': undefined;
+  'audio:setVolume': { volume: number };
+  'audio:toggleMute': undefined;
+  'display:setBrightness': { brightness: number };
+  'shelf:startDragOut': undefined;
+  'shelf:openFile': { action: string };
+  'shelf:revealFile': undefined;
+  'shelf:removeItem': { removed: boolean };
+  'shelf:pickFiles': { items: FileShelfItem[]; skipped: string[] };
+  'clipboard:copyItem': undefined;
+  'clipboard:togglePin': ClipboardEntry;
+  'clipboard:deleteItem': { deleted: boolean };
+  'clipboard:clearUnpinned': { deleted: number };
+  'data:crud': unknown;
+  'calendar:importIcs': {
+    importedCount: number;
+    truncated?: boolean;
+    warnings?: string[];
+    cancelled?: boolean;
+  };
+  'app:openSettingsWindow': undefined;
+  'app:setStartup': { enabled: boolean };
+  'app:exportBackup': { savedPath?: string | null; json: string };
+  'app:importBackup': BackupImportResult | { cancelled: true };
+  'app:openExternalLink': undefined;
+}
+
+export type IslandHostCommandName =
+  | 'toggleExpand'
+  | 'toggleHide'
+  | 'openTab'
+  | 'setDnd'
+  | 'setPrivacyMode'
+  | 'summonOverFullscreen';
+
+export type HostPushMessage =
+  | {
+      type: 'app:bootstrap';
+      payload: {
+        settings?: Partial<SettingsSnapshot>;
+        monitors?: Array<{ id: string; name: string; isPrimary: boolean }>;
+        activities?: LiveActivity[];
+        shelfItems?: FileShelfItem[];
+        clipboardEntries?: ClipboardEntry[];
+      };
+    }
+  | {
+      type: 'island:command';
+      payload: {
+        command: IslandHostCommandName;
+        tab?: IslandTabId;
+        enabled?: boolean;
+      };
+    }
+  | { type: 'media:state'; payload: MediaStatePayload }
+  | { type: 'hud:transient'; payload: TransientHudItem }
+  | { type: 'privacy:state'; payload: PrivacyStatePayload }
+  | { type: 'system:pulse'; payload: SystemPulsePayload }
+  | { type: 'shelf:dragState'; payload: { isDraggingOverDesktopTop: boolean } }
+  | { type: 'shelf:updated'; payload: { items: FileShelfItem[] } }
+  | { type: 'clipboard:updated'; payload: { items: ClipboardEntry[] } }
+  | { type: 'fullscreen:state'; payload: { isFullscreen: boolean } };
