@@ -170,7 +170,12 @@ export const focusEngineStore = createStore<FocusEngineState>((set, get) => {
       s.startedAtIso,
     );
 
-    const cyclesLimit = Math.max(1, islandStore.getState().settings.pomodoroCyclesBeforeLongBreak || 4);
+    const { settings, media } = islandStore.getState();
+    if (settings.pomodoroAutoPauseMedia && media?.status === 'playing') {
+      void hostBridge.send('media:control', { action: 'playPause' }).catch(() => {});
+    }
+
+    const cyclesLimit = Math.max(1, settings.pomodoroCyclesBeforeLongBreak || 4);
     let nextPhase: PomodoroPhase = 'focus';
     let nextCycleCount = s.cycleCount;
 

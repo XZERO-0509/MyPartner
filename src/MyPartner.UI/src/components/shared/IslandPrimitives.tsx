@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Disc3 } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
 import type { MediaStatePayload, PrivacyStatePayload } from '../../bridge/types';
+import { islandStore } from '../../state/islandStore';
 import {
   DEFAULT_MEDIA_ACCENT,
   extractDominantColorFromDataUrl,
@@ -33,18 +34,12 @@ export function useResolvedMediaAccent(media: MediaStatePayload | null): string 
   return direct ?? (media?.albumArtDataUrl ? extracted : DEFAULT_MEDIA_ACCENT);
 }
 
-let cachedVolumeLevel = 0.5;
-
-export function syncCachedVolume(volume: number | undefined): void {
-  if (typeof volume === 'number' && Number.isFinite(volume)) {
-    cachedVolumeLevel = Math.max(0, Math.min(1, volume));
-  }
-}
-
 export function stepVolumeByWheel(deltaY: number): void {
-  const step = deltaY < 0 ? 0.05 : -0.05;
-  cachedVolumeLevel = Math.round(Math.max(0, Math.min(1, cachedVolumeLevel + step)) * 100) / 100;
-  void hostBridge.send('audio:setVolume', { volume: cachedVolumeLevel }).catch(() => {});
+  const stepPct = deltaY < 0 ? 5 : -5;
+  const currentPct = islandStore.getState().volumePercent;
+  const nextPct = Math.round(Math.max(0, Math.min(100, currentPct + stepPct)));
+  islandStore.getState().setVolumeState(nextPct, false);
+  void hostBridge.send('audio:setVolume', { volume: nextPct / 100 }).catch(() => {});
 }
 
 export function PrivacyDots({

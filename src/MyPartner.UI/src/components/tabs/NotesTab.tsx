@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckSquare,
   Edit3,
@@ -151,8 +151,65 @@ export function NotesTab() {
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
   const [newTaskText, setNewTaskText] = useState('');
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
+  const latestDraftRef = useRef<{ noteId: number | null; content: string; dirty: boolean }>({
+    noteId: null,
+    content: '',
+    dirty: false,
+  });
+
+  const persistNoteContent = useCallback(async (noteId: number | null, content: string) => {
+    if (noteId === null) {
+      if (!content.trim()) {
+        return;
+      }
+      const res = await hostBridge.send('data:crud', {
+        entity: 'scratchpad',
+        action: 'create',
+        title: 'Quick Note',
+        content,
+        pinned: true,
+      });
+      if (isMountedRef.current && res.ok && res.data && typeof res.data === 'object') {
+        const created = res.data as ScratchpadNote;
+        setNotes((prev) => [created, ...prev]);
+        setActiveNoteId(created.id);
+        latestDraftRef.current = {
+          noteId: created.id,
+          content: created.content,
+          dirty: false,
+        };
+      }
+      return;
+    }
+
+    const res = await hostBridge.send('data:crud', {
+      entity: 'scratchpad',
+      action: 'update',
+      id: noteId,
+      content,
+    });
+    if (isMountedRef.current && res.ok && res.data && typeof res.data === 'object') {
+      const updated = res.data as ScratchpadNote;
+      setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+    }
+  }, []);
+
+  const flushPendingSave = useCallback(async () => {
+    if (saveTimerRef.current !== null) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = latestDraftRef.current;
+    if (!pending.dirty) {
+      return;
+    }
+    latestDraftRef.current = { ...pending, dirty: false };
+    await persistNoteContent(pending.noteId, pending.content);
+  }, [persistNoteContent]);
 
   useEffect(() => {
+    isMountedRef.current = true;
     let cancelled = false;
 
     const loadAll = async () => {
@@ -172,6 +229,7 @@ export function NotesTab() {
         if (first) {
           setActiveNoteId(first.id);
           setDraftContent(first.content);
+          latestDraftRef.current = { noteId: first.id, content: first.content, dirty: false };
         }
       }
 
@@ -183,62 +241,44 @@ export function NotesTab() {
     void loadAll();
     return () => {
       cancelled = true;
-      if (saveTimerRef.current !== null) {
-        clearTimeout(saveTimerRef.current);
-      }
+      isMountedRef.current = false;
+      void flushPendingSave();
       if (islandStore.getState().isTyping) {
         setTyping(false);
       }
     };
-  }, [setTyping]);
+  }, [flushPendingSave, setTyping]);
 
   const activeNote = notes.find((n) => n.id === activeNoteId) ?? null;
 
-  const persistNoteContent = async (noteId: number | null, content: string) => {
-    if (noteId === null) {
-      if (!content.trim()) {
-        return;
-      }
-      const res = await hostBridge.send('data:crud', {
-        entity: 'scratchpad',
-        action: 'create',
-        title: 'Quick Note',
-        content,
-        pinned: true,
-      });
-      if (res.ok && res.data && typeof res.data === 'object') {
-        const created = res.data as ScratchpadNote;
-        setNotes((prev) => [created, ...prev]);
-        setActiveNoteId(created.id);
-      }
-      return;
-    }
-
-    const res = await hostBridge.send('data:crud', {
-      entity: 'scratchpad',
-      action: 'update',
-      id: noteId,
-      content,
-    });
-    if (res.ok && res.data && typeof res.data === 'object') {
-      const updated = res.data as ScratchpadNote;
-      setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
-    }
-  };
-
   const handleNoteChange = (nextText: string) => {
     setDraftContent(nextText);
+    latestDraftRef.current = {
+      noteId: activeNoteId,
+      content: nextText,
+      dirty: true,
+    };
     if (saveTimerRef.current !== null) {
       clearTimeout(saveTimerRef.current);
     }
-    const targetId = activeNoteId;
     saveTimerRef.current = setTimeout(() => {
       saveTimerRef.current = null;
-      void persistNoteContent(targetId, nextText);
+      void flushPendingSave();
     }, 350);
   };
 
+  const handleSelectNote = async (note: ScratchpadNote) => {
+    if (note.id === activeNoteId) {
+      return;
+    }
+    await flushPendingSave();
+    setActiveNoteId(note.id);
+    setDraftContent(note.content);
+    latestDraftRef.current = { noteId: note.id, content: note.content, dirty: false };
+  };
+
   const handleCreateNote = async () => {
+    await flushPendingSave();
     const res = await hostBridge.send('data:crud', {
       entity: 'scratchpad',
       action: 'create',
@@ -246,11 +286,12 @@ export function NotesTab() {
       content: '',
       pinned: false,
     });
-    if (res.ok && res.data && typeof res.data === 'object') {
+    if (isMountedRef.current && res.ok && res.data && typeof res.data === 'object') {
       const created = res.data as ScratchpadNote;
       setNotes((prev) => [created, ...prev]);
       setActiveNoteId(created.id);
       setDraftContent('');
+      latestDraftRef.current = { noteId: created.id, content: '', dirty: false };
       setEditorMode('edit');
     }
   };
@@ -334,10 +375,7 @@ export function NotesTab() {
               <button
                 key={note.id}
                 type="button"
-                onClick={() => {
-                  setActiveNoteId(note.id);
-                  setDraftContent(note.content);
-                }}
+                onClick={() => void handleSelectNote(note)}
                 className={`rounded-md px-2 py-0.5 text-[10px] truncate max-w-[76px] ${
                   note.id === activeNoteId
                     ? 'bg-white/20 text-white font-medium'
@@ -372,9 +410,12 @@ export function NotesTab() {
             </button>
             <button
               type="button"
-              onClick={() =>
-                setEditorMode((m) => (m === 'preview' ? 'edit' : 'preview'))
-              }
+              onClick={() => {
+                if (editorMode === 'edit') {
+                  void flushPendingSave();
+                }
+                setEditorMode((m) => (m === 'preview' ? 'edit' : 'preview'));
+              }}
               className="inline-flex items-center gap-1 rounded-md bg-white/10 hover:bg-white/15 px-2 py-0.5 text-[10.5px] text-white"
             >
               {editorMode === 'preview' ? (
@@ -406,11 +447,7 @@ export function NotesTab() {
             onFocus={() => setTyping(true)}
             onBlur={() => {
               setTyping(false);
-              if (saveTimerRef.current !== null) {
-                clearTimeout(saveTimerRef.current);
-                saveTimerRef.current = null;
-              }
-              void persistNoteContent(activeNoteId, draftContent);
+              void flushPendingSave();
             }}
             onChange={(e) => handleNoteChange(e.target.value)}
             className="w-full rounded-xl bg-black/70 border border-white/15 p-2 text-[11.5px] text-white placeholder:text-white/35 focus:outline-none focus:border-[#0A84FF] resize-none"

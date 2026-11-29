@@ -31,6 +31,8 @@ export function ShelfTab() {
   const updateSettings = useIslandStore((s) => s.updateSettings);
 
   const [copiedFileId, setCopiedFileId] = useState<number | null>(null);
+  const [missingItemIds, setMissingItemIds] = useState<Record<number, boolean>>({});
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const cleanupDragRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -117,6 +119,31 @@ export function ShelfTab() {
     await hostBridge.send('shelf:removeItem', { itemId });
   };
 
+  const handleOpenShelfItem = async (itemId: number, displayName: string) => {
+    const res = await hostBridge.send('shelf:openFile', { itemId });
+    const action = res.ok ? res.data?.action : undefined;
+    if (action === 'Missing' || (!res.ok && res.errorCode === 'not_found')) {
+      setMissingItemIds((prev) => ({ ...prev, [itemId]: true }));
+      setStatusNotice(`Missing on disk: ${displayName}`);
+      return;
+    }
+
+    setMissingItemIds((prev) => {
+      if (!prev[itemId]) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[itemId];
+      return next;
+    });
+
+    if (action === 'RevealInExplorer') {
+      setStatusNotice(`Revealed executable in Explorer: ${displayName}`);
+    } else {
+      setStatusNotice(null);
+    }
+  };
+
   const handleTogglePauseCapture = async () => {
     const nextPaused = !clipboardCapturePaused;
     updateSettings({ clipboardCapturePaused: nextPaused });
@@ -197,8 +224,15 @@ export function ShelfTab() {
                   <GripVertical className="h-3.5 w-3.5 text-white/35 shrink-0" />
                   <FileText className="h-3.5 w-3.5 text-[#64D2FF] shrink-0" />
                   <div className="min-w-0">
-                    <div className="text-[11.5px] font-medium text-white truncate">
-                      {item.displayName}
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[11.5px] font-medium text-white truncate">
+                        {item.displayName}
+                      </span>
+                      {missingItemIds[item.id] && (
+                        <span className="rounded bg-[#FF453A]/20 px-1 py-0.5 text-[9px] font-semibold text-[#FF453A] shrink-0">
+                          Missing
+                        </span>
+                      )}
                     </div>
                     <div className="text-[10px] text-white/45 tabular-nums">
                       {formatFileSize(item.fileSize)}
@@ -209,7 +243,7 @@ export function ShelfTab() {
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    onClick={() => void hostBridge.send('shelf:openFile', { itemId: item.id })}
+                    onClick={() => void handleOpenShelfItem(item.id, item.displayName)}
                     className="rounded px-1.5 py-0.5 text-[10px] bg-white/10 hover:bg-white/20 text-white"
                   >
                     Open
@@ -243,6 +277,9 @@ export function ShelfTab() {
             ))
           )}
         </div>
+        {statusNotice && (
+          <div className="text-[10.5px] text-amber-300 px-1">{statusNotice}</div>
+        )}
       </div>
 
       {/* Clipboard History */}

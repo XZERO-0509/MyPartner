@@ -71,7 +71,7 @@ export function SplitBubble({ activity, media, onCycle }: SplitBubbleProps) {
       exit={{ scale: 0.65, opacity: 0, x: -12 }}
       whileHover={{ scale: 1.07 }}
       whileTap={{ scale: 0.94 }}
-      className="island-surface flex h-[36px] w-[36px] items-center justify-center rounded-full shadow-[0_8px_22px_rgba(0,0,0,0.55)] cursor-pointer shrink-0 focus:outline-none"
+      className="pointer-events-auto island-surface flex h-[36px] w-[36px] items-center justify-center rounded-full shadow-[0_8px_22px_rgba(0,0,0,0.55)] cursor-pointer shrink-0 focus:outline-none"
     >
       {renderBadge()}
     </motion.button>

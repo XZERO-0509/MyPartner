@@ -8,7 +8,6 @@ import { CompactView } from './CompactView';
 import { ExpandedCard } from './ExpandedCard';
 import {
   PrivacyDots,
-  syncCachedVolume,
   useResolvedMediaAccent,
 } from './shared/IslandPrimitives';
 import { SplitBubble } from './SplitBubble';
@@ -108,12 +107,6 @@ export function IslandShell() {
     settings.pomodoroShortBreakMinutes,
     settings.pomodoroLongBreakMinutes,
   ]);
-
-  useEffect(() => {
-    if (transient?.kind === 'volume') {
-      syncCachedVolume(transient.value);
-    }
-  }, [transient]);
 
   useEffect(() => {
     if (mode !== 'idle' || settings.idleDisplay === 'minimal') {

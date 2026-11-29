@@ -62,6 +62,9 @@ export interface IslandStoreState {
   hasFocus: boolean;
   privacyMode: boolean;
   dndMode: boolean;
+  volumePercent: number;
+  isMuted: boolean;
+  brightnessPercent: number;
 
   setActivities: (activities: LiveActivity[]) => void;
   cycleSecondary: (delta?: number) => void;
@@ -85,6 +88,9 @@ export interface IslandStoreState {
   togglePrivacyMode: () => void;
   setDnd: (enabled: boolean) => void;
   toggleDnd: () => void;
+  setVolumeState: (volumePercent: number, isMuted?: boolean) => void;
+  setMutedState: (isMuted: boolean) => void;
+  setBrightnessState: (brightnessPercent: number) => void;
   updateSettings: (patch: Partial<SettingsSnapshot>) => void;
   applyHostMessage: (message: HostPushMessage) => void;
   dispose: () => void;
@@ -199,6 +205,14 @@ function shouldSuppressVisualTransient(state: {
     return true;
   }
   return false;
+}
+
+function normalizePercentValue(value: number | undefined): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return null;
+  }
+  const scaled = value <= 1 ? value * 100 : value;
+  return Math.round(Math.max(0, Math.min(100, scaled)));
 }
 
 function clampTransientDuration(durationMs: number | undefined, fallbackMs: number): number {
@@ -344,6 +358,9 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       hasFocus: false,
       privacyMode: initialSettings.privacyMode,
       dndMode: initialSettings.dndMode,
+      volumePercent: 65,
+      isMuted: false,
+      brightnessPercent: 80,
 
       setActivities: (activities) => {
         set({ activities });
@@ -469,6 +486,19 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       releaseFocus: () => emitFocus(false),
 
       pushTransient: (item) => {
+        if (item.kind === 'volume') {
+          const pct = normalizePercentValue(item.value);
+          set((curr) => ({
+            volumePercent: pct ?? curr.volumePercent,
+            isMuted: typeof item.muted === 'boolean' ? item.muted : curr.isMuted,
+          }));
+        } else if (item.kind === 'brightness') {
+          const pct = normalizePercentValue(item.value);
+          if (pct !== null) {
+            set({ brightnessPercent: pct });
+          }
+        }
+
         const s = get();
         if (shouldSuppressVisualTransient(s, item)) {
           return;
@@ -560,6 +590,23 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
 
       toggleDnd: () => {
         get().setDnd(!get().dndMode);
+      },
+
+      setVolumeState: (volumePercent, isMuted) => {
+        const clamped = Math.round(Math.max(0, Math.min(100, volumePercent)));
+        set((s) => ({
+          volumePercent: clamped,
+          isMuted: isMuted ?? s.isMuted,
+        }));
+      },
+
+      setMutedState: (isMuted) => {
+        set({ isMuted });
+      },
+
+      setBrightnessState: (brightnessPercent) => {
+        const clamped = Math.round(Math.max(0, Math.min(100, brightnessPercent)));
+        set({ brightnessPercent: clamped });
       },
 
       updateSettings: (patch) => {

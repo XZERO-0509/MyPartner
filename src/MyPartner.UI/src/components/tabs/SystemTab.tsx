@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   ArrowDownUp,
   BatteryCharging,
@@ -17,10 +16,12 @@ import { formatThroughputKbps } from '../../utils/formatters';
 export function SystemTab() {
   const pulse = useIslandStore((s) => s.systemPulse);
   const privacy = useIslandStore((s) => s.privacy);
-
-  const [volumePct, setVolumePct] = useState(65);
-  const [brightnessPct, setBrightnessPct] = useState(80);
-  const [muted, setMuted] = useState(false);
+  const volumePct = useIslandStore((s) => s.volumePercent);
+  const muted = useIslandStore((s) => s.isMuted);
+  const brightnessPct = useIslandStore((s) => s.brightnessPercent);
+  const setVolumeState = useIslandStore((s) => s.setVolumeState);
+  const setMutedState = useIslandStore((s) => s.setMutedState);
+  const setBrightnessState = useIslandStore((s) => s.setBrightnessState);
 
   const cpuPct = pulse ? Math.round(pulse.cpuPercent) : 0;
   const ramPct =
@@ -105,7 +106,7 @@ export function SystemTab() {
             type="button"
             aria-label={muted ? 'Unmute audio' : 'Mute audio'}
             onClick={() => {
-              setMuted((m) => !m);
+              setMutedState(!muted);
               void hostBridge.send('audio:toggleMute', {});
             }}
             className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white shrink-0"
@@ -120,8 +121,7 @@ export function SystemTab() {
             value={volumePct}
             onChange={(e) => {
               const pct = Number(e.target.value);
-              setVolumePct(pct);
-              setMuted(false);
+              setVolumeState(pct, false);
               void hostBridge.send('audio:setVolume', { volume: pct / 100 });
             }}
             className="island-slider flex-1"
@@ -143,7 +143,7 @@ export function SystemTab() {
             value={brightnessPct}
             onChange={(e) => {
               const pct = Number(e.target.value);
-              setBrightnessPct(pct);
+              setBrightnessState(pct);
               void hostBridge.send('display:setBrightness', { brightness: pct / 100 });
             }}
             className="island-slider flex-1"

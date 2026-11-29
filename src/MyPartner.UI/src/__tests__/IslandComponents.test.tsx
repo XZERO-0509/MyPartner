@@ -56,6 +56,9 @@ function resetStore() {
     hasFocus: false,
     privacyMode: false,
     dndMode: false,
+    volumePercent: 65,
+    isMuted: false,
+    brightnessPercent: 80,
   });
 }
 
@@ -681,6 +684,256 @@ describe('Dynamic Island UI Components', () => {
     expect(isSafeImageSrc('data:image/svg+xml;base64,PHN2Zz4=')).toBe(false);
     expect(isSafeImageSrc('https://evil.example/a.png')).toBe(false);
     expect(getIslandShadow('#ff0000', true, true)).toContain('rgba(255, 0, 0, 0.34)');
+  });
+
+  it('gives SplitBubble pointer-events-auto so clicks and wheel events reach it inside pointer-events-none shell', () => {
+    const onCycle = vi.fn();
+    const { container } = render(
+      <SplitBubble
+        activity={{
+          id: 'timer-3',
+          kind: 'Timer',
+          title: 'Laundry',
+          isActive: true,
+          remainingSeconds: 300,
+        }}
+        media={null}
+        onCycle={onCycle}
+      />,
+    );
+
+    const bubble = container.querySelector('[data-island-hit="secondary"]') as HTMLElement;
+    expect(bubble.className).toContain('pointer-events-auto');
+    fireEvent.click(bubble);
+    fireEvent.wheel(bubble, { deltaY: 100 });
+    expect(onCycle).toHaveBeenCalledTimes(2);
+  });
+
+  it('flushes pending Scratchpad debounce edits on unmount without dropping content or duplicating notes', async () => {
+    const sendSpy = vi.spyOn(hostBridge, 'send').mockImplementation(async (type, payload) => {
+      if (type === 'data:crud') {
+        const crud = payload as { entity: string; action: string };
+        if (crud.entity === 'scratchpad' && crud.action === 'list') {
+          return {
+            id: '1',
+            type,
+            ok: true,
+            data: [
+              {
+                id: 5,
+                title: 'Draft',
+                content: 'Initial text',
+                pinned: true,
+                updatedAt: '2026-11-29T00:00:00Z',
+              },
+            ] as never,
+          };
+        }
+        if (crud.entity === 'checklist' && crud.action === 'list') {
+          return { id: '2', type, ok: true, data: [] as never };
+        }
+      }
+      return { id: '3', type, ok: true, data: undefined as never };
+    });
+
+    act(() => {
+      islandStore.getState().expand('notes');
+    });
+
+    const { unmount } = render(<NotesTab />);
+    await waitFor(() => {
+      expect(screen.getByText('Initial text')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    const editor = screen.getByLabelText(/scratchpad markdown editor/i);
+    fireEvent.focus(editor);
+    expect(islandStore.getState().isTyping).toBe(true);
+    fireEvent.change(editor, { target: { value: 'Unsaved urgent note' } });
+
+    // Unmount before debounce timer fires (simulating Escape collapse)
+    unmount();
+
+    expect(islandStore.getState().isTyping).toBe(false);
+    expect(sendSpy).toHaveBeenCalledWith(
+      'data:crud',
+      expect.objectContaining({
+        entity: 'scratchpad',
+        action: 'update',
+        id: 5,
+        content: 'Unsaved urgent note',
+      }),
+    );
+  });
+
+  it('shows empty state when selecting an Agenda date with 0 events and supports event notes and editing', async () => {
+    const now = new Date();
+    const todayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9, 0, 0);
+    const emptyDay = now.getDate() === 1 ? 2 : 1;
+
+    const sendSpy = vi.spyOn(hostBridge, 'send').mockImplementation(async (type, payload) => {
+      if (type === 'data:crud') {
+        const crud = payload as { entity: string; action: string };
+        if (crud.entity === 'calendar' && crud.action === 'occurrences') {
+          return {
+            id: '1',
+            type,
+            ok: true,
+            data: [
+              {
+                event: {
+                  id: 10,
+                  title: 'Today Review',
+                  notes: 'Bring metrics',
+                  startAt: todayDate.toISOString(),
+                  endAt: new Date(todayDate.getTime() + 30 * 60_000).toISOString(),
+                  recurrence: 'none',
+                  reminderMinutes: 15,
+                  source: 'local',
+                },
+                startAt: todayDate.toISOString(),
+                endAt: new Date(todayDate.getTime() + 30 * 60_000).toISOString(),
+              },
+            ] as never,
+          };
+        }
+      }
+      return { id: '2', type, ok: true, data: undefined as never };
+    });
+
+    act(() => {
+      islandStore.getState().expand('agenda');
+    });
+
+    render(<AgendaTab />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Today Review')).toBeTruthy();
+      expect(screen.getByText('Bring metrics')).toBeTruthy();
+    });
+
+    // Click another day with 0 events -> must show empty state, NOT Today Review
+    fireEvent.click(screen.getByRole('button', { name: String(emptyDay) }));
+    expect(screen.queryByText('Today Review')).toBeNull();
+    expect(screen.getByText(/no scheduled events for/i)).toBeTruthy();
+
+    // Switch back to today and edit event with updated notes
+    fireEvent.click(screen.getByRole('button', { name: String(now.getDate()) }));
+    expect(screen.getByText('Today Review')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /edit event today review/i }));
+    const notesInput = screen.getByPlaceholderText(/notes/i);
+    fireEvent.change(notesInput, { target: { value: 'Updated agenda notes' } });
+    fireEvent.click(screen.getByRole('button', { name: /update event/i }));
+
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith(
+        'data:crud',
+        expect.objectContaining({
+          entity: 'calendar',
+          action: 'update',
+          id: 10,
+          notes: 'Updated agenda notes',
+        }),
+      );
+    });
+  });
+
+  it('persists SystemTab volume, mute, and brightness slider state across tab switches', () => {
+    vi.spyOn(hostBridge, 'send').mockResolvedValue({
+      id: '1',
+      type: 'ok',
+      ok: true,
+      data: undefined as never,
+    });
+
+    const { unmount } = render(<SystemTab />);
+
+    fireEvent.change(screen.getByLabelText(/volume/i), { target: { value: '42' } });
+    fireEvent.change(screen.getByLabelText(/brightness/i), { target: { value: '88' } });
+    fireEvent.click(screen.getByRole('button', { name: /mute/i }));
+
+    unmount();
+
+    // Re-mount SystemTab (simulating switching away and back)
+    render(<SystemTab />);
+    expect((screen.getByLabelText(/volume/i) as HTMLInputElement).value).toBe('42');
+    expect((screen.getByLabelText(/brightness/i) as HTMLInputElement).value).toBe('88');
+    expect(screen.getByRole('button', { name: /unmute/i })).toBeTruthy();
+
+    // Host transient updates sync store & SystemTab sliders immediately
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'hud:transient',
+        payload: { kind: 'volume', value: 0.77, muted: false },
+      });
+      islandStore.getState().applyHostMessage({
+        type: 'hud:transient',
+        payload: { kind: 'brightness', value: 0.55 },
+      });
+    });
+
+    expect((screen.getByLabelText(/volume/i) as HTMLInputElement).value).toBe('77');
+    expect((screen.getByLabelText(/brightness/i) as HTMLInputElement).value).toBe('55');
+  });
+
+  it('renders stopwatch laps and custom timer input in FocusTab, auto-pauses media on transition, and shows missing notice in ShelfTab', async () => {
+    const sendSpy = vi.spyOn(hostBridge, 'send').mockImplementation(async (type) => {
+      if (type === 'shelf:openFile') {
+        return { id: '1', type, ok: true, data: { action: 'Missing' } as never };
+      }
+      return { id: '2', type, ok: true, data: undefined as never };
+    });
+
+    act(() => {
+      islandStore.setState({
+        media: {
+          status: 'playing',
+          title: 'Ambient',
+          artist: 'Artist',
+          positionSec: 10,
+          durationSec: 180,
+        },
+        settings: {
+          ...DEFAULT_SETTINGS,
+          pomodoroAutoPauseMedia: true,
+        },
+        shelfItems: [
+          {
+            id: 88,
+            filePath: 'C:\\missing\\ghost.pdf',
+            displayName: 'ghost.pdf',
+            fileSize: 1024,
+            addedAt: '2026-11-29T00:00:00Z',
+          },
+        ],
+      });
+    });
+
+    render(<FocusTab />);
+
+    // Stopwatch Go -> Lap -> displays recorded lap
+    fireEvent.click(screen.getByRole('button', { name: /^go$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^lap$/i }));
+    expect(screen.getByText(/lap 1/i)).toBeTruthy();
+
+    // Custom timer input
+    const customInput = screen.getByLabelText(/custom timer minutes/i);
+    fireEvent.change(customInput, { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: /add custom timer/i }));
+    expect(screen.getByText('12m Timer')).toBeTruthy();
+
+    // Phase transition honors pomodoroAutoPauseMedia
+    fireEvent.click(screen.getByRole('button', { name: /skip phase/i }));
+    expect(sendSpy).toHaveBeenCalledWith('media:control', { action: 'playPause' });
+
+    // ShelfTab marks missing file when shelf:openFile returns action: 'Missing'
+    render(<ShelfTab />);
+    fireEvent.click(screen.getByRole('button', { name: /^open$/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Missing')).toBeTruthy();
+      expect(screen.getByText(/Missing on disk: ghost\.pdf/i)).toBeTruthy();
+    });
   });
 
   it('contains zero unsafe DOM sinks across all UI source files', () => {

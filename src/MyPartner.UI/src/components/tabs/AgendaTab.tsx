@@ -3,6 +3,7 @@ import {
   CalendarPlus,
   ChevronLeft,
   ChevronRight,
+  Edit3,
   FileUp,
   Trash2,
 } from 'lucide-react';
@@ -41,11 +42,14 @@ export function AgendaTab() {
     month: today.getMonth(),
   }));
   const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
+  const [listView, setListView] = useState<'day' | 'upcoming'>('day');
   const [occurrences, setOccurrences] = useState<CalendarOccurrence[]>([]);
   const [showAddForm, setShowAddForm] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<number | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const [title, setTitle] = useState('');
+  const [notes, setNotes] = useState('');
   const [dateStr, setDateStr] = useState(todayKey);
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('09:30');
@@ -98,22 +102,60 @@ export function AgendaTab() {
     [viewMonth.month, viewMonth.year],
   );
 
-  const visibleOccurrences = useMemo(() => {
-    const matchingSelected = occurrences.filter((occ) => {
-      const d = new Date(occ.startAt);
-      return !Number.isNaN(d.getTime()) && formatLocalDateKey(d) === selectedDateKey;
-    });
-    if (matchingSelected.length > 0) {
-      return matchingSelected;
-    }
-    return occurrences.slice(0, 8);
-  }, [occurrences, selectedDateKey]);
+  const dayOccurrences = useMemo(
+    () =>
+      occurrences.filter((occ) => {
+        const d = new Date(occ.startAt);
+        return !Number.isNaN(d.getTime()) && formatLocalDateKey(d) === selectedDateKey;
+      }),
+    [occurrences, selectedDateKey],
+  );
+
+  const upcomingOccurrences = useMemo(() => {
+    const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    return occurrences
+      .filter((occ) => {
+        const t = new Date(occ.endAt || occ.startAt).getTime();
+        return !Number.isNaN(t) && t >= startOfToday;
+      })
+      .slice(0, 10);
+  }, [occurrences, today]);
+
+  const visibleOccurrences = listView === 'day' ? dayOccurrences : upcomingOccurrences;
 
   const handleShiftMonth = (delta: number) => {
     setViewMonth((prev) => {
       const next = new Date(prev.year, prev.month + delta, 1);
       return { year: next.getFullYear(), month: next.getMonth() };
     });
+  };
+
+  const resetForm = () => {
+    setEditingEventId(null);
+    setTitle('');
+    setNotes('');
+    setDateStr(selectedDateKey);
+    setStartTime('09:00');
+    setEndTime('09:30');
+    setRecurrence('none');
+    setReminderMinutes(15);
+    setShowAddForm(false);
+    setTyping(false);
+  };
+
+  const handleStartEdit = (occ: CalendarOccurrence) => {
+    const startD = new Date(occ.startAt);
+    const endD = new Date(occ.endAt);
+    setEditingEventId(occ.event.id);
+    setTitle(occ.event.title);
+    setNotes(occ.event.notes ?? '');
+    setDateStr(!Number.isNaN(startD.getTime()) ? formatLocalDateKey(startD) : selectedDateKey);
+    setStartTime(!Number.isNaN(startD.getTime()) ? formatTimeShort(occ.startAt) : '09:00');
+    setEndTime(!Number.isNaN(endD.getTime()) ? formatTimeShort(occ.endAt) : '09:30');
+    const rec = occ.event.recurrence;
+    setRecurrence(rec === 'daily' || rec === 'weekly' ? rec : 'none');
+    setReminderMinutes(occ.event.reminderMinutes || 15);
+    setShowAddForm(true);
   };
 
   const handleSaveEvent = async () => {
@@ -130,20 +172,33 @@ export function AgendaTab() {
         ? new Date(safeStart.getTime() + 30 * 60_000)
         : endDate;
 
-    await hostBridge.send('data:crud', {
-      entity: 'calendar',
-      action: 'create',
-      title: trimmed,
-      notes: '',
-      startAt: safeStart.toISOString(),
-      endAt: safeEnd.toISOString(),
-      recurrence,
-      reminderMinutes,
-    });
+    const safeRecurrence = recurrence;
+    if (editingEventId !== null) {
+      await hostBridge.send('data:crud', {
+        entity: 'calendar',
+        action: 'update',
+        id: editingEventId,
+        title: trimmed,
+        notes: notes.trim(),
+        startAt: safeStart.toISOString(),
+        endAt: safeEnd.toISOString(),
+        recurrence: safeRecurrence,
+        reminderMinutes,
+      });
+    } else {
+      await hostBridge.send('data:crud', {
+        entity: 'calendar',
+        action: 'create',
+        title: trimmed,
+        notes: notes.trim(),
+        startAt: safeStart.toISOString(),
+        endAt: safeEnd.toISOString(),
+        recurrence: safeRecurrence,
+        reminderMinutes,
+      });
+    }
 
-    setTitle('');
-    setShowAddForm(false);
-    setTyping(false);
+    resetForm();
     await loadOccurrences();
   };
 
@@ -209,8 +264,15 @@ export function AgendaTab() {
           <button
             type="button"
             onClick={() => {
-              setDateStr(selectedDateKey);
-              setShowAddForm((v) => !v);
+              if (showAddForm) {
+                resetForm();
+              } else {
+                setEditingEventId(null);
+                setTitle('');
+                setNotes('');
+                setDateStr(selectedDateKey);
+                setShowAddForm(true);
+              }
             }}
             className="inline-flex items-center gap-1 rounded-lg bg-[#0A84FF] hover:bg-[#1e90ff] px-2 py-1 text-[10.5px] font-semibold text-white"
           >
@@ -241,7 +303,10 @@ export function AgendaTab() {
               <button
                 key={key}
                 type="button"
-                onClick={() => setSelectedDateKey(key)}
+                onClick={() => {
+                  setSelectedDateKey(key);
+                  setListView('day');
+                }}
                 className={`relative flex flex-col items-center justify-center h-6 rounded-md text-[11px] tabular-nums transition-colors ${
                   isSelected
                     ? 'bg-[#0A84FF] text-white font-semibold'
@@ -264,7 +329,7 @@ export function AgendaTab() {
         </div>
       </div>
 
-      {/* Quick-Add Event Form */}
+      {/* Quick-Add / Edit Event Form */}
       {showAddForm && (
         <div className="rounded-xl border border-white/15 bg-white/[0.05] p-2.5 space-y-2">
           <input
@@ -275,6 +340,15 @@ export function AgendaTab() {
             onBlur={() => setTyping(false)}
             onChange={(e) => setTitle(e.target.value)}
             className="w-full rounded-lg bg-black/60 border border-white/15 px-2.5 py-1.5 text-[12px] text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF]"
+          />
+          <input
+            type="text"
+            placeholder="Notes (optional)"
+            value={notes}
+            onFocus={() => setTyping(true)}
+            onBlur={() => setTyping(false)}
+            onChange={(e) => setNotes(e.target.value)}
+            className="w-full rounded-lg bg-black/60 border border-white/15 px-2.5 py-1 text-[11px] text-white placeholder:text-white/40 focus:outline-none focus:border-[#0A84FF]"
           />
           <div className="grid grid-cols-3 gap-1.5">
             <input
@@ -331,13 +405,22 @@ export function AgendaTab() {
                 <option value={60}>1h before</option>
               </select>
             </div>
-            <button
-              type="button"
-              onClick={() => void handleSaveEvent()}
-              className="rounded-lg bg-[#0A84FF] hover:bg-[#1e90ff] px-2.5 py-1 text-[11px] font-semibold text-white"
-            >
-              Save Event
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={resetForm}
+                className="rounded-lg bg-white/10 hover:bg-white/15 px-2 py-1 text-[11px] text-white/80"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveEvent()}
+                className="rounded-lg bg-[#0A84FF] hover:bg-[#1e90ff] px-2.5 py-1 text-[11px] font-semibold text-white"
+              >
+                {editingEventId !== null ? 'Update Event' : 'Save Event'}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -346,11 +429,40 @@ export function AgendaTab() {
         <div className="text-[11px] text-[#64D2FF] px-1">{statusMessage}</div>
       )}
 
-      {/* Today & Upcoming List */}
+      {/* Selected Day / Upcoming Switcher */}
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <div className="inline-flex items-center gap-1 rounded-lg bg-white/[0.04] p-0.5 border border-white/10">
+          <button
+            type="button"
+            onClick={() => setListView('day')}
+            className={`rounded-md px-2 py-0.5 text-[10.5px] font-medium ${
+              listView === 'day' ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
+            }`}
+          >
+            Selected Day
+          </button>
+          <button
+            type="button"
+            onClick={() => setListView('upcoming')}
+            className={`rounded-md px-2 py-0.5 text-[10.5px] font-medium ${
+              listView === 'upcoming' ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
+            }`}
+          >
+            Upcoming
+          </button>
+        </div>
+        <span className="text-[10.5px] text-white/45 tabular-nums">
+          {listView === 'day' ? selectedDateKey : `${upcomingOccurrences.length} upcoming`}
+        </span>
+      </div>
+
+      {/* Event List */}
       <div className="space-y-1.5">
         {visibleOccurrences.length === 0 ? (
           <div className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-3 text-center text-[11.5px] text-white/50">
-            No scheduled events for {selectedDateKey}
+            {listView === 'day'
+              ? `No scheduled events for ${selectedDateKey}`
+              : 'No upcoming scheduled events'}
           </div>
         ) : (
           visibleOccurrences.map((occ, idx) => (
@@ -362,7 +474,15 @@ export function AgendaTab() {
                 <div className="text-[12px] font-medium text-white truncate">
                   {occ.event.title}
                 </div>
+                {occ.event.notes && (
+                  <div className="text-[10.5px] text-white/55 truncate">
+                    {occ.event.notes}
+                  </div>
+                )}
                 <div className="flex items-center gap-2 text-[10.5px] text-white/60 tabular-nums">
+                  {listView === 'upcoming' && (
+                    <span>{formatLocalDateKey(new Date(occ.startAt))}</span>
+                  )}
                   <span>
                     {formatTimeShort(occ.startAt)} – {formatTimeShort(occ.endAt)}
                   </span>
@@ -374,14 +494,24 @@ export function AgendaTab() {
                   <span>{occ.event.reminderMinutes}m</span>
                 </div>
               </div>
-              <button
-                type="button"
-                aria-label={`Delete event ${occ.event.title}`}
-                onClick={() => void handleDeleteEvent(occ.event.id)}
-                className="p-1 rounded-md text-white/40 hover:text-[#FF453A] hover:bg-white/10 shrink-0"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  aria-label={`Edit event ${occ.event.title}`}
+                  onClick={() => handleStartEdit(occ)}
+                  className="p-1 rounded-md text-white/45 hover:text-white hover:bg-white/10"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete event ${occ.event.title}`}
+                  onClick={() => void handleDeleteEvent(occ.event.id)}
+                  className="p-1 rounded-md text-white/40 hover:text-[#FF453A] hover:bg-white/10"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           ))
         )}

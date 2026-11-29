@@ -12,7 +12,7 @@ import {
 import { hostBridge } from '../../bridge/hostBridge';
 import type { ChecklistItem, PomodoroStats } from '../../bridge/types';
 import { focusEngineStore, useFocusEngine, type PomodoroPhase } from '../../state/focusEngine';
-import { useIslandStore } from '../../state/islandStore';
+import { islandStore, useIslandStore } from '../../state/islandStore';
 import { formatClockSeconds, formatFocusMinutesLabel } from '../../utils/formatters';
 
 const PHASE_OPTIONS: ReadonlyArray<{ id: PomodoroPhase; label: string }> = [
@@ -31,10 +31,13 @@ export function FocusTab() {
   const quickTimers = useFocusEngine((s) => s.quickTimers);
   const stopwatchSec = useFocusEngine((s) => s.stopwatchSec);
   const stopwatchRunning = useFocusEngine((s) => s.stopwatchRunning);
+  const stopwatchLaps = useFocusEngine((s) => s.stopwatchLaps);
 
   const cyclesLimit = useIslandStore((s) => s.settings.pomodoroCyclesBeforeLongBreak || 4);
   const setActiveTab = useIslandStore((s) => s.setActiveTab);
+  const setTyping = useIslandStore((s) => s.setTyping);
 
+  const [customMinutes, setCustomMinutes] = useState('');
   const [stats, setStats] = useState<PomodoroStats>({
     totalSessions: 0,
     completedSessions: 0,
@@ -72,8 +75,21 @@ export function FocusTab() {
     void loadFocusData();
     return () => {
       cancelled = true;
+      if (islandStore.getState().isTyping) {
+        setTyping(false);
+      }
     };
-  }, []);
+  }, [setTyping]);
+
+  const handleAddCustomTimer = () => {
+    const mins = Number.parseInt(customMinutes.trim(), 10);
+    if (!Number.isFinite(mins) || mins <= 0) {
+      return;
+    }
+    focusEngineStore.getState().startQuickTimer(Math.min(240, mins));
+    setCustomMinutes('');
+    setTyping(false);
+  };
 
   const progressRatio = totalPhaseSec > 0 ? Math.max(0, Math.min(1, 1 - remainingSec / totalPhaseSec)) : 0;
   const activeCycleSlot = (cycleCount % cyclesLimit) + 1;
@@ -220,7 +236,7 @@ export function FocusTab() {
 
       {/* Quick Timers & Stopwatch Strip */}
       <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 space-y-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="text-[11px] font-medium text-white/65">Quick Timers</span>
           <div className="flex items-center gap-1">
             {[5, 10, 15, 30].map((mins) => (
@@ -233,6 +249,31 @@ export function FocusTab() {
                 +{mins}m
               </button>
             ))}
+            <input
+              type="number"
+              min={1}
+              max={240}
+              placeholder="Min"
+              aria-label="Custom timer minutes"
+              value={customMinutes}
+              onFocus={() => setTyping(true)}
+              onBlur={() => setTyping(false)}
+              onChange={(e) => setCustomMinutes(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  handleAddCustomTimer();
+                }
+              }}
+              className="w-11 rounded-md bg-black/60 border border-white/15 px-1.5 py-0.5 text-[10.5px] text-white tabular-nums focus:outline-none focus:border-[#0A84FF]"
+            />
+            <button
+              type="button"
+              aria-label="Add custom timer"
+              onClick={handleAddCustomTimer}
+              className="rounded-md bg-[#FF9F0A]/25 hover:bg-[#FF9F0A]/40 px-1.5 py-0.5 text-[10.5px] font-medium text-[#FF9F0A]"
+            >
+              Set
+            </button>
           </div>
         </div>
 
@@ -261,27 +302,49 @@ export function FocusTab() {
           </div>
         ))}
 
-        <div className="flex items-center justify-between pt-1 border-t border-white/10 text-[11.5px]">
-          <span className="text-white/65">Stopwatch</span>
-          <div className="flex items-center gap-2">
-            <span className="tabular-nums font-semibold text-[#64D2FF]">
-              {formatClockSeconds(stopwatchSec)}
-            </span>
-            <button
-              type="button"
-              onClick={() => focusEngineStore.getState().toggleStopwatch()}
-              className="rounded bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[10.5px] text-white"
-            >
-              {stopwatchRunning ? 'Stop' : 'Go'}
-            </button>
-            <button
-              type="button"
-              onClick={() => focusEngineStore.getState().resetStopwatch()}
-              className="text-[10.5px] text-white/50 hover:text-white"
-            >
-              Clear
-            </button>
+        <div className="pt-1 border-t border-white/10 space-y-1.5">
+          <div className="flex items-center justify-between text-[11.5px]">
+            <span className="text-white/65">Stopwatch</span>
+            <div className="flex items-center gap-1.5">
+              <span className="tabular-nums font-semibold text-[#64D2FF]">
+                {formatClockSeconds(stopwatchSec)}
+              </span>
+              <button
+                type="button"
+                onClick={() => focusEngineStore.getState().toggleStopwatch()}
+                className="rounded bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[10.5px] text-white"
+              >
+                {stopwatchRunning ? 'Stop' : 'Go'}
+              </button>
+              <button
+                type="button"
+                onClick={() => focusEngineStore.getState().lapStopwatch()}
+                className="rounded bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[10.5px] text-white/85"
+              >
+                Lap
+              </button>
+              <button
+                type="button"
+                onClick={() => focusEngineStore.getState().resetStopwatch()}
+                className="text-[10.5px] text-white/50 hover:text-white"
+              >
+                Clear
+              </button>
+            </div>
           </div>
+
+          {stopwatchLaps.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 text-[10px] text-white/70 tabular-nums">
+              {stopwatchLaps.map((lapSec, idx) => (
+                <span
+                  key={`${idx}-${lapSec}`}
+                  className="rounded bg-white/[0.06] px-1.5 py-0.5"
+                >
+                  Lap {stopwatchLaps.length - idx}: {formatClockSeconds(lapSec)}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>
