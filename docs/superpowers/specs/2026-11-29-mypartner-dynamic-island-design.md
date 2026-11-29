@@ -116,7 +116,7 @@ Inside **Expanded** mode, a compact top pill-tab bar switches smoothly between:
 - **`System`**: Live CPU/RAM/Battery/Network breakdown + quick volume/brightness sliders + active mic/camera app list.
 - **Gear (`⚙`) Button**: Opens the dedicated **Settings Window** (standard windowed WebView2 surface so rich configuration doesn't cram the compact Island).
 
-A **System Tray icon** provides always-available fallback controls: *Show / Hide Island*, *Toggle Do Not Disturb*, *Open Settings*, *Quit*.
+A **System Tray icon** provides always-available fallback controls: *Show / Hide Island*, *Toggle Do Not Disturb*, *Toggle Privacy Mode*, *Open Settings*, *Quit*.
 
 ### 5.4 Non-Intrusive Native Window Architecture (Critical Windows 11 Details)
 - **Transparent Topmost Surface Without Airspace Bugs:** Use a borderless, topmost Win32/WPF host window configured with `DwmExtendFrameIntoClientArea` (`MARGINS(-1)`) and WebView2 `DefaultBackgroundColor = Color.Transparent` (or `WebView2CompositionControl`), explicitly avoiding WPF `AllowsTransparency="True"` + `HwndHost` airspace rendering bugs.
@@ -159,8 +159,8 @@ A **System Tray icon** provides always-available fallback controls: *Show / Hide
   - Stores **file references** (absolute path, file name, size, extracted system icon/image thumbnail) in SQLite—never duplicates large files on disk.
   - Supports **native Win32 `DoDragDrop` (`CF_HDROP`) drag-out** from the `Shelf` tab directly into Explorer, browsers, Discord, email clients, etc., plus quick actions: *Open File*, *Reveal in Explorer*, *Copy Path*, and *Remove from Shelf*. Missing/deleted source files are clearly marked.
 - **Clipboard History:**
-  - Listens via Win32 `AddClipboardFormatListener` (filtering out self-triggered writes and sensitive/empty payloads).
-  - Stores recent text snippets and bitmap/image thumbnails (configurable retention cap, default 20 non-pinned items).
+  - Listens via Win32 `AddClipboardFormatListener` (filtering out self-triggered writes, sensitive/empty payloads, and honoring Windows clipboard exclusion formats `ExcludeClipboardContentFromMonitorProcessing` and `CanIncludeInClipboardHistory` so password managers never get recorded).
+  - Stores recent text snippets and bitmap/image thumbnails encrypted at rest via Windows DPAPI (configurable retention cap, default 20 non-pinned items, plus optional auto-expire / clear-on-Windows-lock). Never writes clipboard contents to diagnostic logs.
   - Supports **Pin/Favorite**, **One-Click Copy**, **Pause Capture**, and **Clear Unpinned**.
 
 ### 6.7 System HUDs (Transient Alerts)
@@ -185,20 +185,22 @@ A **System Tray icon** provides always-available fallback controls: *Show / Hide
 ### 6.11 Notifications Bridge (Third-Party & Internal)
 - Displays internal MyPartner reminders/timers/nudges cleanly.
 - Bridges third-party Windows toast notifications (e.g., WhatsApp, Discord, Email, system alerts) via WinRT `UserNotificationListener` (enabled by `userNotificationListener` capability in `AppxManifest.xml` with MSIX/Sparse Package identity) into sleek Transient Island alerts once the user grants Windows Notification Access permission; includes an optional per-app mute/filter list in Settings and degrades cleanly to internal-only alerts if permission is declined.
+- **Privacy Guarantees:** Bridged third-party notifications live **in RAM only** (ephemeral, never written to SQLite or disk logs) and respect **Privacy Mode** (redacts message body to e.g. `"New message from WhatsApp"` during screen sharing or shoulder-surfing).
 
 ### 6.12 Comprehensive Settings Window
 Organized into 4 clean sections:
 1. **Appearance:** Style (`Floating Pill` vs `Notch-style`), scale (`85%–130%`), vertical top margin (Floating Pill), rim border intensity, album-art ambient glow toggle, Idle state content (`Minimal Black`, `Clock`, `Clock + Pulse`), animation feel (`Snappy`, `Balanced`, `Soft`).
 2. **Behavior & Monitors:** Target monitor selector (Primary / specific display + automatic DPI handling), Trigger mode (`Hover + Click` vs `Click Only`), hover open delay (`100–500ms`, default `220ms`), mouse-leave collapse delay (`150–800ms`, default `300ms`), Fullscreen auto-hide toggle, Global Hotkeys (Toggle Expand, Toggle Hide/Show, Toggle Focus/Pomodoro, Quick Note), Launch at Windows Startup via WinRT **`StartupTask`** (`windows.startupTask` in `AppxManifest.xml`).
-3. **Modules:** Individual enable/disable switches and module-specific settings (Pomodoro durations & auto-pause media, Wellness nudge intervals, Clipboard cap & pause, System HUD toggles, Privacy dot toggle, Notification bridge toggle).
-4. **Data & Backup:** Import `.ics` calendar file, Export/Import full JSON backup of notes/tasks/events/settings, Clear clipboard/shelf history, Open local data folder.
+3. **Modules:** Individual enable/disable switches and module-specific settings (Pomodoro durations & auto-pause media, Wellness nudge intervals, Clipboard cap & pause, System HUD toggles, Privacy dot toggle, Notification bridge toggle + per-app notification mute/filter).
+4. **Privacy & Security:** **Privacy Mode** toggle & global hotkey (masks notification previews & sensitive note previews), Clipboard auto-expire / clear-on-Windows-lock toggle, Windows DPAPI encryption status indicator for Scratchpad & Clipboard data.
+5. **Data & Backup:** Import `.ics` calendar file, Export/Import JSON backup of notes/tasks/events/settings (with schema & path validation), Clear clipboard/shelf history, Open local data folder.
 
 ---
 
 ## 7. Data Persistence & Typed Bridge Contract
 
 ### 7.1 Local SQLite Database
-Stored via `Windows.Storage.ApplicationData.Current.LocalFolder` (`LocalState\mypartner.db` under the MSIX/Sparse Package local app data folder, avoiding `%LOCALAPPDATA%` path virtualization issues; a single storage-path helper falls back to `%LOCALAPPDATA%\MyPartner\` only during unpackaged unit tests). Created automatically on first launch with schema migrations:
+Stored via `Windows.Storage.ApplicationData.Current.LocalFolder` (`LocalState\mypartner.db` under the MSIX/Sparse Package local app data folder, avoiding `%LOCALAPPDATA%` path virtualization issues; a single storage-path helper falls back to `%LOCALAPPDATA%\MyPartner\` only during unpackaged unit tests). Sensitive content (`scratchpad_notes.content`, `clipboard_history.text_content`, and saved clipboard image blobs) is encrypted transparently at rest using **Windows DPAPI (`ProtectedData`, `DataProtectionScope.CurrentUser`)**. Created automatically on first launch with schema migrations:
 - `settings` (`key TEXT PRIMARY KEY, value_json TEXT, updated_at TEXT`)
 - `pomodoro_sessions` (`id, task_id, phase, duration_sec, completed, started_at, ended_at`)
 - `timers_alarms` (`id, kind ['timer'|'alarm'], label, duration_sec, target_time, recurrence_json, enabled, created_at`)
@@ -225,7 +227,7 @@ Every message uses `{ id?: string, type: string, payload: object }`:
   - `island:requestFocus` / `island:releaseFocus` (safe activation only during text input)
   - `media:control` (`playPause`, `next`, `previous`, `seek`)
   - `audio:setVolume` / `audio:toggleMute` & `display:setBrightness`
-  - `shelf:startDragOut` (triggers native `DoDragDrop` with `CF_HDROP`), `shelf:openFile`, `shelf:revealFile`, `shelf:removeItem`, `shelf:pickFiles`
+  - `shelf:startDragOut` (`{ itemId }`, triggers native `DoDragDrop` with `CF_HDROP`), `shelf:openFile` (`{ itemId }`, restricted to safe non-executable file types), `shelf:revealFile` (`{ itemId }`), `shelf:removeItem`, `shelf:pickFiles`
   - `clipboard:copyItem`, `clipboard:togglePin`, `clipboard:deleteItem`, `clipboard:clearUnpinned`
   - `data:crud` (typed commands for Pomodoro logs, Timers/Alarms, Calendar events, Checklist, Scratchpad, Settings)
   - `calendar:importIcs` (opens native file dialog, parses `.ics`, saves events)
@@ -233,7 +235,53 @@ Every message uses `{ id?: string, type: string, payload: object }`:
 
 ---
 
-## 8. Design Calls Made on User's Behalf
+## 8. Security, Privacy & Hardening Architecture
+
+Even though MyPartner is an offline personal desktop utility, it handles high-value local assets (clipboard history, chat notifications, private notes, and local file references) on a hybrid `.NET 9 + WebView2 + MSIX` stack. All controls below follow **Microsoft WebView2 Security Best Practices**, **OWASP Desktop/Web hardening**, and **bug-bounty threat modeling** against XSS→IPC→RCE chains, data exfiltration, and parser DoS.
+
+### 8.1 Threat Model & Crown Jewels
+- **Crown Jewels:** Clipboard contents (potential tokens/OTP/snippets), third-party notification previews (WhatsApp/Discord/Email), Scratchpad notes, local file system access via C# host.
+- **Primary Attack Vectors:** Malicious content in external Windows toast notifications, media metadata, `.ics` calendar imports, clipboard payloads, or JSON backups attempting Second-Order XSS in WebView2 → IPC bridge abuse → arbitrary file/command execution or network exfiltration.
+
+### 8.2 WebView2 Sandbox & IPC Bridge Hardening (Anti-RCE)
+- **Strict Origin Verification:** Every `WebMessageReceived` handler in C# MUST verify `e.Source` matches the exact trusted origin (`https://app.mypartner.local/` in Release; exact local Vite origin in Dev) before parsing or dispatching any command.
+- **No Raw Host Objects:** `AreHostObjectsAllowed` is set to `false`; `AddHostObjectToScript` is **never** used. All communication passes through the typed JSON WebMessage schema with strict command-name allowlisting and payload validation in C#.
+- **Release Browser Lockdown:** In Release builds, disable `AreDevToolsEnabled`, `AreDefaultContextMenusEnabled`, `IsStatusBarEnabled`, and `AreBrowserAcceleratorKeysEnabled`. Block all external navigations in `NavigationStarting` (allow only the trusted local virtual host) and cancel `NewWindowRequested`.
+- **Isolated Profile & Virtual Host:** Store WebView2 `UserDataFolder` inside `ApplicationData.Current.LocalFolder\WebView2Data`. Map `https://app.mypartner.local/` exclusively to the compiled `ui-dist/` folder using `CoreWebView2HostResourceAccessKind.Deny` for external resources.
+- **Strict Content Security Policy (CSP) (Anti-Exfiltration):** Enforce via meta/response headers:
+  `default-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline';`
+  Because `connect-src 'none'` is enforced by Chromium/WebView2, even a hypothetical UI compromise cannot exfiltrate clipboard, notes, or notification data over the network.
+
+### 8.3 File Shelf & Shell Execution Protection
+- **ID-Only Lookups (No Arbitrary Paths from UI):** `shelf:openFile`, `shelf:revealFile`, and `shelf:startDragOut` accept **only a registered SQLite `itemId`**—never raw filesystem paths or URI strings supplied by the WebView2 UI.
+- **Path Validation:** C# canonicalizes stored paths (`Path.GetFullPath`), requires local rooted paths, rejects UNC network paths (`\\server\share`), rejects URI schemes (`http:`, `ms-*`, `file:`), and never auto-executes files upon drop.
+- **Dangerous Extension Blocklist:** Direct `ShellExecute` launching via `shelf:openFile` is blocked for executable/script formats (`.exe`, `.bat`, `.cmd`, `.ps1`, `.vbs`, `.vbe`, `.js`, `.jse`, `.wsf`, `.wsh`, `.lnk`, `.scr`, `.hta`, `.msi`, `.com`, `.pif`, `.reg`). Attempting to open these safely falls back to **Reveal in Explorer** (`explorer.exe /select,...`) so one click in the UI can never trigger arbitrary code execution.
+
+### 8.4 Untrusted External Input Sanitization (Anti-Second-Order XSS & Parser DoS)
+- **Zero Unsafe DOM Sinks:** `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `document.write`, `eval`, and `new Function` are prohibited across `src/MyPartner.UI`. All external text (Windows notifications, SMTC track titles, `.ics` summaries, clipboard text) is rendered strictly via React's escaped text nodes.
+- **Scratchpad Safe Markdown:** Rendered via a pure AST/allowlist renderer with raw HTML disabled. Links are restricted strictly to `https://` and `http://` schemes (blocking `javascript:`, `file:`, `ms-*:` protocol handlers) and opened only after C# `Uri.TryCreate` scheme verification.
+- **Image Sanitization (Album Art & Clipboard):** C# decodes and re-encodes external/clipboard images strictly as PNG or JPEG with bounded dimensions and byte-size caps, explicitly rejecting `image/svg+xml` or XML payloads.
+- **`.ics` Import Guardrails (Anti-Recurrence Bomb):** Enforce maximum `.ics` file size (`5 MB`), maximum imported event count (`2,000`), and bounded recurrence expansion horizons so malformed or malicious `RRULE` schedules cannot exhaust CPU or memory.
+
+### 8.5 SQLite, At-Rest Encryption & Backup Import Security
+- **Parameterized Queries Only:** 100% of SQLite operations use `SqliteCommand.Parameters`; any dynamic sorting uses an explicit column/direction allowlist (no string concatenation in SQL).
+- **Transparent Windows DPAPI Encryption:** `scratchpad_notes.content`, `clipboard_history.text_content`, and saved clipboard image files are encrypted at rest via `ProtectedData.Protect(..., DataProtectionScope.CurrentUser)`. No extra master password is needed, while raw DB/image files copied off the user's Windows account remain unreadable.
+- **Safe Backup Import:** JSON backup imports enforce strict schema & size validation, reject path traversal (`..`) on any referenced image paths, and re-validate File Shelf paths (existing local non-UNC paths only).
+
+### 8.6 Clipboard & Notification Privacy
+- **Password Manager Exclusion:** Clipboard capture inspects clipboard formats and skips any copy marked with `ExcludeClipboardContentFromMonitorProcessing` or `CanIncludeInClipboardHistory = 0` (used by Bitwarden, 1Password, KeePass, Windows Hello/OTP tools).
+- **Ephemeral Notifications & Zero Sensitive Logging:** Third-party Windows notifications are held **in RAM only** (never persisted to SQLite). Diagnostic logs must never record clipboard contents, Scratchpad text, or notification message bodies.
+- **Privacy Mode & Auto-Lock Clear:** One-click/hotkey **Privacy Mode** masks notification bodies and sensitive note previews during screen sharing; optional setting clears unpinned clipboard items on Windows session lock or after a configurable TTL.
+
+### 8.7 Least Privilege (MSIX), Certificates & Supply-Chain Hygiene
+- **Non-Elevated Execution:** MyPartner runs strictly under standard user privileges and never requests UAC elevation.
+- **Minimal MSIX Capabilities:** `AppxManifest.xml` declares only `userNotificationListener` and `windows.startupTask`—no `internetClient`, no `broadFileSystemAccess`, and no `runFullTrust` expansion beyond the app's own host binary.
+- **Certificate Hygiene:** Local self-signed dev certificates (`*.pfx`, `*.cer`, `*.pvk`) live outside tracked source or in gitignored local folders and are never committed to Git.
+- **Mandatory Verification Gate:** Before shipping/completing milestones, run `npm audit`, `dotnet list package --vulnerable`, lockfile checks, and automated static scans confirming zero unsafe sinks (`dangerouslySetInnerHTML`, `innerHTML`, `eval`, `AddHostObjectToScript`, raw SQL concatenation).
+
+---
+
+## 9. Design Calls Made on User's Behalf
 
 To keep the specification actionable and true to the non-intrusive philosophy, the following defaults/architectural calls were made on the user's behalf and can be adjusted anytime:
 1. **Dedicated Settings Window:** The Island's Expanded view houses daily interactive controls (`Live`, `Focus`, `Agenda`, `Notes`, `Shelf`, `System`), while full configuration lives in a separate **Settings Window** opened from the gear icon or tray menu so the Island stays sleek.
@@ -247,7 +295,7 @@ To keep the specification actionable and true to the non-intrusive philosophy, t
 
 ---
 
-## 9. What's Left to the Builder
+## 10. What's Left to the Builder
 
 When moving to implementation planning (`superpowers:writing-plans`), the builder decides:
 - Exact solution/project layout (e.g., `src/MyPartner.Host` for .NET 9 WPF/Win32/WinRT and `src/MyPartner.UI` for Vite + React + TypeScript + Framer Motion).
