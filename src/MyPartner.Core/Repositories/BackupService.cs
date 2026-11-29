@@ -173,7 +173,7 @@ public sealed class BackupService
         importedSettings = await ImportSettingsAsync(document.Settings, settingsRepo, tx, skippedReasons, cancellationToken).ConfigureAwait(false);
         importedCalendar = await ImportCalendarEventsAsync(document.CalendarEvents, calendarRepo, tx, skippedReasons, cancellationToken).ConfigureAwait(false);
         importedChecklist = await ImportChecklistItemsAsync(document.ChecklistItems, tx, skippedReasons, cancellationToken).ConfigureAwait(false);
-        importedScratchpad = await ImportScratchpadNotesAsync(document.ScratchpadNotes, tx, cancellationToken).ConfigureAwait(false);
+        importedScratchpad = await ImportScratchpadNotesAsync(document.ScratchpadNotes, tx, skippedReasons, cancellationToken).ConfigureAwait(false);
         importedTimers = await ImportTimersAlarmsAsync(document.TimersAlarms, tx, skippedReasons, cancellationToken).ConfigureAwait(false);
         importedShelf = await ImportShelfItemsAsync(document.ShelfItems, tx, skippedReasons, cancellationToken).ConfigureAwait(false);
         ValidateClipboardEntries(document.Clipboard, skippedReasons);
@@ -232,11 +232,20 @@ public sealed class BackupService
         }
 
         int count = 0;
-        foreach (BackupCalendarEvent item in events)
+        foreach (BackupCalendarEvent? item in events)
         {
-            if (string.IsNullOrWhiteSpace(item.Title) || item.EndAt < item.StartAt)
+            if (item is null)
             {
-                skippedReasons.Add("Skipped calendar event with missing title or invalid time range.");
+                skippedReasons.Add("Skipped null calendar event entry.");
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(item.Title) ||
+                !item.StartAt.HasValue ||
+                !item.EndAt.HasValue ||
+                item.EndAt.Value < item.StartAt.Value)
+            {
+                skippedReasons.Add("Skipped calendar event with missing title, missing timestamps, or invalid time range.");
                 continue;
             }
 
@@ -258,8 +267,8 @@ public sealed class BackupService
                 0,
                 item.Title,
                 item.Notes ?? string.Empty,
-                item.StartAt,
-                item.EndAt,
+                item.StartAt.Value,
+                item.EndAt.Value,
                 recurrence,
                 item.ReminderMinutes,
                 source,
@@ -283,7 +292,7 @@ public sealed class BackupService
             return 0;
         }
 
-        bool hasImportedFocus = items.Any(i => !string.IsNullOrWhiteSpace(i.Text) && i.IsFocusTask);
+        bool hasImportedFocus = items.Any(i => i is not null && !string.IsNullOrWhiteSpace(i.Text) && i.IsFocusTask);
         if (hasImportedFocus)
         {
             await using SqliteCommand clearFocusCmd = _connection.CreateCommand();
@@ -307,8 +316,14 @@ public sealed class BackupService
         SqliteParameter createdParam = cmd.Parameters.Add("@createdAt", SqliteType.Text);
         SqliteParameter compAtParam = cmd.Parameters.Add("@completedAt", SqliteType.Text);
 
-        foreach (BackupChecklistItem item in items)
+        foreach (BackupChecklistItem? item in items)
         {
+            if (item is null)
+            {
+                skippedReasons.Add("Skipped null checklist item entry.");
+                continue;
+            }
+
             if (string.IsNullOrWhiteSpace(item.Text))
             {
                 skippedReasons.Add("Skipped checklist item with empty text.");
@@ -337,6 +352,7 @@ public sealed class BackupService
     private async Task<int> ImportScratchpadNotesAsync(
         List<BackupScratchpadNote>? notes,
         SqliteTransaction tx,
+        List<string> skippedReasons,
         CancellationToken cancellationToken)
     {
         if (notes is null || notes.Count == 0)
@@ -356,8 +372,14 @@ public sealed class BackupService
         SqliteParameter pinnedParam = cmd.Parameters.Add("@pinned", SqliteType.Integer);
         SqliteParameter updatedParam = cmd.Parameters.Add("@updatedAt", SqliteType.Text);
 
-        foreach (BackupScratchpadNote note in notes)
+        foreach (BackupScratchpadNote? note in notes)
         {
+            if (note is null)
+            {
+                skippedReasons.Add("Skipped null scratchpad note entry.");
+                continue;
+            }
+
             titleParam.Value = note.Title ?? string.Empty;
             contentParam.Value = DpapiProtector.ProtectText(note.Content ?? string.Empty);
             pinnedParam.Value = note.Pinned ? 1 : 0;
@@ -395,8 +417,14 @@ public sealed class BackupService
         SqliteParameter enabledParam = cmd.Parameters.Add("@enabled", SqliteType.Integer);
         SqliteParameter createdParam = cmd.Parameters.Add("@createdAt", SqliteType.Text);
 
-        foreach (BackupTimerAlarm item in items)
+        foreach (BackupTimerAlarm? item in items)
         {
+            if (item is null)
+            {
+                skippedReasons.Add("Skipped null timer/alarm entry.");
+                continue;
+            }
+
             if (item.Kind is not ("timer" or "alarm"))
             {
                 skippedReasons.Add($"Skipped timer/alarm with invalid kind '{item.Kind}'.");
@@ -440,8 +468,14 @@ public sealed class BackupService
         SqliteParameter sizeParam = cmd.Parameters.Add("@fileSize", SqliteType.Integer);
         SqliteParameter addedParam = cmd.Parameters.Add("@addedAt", SqliteType.Text);
 
-        foreach (BackupShelfItem item in items)
+        foreach (BackupShelfItem? item in items)
         {
+            if (item is null)
+            {
+                skippedReasons.Add("Skipped null shelf item entry.");
+                continue;
+            }
+
             PathValidationResult validation = FilePathValidator.ValidateLocalPath(item.FilePath);
             if (!validation.IsValid)
             {
@@ -482,8 +516,14 @@ public sealed class BackupService
             return;
         }
 
-        foreach (BackupClipboardItem item in clipboardItems)
+        foreach (BackupClipboardItem? item in clipboardItems)
         {
+            if (item is null)
+            {
+                skippedReasons.Add("Skipped null clipboard backup entry.");
+                continue;
+            }
+
             if (string.IsNullOrWhiteSpace(item.ImagePath))
             {
                 skippedReasons.Add("Skipped clipboard backup entry without a valid relative image path.");
@@ -555,8 +595,8 @@ public sealed class BackupService
     {
         public string? Title { get; set; }
         public string? Notes { get; set; }
-        public DateTimeOffset StartAt { get; set; }
-        public DateTimeOffset EndAt { get; set; }
+        public DateTimeOffset? StartAt { get; set; }
+        public DateTimeOffset? EndAt { get; set; }
         public string? Recurrence { get; set; }
         public int ReminderMinutes { get; set; } = 15;
         public string? Source { get; set; }

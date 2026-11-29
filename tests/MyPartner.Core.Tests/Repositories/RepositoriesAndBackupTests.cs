@@ -472,4 +472,124 @@ public sealed class RepositoriesAndBackupTests : IDisposable
             Assert.Equal("Imported focus 1", items.Single(i => i.IsFocusTask).Text);
         }
     }
+
+    [Fact]
+    public async Task ClipboardImages_PruneViaTextAndClearUnpinned_DeleteOrphanFilesWithoutConstructorDir()
+    {
+        (SqliteConnection conn, AppStoragePaths paths) = await CreateInitializedDbAsync();
+        await using (conn)
+        {
+            ShelfClipboardRepository repo = new(conn);
+            byte[] png1 = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x11];
+            byte[] png2 = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x22];
+
+            ClipboardEntry img1 = (await repo.AddClipboardImageAsync(png1, paths.ClipboardImagesDir, maxUnpinned: 2))!;
+            string encryptedFile1 = Path.Combine(paths.ClipboardImagesDir, img1.ImagePath!);
+            Assert.True(File.Exists(encryptedFile1));
+
+            // Pruning img1 via AddClipboardTextAsync must delete the orphaned image file on disk.
+            await repo.AddClipboardTextAsync("text-1", maxUnpinned: 2);
+            await repo.AddClipboardTextAsync("text-2", maxUnpinned: 2);
+            Assert.False(File.Exists(encryptedFile1));
+
+            ClipboardEntry img2 = (await repo.AddClipboardImageAsync(png2, paths.ClipboardImagesDir, maxUnpinned: 2))!;
+            string encryptedFile2 = Path.Combine(paths.ClipboardImagesDir, img2.ImagePath!);
+            Assert.True(File.Exists(encryptedFile2));
+
+            // ClearUnpinnedClipboardAsync() without arguments must delete img2's file on disk.
+            int cleared = await repo.ClearUnpinnedClipboardAsync();
+            Assert.Equal(2, cleared);
+            Assert.Empty(Directory.GetFiles(paths.ClipboardImagesDir));
+        }
+    }
+
+    [Fact]
+    public async Task ClipboardImages_ThrowInvalidOperationWhenOrphanFilesExistAndImagesDirUnknown()
+    {
+        (SqliteConnection conn, AppStoragePaths paths) = await CreateInitializedDbAsync();
+        await using (conn)
+        {
+            ShelfClipboardRepository writer = new(conn);
+            byte[] png1 = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x33];
+
+            ClipboardEntry img = (await writer.AddClipboardImageAsync(png1, paths.ClipboardImagesDir, maxUnpinned: 5))!;
+            string imgFile = Path.Combine(paths.ClipboardImagesDir, img.ImagePath!);
+            Assert.True(File.Exists(imgFile));
+
+            // New instance without constructor clipboardImagesDir and without AddClipboardImageAsync called.
+            ShelfClipboardRepository noDirRepo = new(conn);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                noDirRepo.AddClipboardTextAsync("overflow", maxUnpinned: 0));
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                noDirRepo.ClearUnpinnedClipboardAsync());
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                noDirRepo.DeleteClipboardEntryAsync(img.Id));
+
+            // DB row and backing encrypted image file remain consistent when cleanup cannot run.
+            Assert.NotNull(await noDirRepo.GetClipboardEntryAsync(img.Id));
+            Assert.True(File.Exists(imgFile));
+
+            // Non-image operations that do not orphan image files still work.
+            ClipboardEntry textEntry = (await noDirRepo.AddClipboardTextAsync("safe-text", maxUnpinned: 5))!;
+            Assert.True(await noDirRepo.DeleteClipboardEntryAsync(textEntry.Id));
+        }
+    }
+
+    [Fact]
+    public async Task BackupImport_SkipsNullArrayEntriesAndCalendarEventsWithMissingTimestamps()
+    {
+        (SqliteConnection conn, _) = await CreateInitializedDbAsync();
+        await using (conn)
+        {
+            string json = """
+                {
+                  "version": 1,
+                  "calendarEvents": [
+                    null,
+                    { "title": "Missing Both" },
+                    { "title": "Missing End", "startAt": "2026-11-29T10:00:00Z" },
+                    { "title": "Missing Start", "endAt": "2026-11-29T11:00:00Z" },
+                    { "title": "Valid Event", "startAt": "2026-11-29T10:00:00Z", "endAt": "2026-11-29T11:00:00Z" }
+                  ],
+                  "checklistItems": [
+                    null,
+                    { "text": "Valid task", "isFocusTask": true }
+                  ],
+                  "scratchpadNotes": [
+                    null,
+                    { "title": "Valid note", "content": "Hello" }
+                  ],
+                  "timersAlarms": [
+                    null,
+                    { "kind": "timer", "label": "Valid timer", "durationSec": 60 }
+                  ],
+                  "shelfItems": [
+                    null
+                  ],
+                  "clipboard": [
+                    null
+                  ]
+                }
+                """;
+
+            BackupService service = new(conn);
+            BackupImportResult result = await service.ImportJsonAsync(json);
+
+            Assert.True(result.Success);
+            Assert.Equal(1, result.ImportedCalendarEvents);
+            Assert.Equal(1, result.ImportedChecklistItems);
+            Assert.Equal(1, result.ImportedScratchpadNotes);
+            Assert.Equal(1, result.ImportedTimersAlarms);
+            Assert.Equal(0, result.ImportedShelfItems);
+            Assert.Equal(9, result.SkippedReasons.Count);
+
+            CalendarRepository calendar = new(conn);
+            IReadOnlyList<CalendarEvent> events = await calendar.ListRangeAsync(
+                new DateTimeOffset(2026, 11, 29, 0, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero));
+            CalendarEvent importedEvent = Assert.Single(events);
+            Assert.Equal("Valid Event", importedEvent.Title);
+        }
+    }
 }

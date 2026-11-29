@@ -11,7 +11,7 @@ namespace MyPartner.Core.Repositories;
 public sealed class ShelfClipboardRepository
 {
     private readonly SqliteConnection _connection;
-    private readonly string? _clipboardImagesDir;
+    private string? _clipboardImagesDir;
 
     public ShelfClipboardRepository(SqliteConnection connection, string? clipboardImagesDir = null)
     {
@@ -173,6 +173,7 @@ public sealed class ShelfClipboardRepository
         }
 
         await PruneUnpinnedAsync(tx, maxUnpinned, orphanFilesToDelete, cancellationToken).ConfigureAwait(false);
+        EnsureImagesDirIfOrphansExist(_clipboardImagesDir, orphanFilesToDelete);
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         DeleteOrphanImageFiles(_clipboardImagesDir, orphanFilesToDelete);
@@ -204,6 +205,7 @@ public sealed class ShelfClipboardRepository
 
         string normalizedImagesDir = Path.GetFullPath(imagesDir);
         Directory.CreateDirectory(normalizedImagesDir);
+        _clipboardImagesDir ??= normalizedImagesDir;
 
         string fileName = $"clip-{Guid.NewGuid():N}.png.dpapi";
         string fullFilePath = Path.Combine(normalizedImagesDir, fileName);
@@ -356,6 +358,12 @@ public sealed class ShelfClipboardRepository
             return false;
         }
 
+        string? targetImagesDir = string.IsNullOrWhiteSpace(imagesDir) ? _clipboardImagesDir : imagesDir;
+        if (!string.IsNullOrWhiteSpace(existing.ImagePath))
+        {
+            EnsureImagesDirIfOrphansExist(targetImagesDir, [existing.ImagePath]);
+        }
+
         await using SqliteCommand command = _connection.CreateCommand();
         command.CommandText = "DELETE FROM clipboard_history WHERE id = @id;";
         command.Parameters.AddWithValue("@id", id);
@@ -363,7 +371,7 @@ public sealed class ShelfClipboardRepository
         int affected = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         if (affected > 0 && !string.IsNullOrWhiteSpace(existing.ImagePath))
         {
-            DeleteOrphanImageFiles(imagesDir ?? _clipboardImagesDir, [existing.ImagePath]);
+            DeleteOrphanImageFiles(targetImagesDir, [existing.ImagePath]);
         }
 
         return affected > 0;
@@ -379,6 +387,7 @@ public sealed class ShelfClipboardRepository
     {
         List<string> orphanFilesToDelete = [];
         int deleted;
+        string? targetImagesDir = string.IsNullOrWhiteSpace(imagesDir) ? _clipboardImagesDir : imagesDir;
 
         await using SqliteTransaction tx = (SqliteTransaction)await _connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
@@ -393,9 +402,15 @@ public sealed class ShelfClipboardRepository
             await using SqliteDataReader reader = await selectCmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
-                orphanFilesToDelete.Add(reader.GetString(0));
+                string imagePath = reader.GetString(0);
+                if (!string.IsNullOrWhiteSpace(imagePath))
+                {
+                    orphanFilesToDelete.Add(imagePath);
+                }
             }
         }
+
+        EnsureImagesDirIfOrphansExist(targetImagesDir, orphanFilesToDelete);
 
         await using (SqliteCommand deleteCmd = _connection.CreateCommand())
         {
@@ -406,7 +421,7 @@ public sealed class ShelfClipboardRepository
 
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
 
-        DeleteOrphanImageFiles(imagesDir ?? _clipboardImagesDir, orphanFilesToDelete);
+        DeleteOrphanImageFiles(targetImagesDir, orphanFilesToDelete);
         return deleted;
     }
 
@@ -454,7 +469,11 @@ public sealed class ShelfClipboardRepository
                 idsToDelete.Add(reader.GetInt64(0));
                 if (!reader.IsDBNull(1))
                 {
-                    orphanFilesToDelete.Add(reader.GetString(1));
+                    string imagePath = reader.GetString(1);
+                    if (!string.IsNullOrWhiteSpace(imagePath))
+                    {
+                        orphanFilesToDelete.Add(imagePath);
+                    }
                 }
             }
         }
@@ -493,11 +512,26 @@ public sealed class ShelfClipboardRepository
         return DpapiProtector.UnprotectBytes(cipherBytes);
     }
 
+    private static void EnsureImagesDirIfOrphansExist(string? imagesDir, IReadOnlyList<string> imageFileNames)
+    {
+        if (imageFileNames.Count > 0 && string.IsNullOrWhiteSpace(imagesDir))
+        {
+            throw new InvalidOperationException(
+                "Clipboard images directory must be known before deleting or pruning clipboard image entries.");
+        }
+    }
+
     private static void DeleteOrphanImageFiles(string? imagesDir, IReadOnlyList<string> imageFileNames)
     {
-        if (string.IsNullOrWhiteSpace(imagesDir) || imageFileNames.Count == 0)
+        if (imageFileNames.Count == 0)
         {
             return;
+        }
+
+        if (string.IsNullOrWhiteSpace(imagesDir))
+        {
+            throw new InvalidOperationException(
+                "Clipboard images directory must be known before deleting or pruning clipboard image entries.");
         }
 
         string normalizedDir = Path.GetFullPath(imagesDir);
