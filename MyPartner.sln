@@ -7,6 +7,14 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MyPartner.Core", "src\MyPar
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MyPartner.Core.Tests", "tests\MyPartner.Core.Tests\MyPartner.Core.Tests.csproj", "{C8F5B7E3-509C-4CAF-8B6D-2D4F8A0B3C02}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{8016A574-6DD9-452B-A54E-560B009A508B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MyPartner.Host", "src\MyPartner.Host\MyPartner.Host.csproj", "{6EDA7670-157E-4FDB-A3B8-C873F0C2277D}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{05CBB8D2-2B47-48DD-A683-8327CF2EB73A}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MyPartner.Host.Tests", "tests\MyPartner.Host.Tests\MyPartner.Host.Tests.csproj", "{ADB82F12-FD65-453C-B793-21B0379349A1}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -21,8 +29,20 @@ Global
 		{C8F5B7E3-509C-4CAF-8B6D-2D4F8A0B3C02}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{C8F5B7E3-509C-4CAF-8B6D-2D4F8A0B3C02}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{C8F5B7E3-509C-4CAF-8B6D-2D4F8A0B3C02}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6EDA7670-157E-4FDB-A3B8-C873F0C2277D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6EDA7670-157E-4FDB-A3B8-C873F0C2277D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6EDA7670-157E-4FDB-A3B8-C873F0C2277D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6EDA7670-157E-4FDB-A3B8-C873F0C2277D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{ADB82F12-FD65-453C-B793-21B0379349A1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{ADB82F12-FD65-453C-B793-21B0379349A1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{ADB82F12-FD65-453C-B793-21B0379349A1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{ADB82F12-FD65-453C-B793-21B0379349A1}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{6EDA7670-157E-4FDB-A3B8-C873F0C2277D} = {8016A574-6DD9-452B-A54E-560B009A508B}
+		{ADB82F12-FD65-453C-B793-21B0379349A1} = {05CBB8D2-2B47-48DD-A683-8327CF2EB73A}
 	EndGlobalSection
 EndGlobal

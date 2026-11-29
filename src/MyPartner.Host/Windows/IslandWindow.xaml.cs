@@ -1,0 +1,549 @@
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
+using MyPartner.Core.Bridge;
+using MyPartner.Core.Island;
+using MyPartner.Host.Interop;
+using MyPartner.Host.WebView;
+using WpfBrush = System.Windows.Media.Brush;
+using WpfColor = System.Windows.Media.Color;
+using WpfDragEventArgs = System.Windows.DragEventArgs;
+
+namespace MyPartner.Host.Windows;
+
+/// <summary>
+/// Borderless transparent topmost Dynamic Island host window with precision click-through,
+/// zero-focus-stealing activation control, and pill-scoped OS file drag-and-drop.
+/// </summary>
+internal partial class IslandWindow : Window
+{
+    private readonly DispatcherTimer _hitTestTimer;
+    private readonly PillDropOverlayWindow _dropOverlay;
+    private IReadOnlyList<HitRectDip> _hitRects = [];
+
+    private WebViewBridgeHost? _bridgeHost;
+    private DisplayMonitorInfo? _targetMonitor;
+    private int _scalePercent = 100;
+    private double _currentDpiScale = 1.0;
+
+    private nint _hwnd;
+    private HwndSource? _hwndSource;
+    private nint _previousForegroundHwnd;
+
+    private bool _isClickThrough = true;
+    private bool _isNoActivate = true;
+    private bool _isFullscreenHidden;
+    private bool _isDraggingOverFiles;
+
+    private bool _wasMouseButtonDown;
+    private bool _pointerDownStartedInside;
+    private bool _externalDragCandidate;
+    private Win32Interop.RECT _lastDropOverlayBoundsPx;
+
+    private Func<IEnumerable<string>, Task>? _onFilesDroppedAsync;
+
+    public IslandWindow()
+    {
+        InitializeComponent();
+
+        _dropOverlay = new PillDropOverlayWindow(
+            onDragEnterOrOver: HandleExternalFileDragOver,
+            onDragLeave: () => SetDragOverState(false),
+            onFilesDroppedAsync: HandleDropFilesAsync);
+
+        _hitTestTimer = new DispatcherTimer(DispatcherPriority.Input)
+        {
+            Interval = TimeSpan.FromMilliseconds(16),
+        };
+        _hitTestTimer.Tick += (_, _) => UpdateCursorHitTest();
+
+        Deactivated += (_, _) => RestoreNoActivate();
+        DragEnter += OnWindowDragEnterOrOver;
+        DragOver += OnWindowDragEnterOrOver;
+        DragLeave += (_, _) => SetDragOverState(false);
+        Drop += OnWindowDrop;
+    }
+
+    public nint WindowHandle => _hwnd;
+    public nint DropOverlayHandle => _dropOverlay.WindowHandle;
+
+    public async Task InitializeBridgeAsync(
+        CoreWebView2Environment environment,
+        string uiDistPath,
+        Func<string, CancellationToken, Task<BridgeResponse>> handleWebMessageAsync,
+        Func<Task> onInitialLoadCompletedAsync,
+        Func<IEnumerable<string>, Task> onFilesDroppedAsync)
+    {
+        _onFilesDroppedAsync = onFilesDroppedAsync;
+        _bridgeHost = new WebViewBridgeHost(
+            IslandWebView,
+            uiDistPath,
+            "island.html",
+            transparentBackground: true,
+            handleWebMessageAsync,
+            onInitialLoadCompletedAsync);
+
+        await _bridgeHost.InitializeAsync(environment);
+    }
+
+    public void PostPushMessage(string type, object payload) =>
+        _bridgeHost?.PostPushMessage(type, payload);
+
+    public void UpdateHitRects(IReadOnlyList<HitRectDip> rects)
+    {
+        _hitRects = rects ?? [];
+        UpdateCursorHitTest();
+    }
+
+    public void SetFullscreenHidden(bool hidden)
+    {
+        if (_isFullscreenHidden == hidden)
+        {
+            return;
+        }
+
+        _isFullscreenHidden = hidden;
+        if (hidden)
+        {
+            SetDragOverState(false);
+            HideDropOverlay();
+            RestoreNoActivate();
+        }
+
+        UpdateCursorHitTest();
+    }
+
+    public void ApplyMonitorPlacement(DisplayMonitorInfo? monitor, int scalePercent)
+    {
+        _targetMonitor = monitor;
+        _scalePercent = Math.Clamp(scalePercent, 85, 130);
+        if (monitor is not null)
+        {
+            _currentDpiScale = monitor.DpiScale;
+        }
+
+        if (_hwnd == 0 || _targetMonitor is null)
+        {
+            return;
+        }
+
+        Win32Interop.RECT bounds = IslandWindowLayout.ComputeWindowBoundsPx(_targetMonitor, _scalePercent);
+        _ = Win32Interop.SetWindowPos(
+            _hwnd,
+            Win32Interop.HWND_TOPMOST,
+            bounds.Left,
+            bounds.Top,
+            bounds.Width,
+            bounds.Height,
+            Win32Interop.SWP_NOACTIVATE);
+    }
+
+    public void RequestFocus()
+    {
+        if (_hwnd == 0)
+        {
+            return;
+        }
+
+        nint currentFg = Win32Interop.GetForegroundWindow();
+        if (currentFg != 0 && currentFg != _hwnd && currentFg != _dropOverlay.WindowHandle)
+        {
+            _previousForegroundHwnd = currentFg;
+        }
+
+        SetNoActivate(false);
+        SetClickThrough(false);
+        _ = Activate();
+        _ = IslandWebView.Focus();
+    }
+
+    public void ReleaseFocus()
+    {
+        RestoreNoActivate();
+
+        if (_hwnd != 0 &&
+            Win32Interop.GetForegroundWindow() == _hwnd &&
+            _previousForegroundHwnd != 0 &&
+            _previousForegroundHwnd != _hwnd &&
+            Win32Interop.IsWindow(_previousForegroundHwnd) &&
+            Win32Interop.IsWindowVisible(_previousForegroundHwnd))
+        {
+            _ = Win32Interop.SetForegroundWindow(_previousForegroundHwnd);
+        }
+
+        _previousForegroundHwnd = 0;
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+
+        _hwnd = new WindowInteropHelper(this).Handle;
+        _hwndSource = HwndSource.FromHwnd(_hwnd);
+        if (_hwndSource?.CompositionTarget is not null)
+        {
+            _hwndSource.CompositionTarget.BackgroundColor = Colors.Transparent;
+        }
+
+        var margins = new Win32Interop.MARGINS(-1);
+        _ = Win32Interop.DwmExtendFrameIntoClientArea(_hwnd, ref margins);
+
+        // Best-effort Windows 11 DWM square corners & border removal (no-op on Windows 10 19041+).
+        int cornerPref = Win32Interop.DWMWCP_DONOTROUND;
+        _ = Win32Interop.DwmSetWindowAttribute(_hwnd, Win32Interop.DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
+        uint borderNone = Win32Interop.DWMWA_COLOR_NONE;
+        _ = Win32Interop.DwmSetWindowAttribute(_hwnd, Win32Interop.DWMWA_BORDER_COLOR, ref borderNone, sizeof(uint));
+
+        uint exStyle = Win32Interop.GetWindowExStyle(_hwnd);
+        exStyle |= Win32Interop.WS_EX_TOOLWINDOW | Win32Interop.WS_EX_NOACTIVATE | Win32Interop.WS_EX_TRANSPARENT | Win32Interop.WS_EX_TOPMOST;
+        Win32Interop.SetWindowExStyle(_hwnd, exStyle);
+        _isNoActivate = true;
+        _isClickThrough = true;
+
+        _hwndSource?.AddHook(WndProc);
+
+        if (_targetMonitor is not null)
+        {
+            ApplyMonitorPlacement(_targetMonitor, _scalePercent);
+        }
+
+        _hitTestTimer.Start();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _hitTestTimer.Stop();
+        HideDropOverlay();
+        _dropOverlay.Close();
+
+        if (_hwndSource is not null)
+        {
+            _hwndSource.RemoveHook(WndProc);
+            _hwndSource = null;
+        }
+
+        _bridgeHost?.Dispose();
+        _bridgeHost = null;
+        base.OnClosed(e);
+    }
+
+    private void UpdateCursorHitTest()
+    {
+        if (_hwnd == 0)
+        {
+            return;
+        }
+
+        if (!Win32Interop.GetCursorPos(out Win32Interop.POINT cursor) ||
+            !Win32Interop.GetWindowRect(_hwnd, out Win32Interop.RECT winRect))
+        {
+            return;
+        }
+
+        bool isHidden = _isFullscreenHidden || _hitRects.Count == 0;
+        bool isOverPill = IslandWindowLayout.ShouldInterceptCursor(
+            cursor.X,
+            cursor.Y,
+            winRect.Left,
+            winRect.Top,
+            _currentDpiScale,
+            _hitRects,
+            isHidden);
+
+        bool anyButtonDown =
+            (Win32Interop.GetAsyncKeyState(Win32Interop.VK_LBUTTON) & 0x8000) != 0 ||
+            (Win32Interop.GetAsyncKeyState(Win32Interop.VK_RBUTTON) & 0x8000) != 0;
+
+        if (anyButtonDown && !_wasMouseButtonDown)
+        {
+            if (isOverPill && !_isClickThrough)
+            {
+                _pointerDownStartedInside = true;
+                _externalDragCandidate = false;
+            }
+            else
+            {
+                _pointerDownStartedInside = false;
+                _externalDragCandidate = true;
+            }
+        }
+        else if (!anyButtonDown)
+        {
+            _pointerDownStartedInside = false;
+            _externalDragCandidate = false;
+            HideDropOverlay();
+            SetDragOverState(false);
+        }
+
+        _wasMouseButtonDown = anyButtonDown;
+
+        // Preserve capture if user initiated a slider or drag-out gesture inside the pill.
+        bool keepInteractiveForInternalDrag = _pointerDownStartedInside && anyButtonDown && !isHidden;
+        SetClickThrough(!(isOverPill || keepInteractiveForInternalDrag));
+
+        if (_externalDragCandidate &&
+            anyButtonDown &&
+            isOverPill &&
+            !isHidden &&
+            IslandWindowLayout.TryComputeBoundingRectPx(winRect.Left, winRect.Top, _currentDpiScale, _hitRects, out Win32Interop.RECT pillBoundsPx))
+        {
+            ShowOrMoveDropOverlay(pillBoundsPx);
+        }
+        else
+        {
+            HideDropOverlay();
+            SetDragOverState(false);
+        }
+    }
+
+    private void ShowOrMoveDropOverlay(Win32Interop.RECT boundsPx)
+    {
+        bool justShown = false;
+        if (!_dropOverlay.IsVisible)
+        {
+            _dropOverlay.Owner = this;
+            _dropOverlay.Show();
+            justShown = true;
+        }
+
+        nint overlayHwnd = _dropOverlay.WindowHandle;
+        if (overlayHwnd == 0)
+        {
+            return;
+        }
+
+        _dropOverlay.SetClickThrough(false);
+        if (justShown || boundsPx != _lastDropOverlayBoundsPx)
+        {
+            _lastDropOverlayBoundsPx = boundsPx;
+            _ = Win32Interop.SetWindowPos(
+                overlayHwnd,
+                Win32Interop.HWND_TOPMOST,
+                boundsPx.Left,
+                boundsPx.Top,
+                boundsPx.Width,
+                boundsPx.Height,
+                Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);
+        }
+    }
+
+    private void HideDropOverlay()
+    {
+        _lastDropOverlayBoundsPx = default;
+        if (_dropOverlay.IsVisible)
+        {
+            _dropOverlay.SetClickThrough(true);
+            _dropOverlay.Hide();
+        }
+    }
+
+    private void SetClickThrough(bool clickThrough)
+    {
+        if (_isClickThrough == clickThrough || _hwnd == 0)
+        {
+            return;
+        }
+
+        _isClickThrough = clickThrough;
+        uint exStyle = Win32Interop.GetWindowExStyle(_hwnd);
+        if (clickThrough)
+        {
+            exStyle |= Win32Interop.WS_EX_TRANSPARENT;
+        }
+        else
+        {
+            exStyle &= ~Win32Interop.WS_EX_TRANSPARENT;
+        }
+
+        Win32Interop.SetWindowExStyle(_hwnd, exStyle);
+    }
+
+    private void RestoreNoActivate() => SetNoActivate(true);
+
+    private void SetNoActivate(bool noActivate)
+    {
+        if (_isNoActivate == noActivate || _hwnd == 0)
+        {
+            return;
+        }
+
+        _isNoActivate = noActivate;
+        uint exStyle = Win32Interop.GetWindowExStyle(_hwnd);
+        if (noActivate)
+        {
+            exStyle |= Win32Interop.WS_EX_NOACTIVATE;
+        }
+        else
+        {
+            exStyle &= ~Win32Interop.WS_EX_NOACTIVATE;
+        }
+
+        Win32Interop.SetWindowExStyle(_hwnd, exStyle);
+    }
+
+    private void OnWindowDragEnterOrOver(object sender, WpfDragEventArgs e)
+    {
+        if (_isFullscreenHidden || _hitRects.Count == 0)
+        {
+            e.Effects = System.Windows.DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+
+        HandleExternalFileDragOver(e);
+    }
+
+    private async void OnWindowDrop(object sender, WpfDragEventArgs e)
+    {
+        SetDragOverState(false);
+        if (_isFullscreenHidden || _hitRects.Count == 0)
+        {
+            return;
+        }
+
+        if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) &&
+            e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] files)
+        {
+            e.Handled = true;
+            await HandleDropFilesAsync(files);
+        }
+    }
+
+    private void HandleExternalFileDragOver(WpfDragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+        {
+            e.Effects = System.Windows.DragDropEffects.Copy;
+            SetDragOverState(true);
+        }
+        else
+        {
+            e.Effects = System.Windows.DragDropEffects.None;
+        }
+
+        e.Handled = true;
+    }
+
+    private async Task HandleDropFilesAsync(IEnumerable<string> files)
+    {
+        SetDragOverState(false);
+        HideDropOverlay();
+
+        if (_onFilesDroppedAsync is not null)
+        {
+            await _onFilesDroppedAsync(files);
+        }
+    }
+
+    private void SetDragOverState(bool isDraggingOver)
+    {
+        if (_isDraggingOverFiles == isDraggingOver)
+        {
+            return;
+        }
+
+        _isDraggingOverFiles = isDraggingOver;
+        PostPushMessage("shelf:dragState", new { isDraggingOverDesktopTop = isDraggingOver });
+    }
+
+    private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        if (msg == Win32Interop.WM_DPICHANGED)
+        {
+            uint dpiX = unchecked((uint)(wParam.ToInt64() & 0xFFFF));
+            if (dpiX > 0)
+            {
+                _currentDpiScale = dpiX / 96.0;
+            }
+
+            if (_targetMonitor is not null)
+            {
+                Dispatcher.BeginInvoke(() => ApplyMonitorPlacement(_targetMonitor, _scalePercent));
+            }
+        }
+
+        return nint.Zero;
+    }
+
+    /// <summary>
+    /// Thin pill-scoped drop target window active strictly while an external file drag enters non-hidden pill bounds,
+    /// bypassing WebView2's child HWND <c>IDropTarget</c> isolation without touching wide screen edges.
+    /// </summary>
+    private sealed class PillDropOverlayWindow : Window
+    {
+        private readonly Action<WpfDragEventArgs> _onDragEnterOrOver;
+        private readonly Action _onDragLeave;
+        private readonly Func<IEnumerable<string>, Task> _onFilesDroppedAsync;
+        private nint _hwnd;
+        private bool _isClickThrough = true;
+
+        public PillDropOverlayWindow(
+            Action<WpfDragEventArgs> onDragEnterOrOver,
+            Action onDragLeave,
+            Func<IEnumerable<string>, Task> onFilesDroppedAsync)
+        {
+            _onDragEnterOrOver = onDragEnterOrOver;
+            _onDragLeave = onDragLeave;
+            _onFilesDroppedAsync = onFilesDroppedAsync;
+
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+            Topmost = true;
+            AllowsTransparency = true;
+            AllowDrop = true;
+            Background = new SolidColorBrush(WpfColor.FromArgb(1, 0, 0, 0));
+            Width = 1;
+            Height = 1;
+
+            DragEnter += (_, e) => _onDragEnterOrOver(e);
+            DragOver += (_, e) => _onDragEnterOrOver(e);
+            DragLeave += (_, _) => _onDragLeave();
+            Drop += async (_, e) =>
+            {
+                if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) &&
+                    e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] files)
+                {
+                    e.Handled = true;
+                    await _onFilesDroppedAsync(files);
+                }
+            };
+        }
+
+        public nint WindowHandle => _hwnd;
+
+        public void SetClickThrough(bool clickThrough)
+        {
+            if (_hwnd == 0 || _isClickThrough == clickThrough)
+            {
+                return;
+            }
+
+            _isClickThrough = clickThrough;
+            uint exStyle = Win32Interop.GetWindowExStyle(_hwnd);
+            if (clickThrough)
+            {
+                exStyle |= Win32Interop.WS_EX_TRANSPARENT;
+            }
+            else
+            {
+                exStyle &= ~Win32Interop.WS_EX_TRANSPARENT;
+            }
+
+            Win32Interop.SetWindowExStyle(_hwnd, exStyle);
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            _hwnd = new WindowInteropHelper(this).Handle;
+            uint exStyle = Win32Interop.GetWindowExStyle(_hwnd);
+            exStyle |= Win32Interop.WS_EX_TOOLWINDOW | Win32Interop.WS_EX_NOACTIVATE | Win32Interop.WS_EX_TRANSPARENT | Win32Interop.WS_EX_TOPMOST;
+            Win32Interop.SetWindowExStyle(_hwnd, exStyle);
+            _isClickThrough = true;
+        }
+    }
+}

@@ -1,0 +1,194 @@
+using System.Windows.Threading;
+
+namespace MyPartner.Host.Interop;
+
+/// <summary>
+/// Snapshot of the current Windows foreground window used by <see cref="FullscreenDetector"/>.
+/// </summary>
+internal sealed record ForegroundWindowSnapshot(
+    nint Hwnd,
+    uint ProcessId,
+    string ClassName,
+    Win32Interop.RECT Bounds,
+    uint Style,
+    bool IsVisible,
+    bool IsMinimized,
+    nint MonitorHandle);
+
+/// <summary>
+/// Detects fullscreen apps, D3D games, video players, and presentations on the Island's target monitor.
+/// </summary>
+internal sealed class FullscreenDetector : IDisposable
+{
+    private static readonly HashSet<string> ExcludedShellClasses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Progman",
+        "WorkerW",
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+    };
+
+    private readonly DispatcherTimer _timer;
+    private readonly int _ownProcessId = Environment.ProcessId;
+    private readonly HashSet<nint> _excludedHwnds = [];
+    private DisplayMonitorInfo? _targetMonitor;
+    private bool _disposed;
+
+    public FullscreenDetector()
+    {
+        _timer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(500),
+        };
+        _timer.Tick += (_, _) => Poll();
+    }
+
+    public bool IsFullscreen { get; private set; }
+
+    public event EventHandler<bool>? FullscreenChanged;
+
+    public void Start() => _timer.Start();
+
+    public void Stop() => _timer.Stop();
+
+    public void SetTargetMonitor(DisplayMonitorInfo? monitor)
+    {
+        _targetMonitor = monitor;
+        Poll();
+    }
+
+    public void SetExcludedHandles(params nint[] hwnds)
+    {
+        _excludedHwnds.Clear();
+        foreach (nint hwnd in hwnds)
+        {
+            if (hwnd != 0)
+            {
+                _excludedHwnds.Add(hwnd);
+            }
+        }
+    }
+
+    public void Poll()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        ForegroundWindowSnapshot? fg = CaptureForegroundSnapshot();
+        Win32Interop.QUERY_USER_NOTIFICATION_STATE quns =
+            Win32Interop.SHQueryUserNotificationState(out Win32Interop.QUERY_USER_NOTIFICATION_STATE state) == 0
+                ? state
+                : Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_ACCEPTS_NOTIFICATIONS;
+
+        bool next = EvaluateFullscreen(fg, _targetMonitor, quns, _ownProcessId, _excludedHwnds);
+        if (next == IsFullscreen)
+        {
+            return;
+        }
+
+        IsFullscreen = next;
+        FullscreenChanged?.Invoke(this, next);
+    }
+
+    /// <summary>
+    /// Evaluates whether <paramref name="fg"/> and <paramref name="quns"/> represent a fullscreen
+    /// application occupying <paramref name="targetMonitor"/>, excluding desktop shells and MyPartner itself.
+    /// </summary>
+    internal static bool EvaluateFullscreen(
+        ForegroundWindowSnapshot? fg,
+        DisplayMonitorInfo? targetMonitor,
+        Win32Interop.QUERY_USER_NOTIFICATION_STATE quns,
+        int ownProcessId,
+        IReadOnlySet<nint> excludedHwnds)
+    {
+        if (targetMonitor is null ||
+            fg is null ||
+            fg.Hwnd == 0 ||
+            !fg.IsVisible ||
+            fg.IsMinimized)
+        {
+            return false;
+        }
+
+        if (fg.ProcessId == ownProcessId || excludedHwnds.Contains(fg.Hwnd))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(fg.ClassName) && ExcludedShellClasses.Contains(fg.ClassName))
+        {
+            return false;
+        }
+
+        Win32Interop.RECT mon = targetMonitor.PhysicalBounds;
+        bool coversTargetMonitor =
+            fg.Bounds.Left <= mon.Left &&
+            fg.Bounds.Top <= mon.Top &&
+            fg.Bounds.Right >= mon.Right &&
+            fg.Bounds.Bottom >= mon.Bottom;
+
+        bool onTargetMonitor =
+            fg.MonitorHandle == targetMonitor.Handle ||
+            RectsIntersect(fg.Bounds, mon);
+
+        bool qunsFullscreen = quns is
+            Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_BUSY or
+            Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN or
+            Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_PRESENTATION_MODE;
+
+        if (qunsFullscreen && onTargetMonitor && (coversTargetMonitor || fg.MonitorHandle == targetMonitor.Handle))
+        {
+            return true;
+        }
+
+        if (!coversTargetMonitor)
+        {
+            return false;
+        }
+
+        // If the monitor has a visible taskbar (workArea != monitorBounds), any normal maximized window
+        // stops short of the taskbar edge. On taskbarless/auto-hide monitors, require no WS_CAPTION.
+        bool monitorHasTaskbarBand = targetMonitor.PhysicalWorkArea != targetMonitor.PhysicalBounds;
+        bool hasCaption = (fg.Style & Win32Interop.WS_CAPTION) == Win32Interop.WS_CAPTION;
+        return monitorHasTaskbarBand || !hasCaption;
+    }
+
+    private static ForegroundWindowSnapshot? CaptureForegroundSnapshot()
+    {
+        nint hwnd = Win32Interop.GetForegroundWindow();
+        if (hwnd == 0 || !Win32Interop.IsWindow(hwnd))
+        {
+            return null;
+        }
+
+        if (!Win32Interop.GetWindowRect(hwnd, out Win32Interop.RECT rect))
+        {
+            return null;
+        }
+
+        _ = Win32Interop.GetWindowThreadProcessId(hwnd, out uint pid);
+        string className = Win32Interop.GetWindowClassName(hwnd);
+        uint style = Win32Interop.GetWindowStyle(hwnd);
+        bool visible = Win32Interop.IsWindowVisible(hwnd);
+        bool minimized = Win32Interop.IsIconic(hwnd);
+        nint monitor = Win32Interop.MonitorFromWindow(hwnd, Win32Interop.MONITOR_DEFAULTTONEAREST);
+
+        return new ForegroundWindowSnapshot(hwnd, pid, className, rect, style, visible, minimized, monitor);
+    }
+
+    private static bool RectsIntersect(Win32Interop.RECT a, Win32Interop.RECT b) =>
+        a.Left < b.Right && a.Right > b.Left && a.Top < b.Bottom && a.Bottom > b.Top;
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _timer.Stop();
+    }
+}

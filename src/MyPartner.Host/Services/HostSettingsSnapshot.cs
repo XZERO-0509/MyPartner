@@ -1,0 +1,216 @@
+using System.Text.Json;
+using MyPartner.Host.Interop;
+
+namespace MyPartner.Host.Services;
+
+/// <summary>
+/// Host-side materialization of <c>SettingsSnapshot</c> matching <c>src/MyPartner.UI/src/bridge/types.ts</c>.
+/// </summary>
+internal sealed record HostSettingsSnapshot
+{
+    public string Style { get; init; } = "pill";
+    public int ScalePercent { get; init; } = 100;
+    public int TopMarginPx { get; init; } = 10;
+    public int RimIntensity { get; init; } = 12;
+    public bool AmbientGlow { get; init; } = true;
+    public string IdleDisplay { get; init; } = "minimal";
+    public string AnimationFeel { get; init; } = "balanced";
+    public string TargetMonitorId { get; init; } = "primary";
+    public string TriggerMode { get; init; } = "hoverAndClick";
+    public int HoverOpenDelayMs { get; init; } = 220;
+    public int LeaveCollapseDelayMs { get; init; } = 300;
+    public bool FullscreenAutoHide { get; init; } = true;
+    public bool WakeOnAlarm { get; init; }
+    public bool PrivacyMode { get; init; }
+    public bool DndMode { get; init; }
+    public bool ClipboardCapturePaused { get; init; }
+    public int ClipboardMaxUnpinned { get; init; } = 20;
+    public bool ClipboardClearOnLock { get; init; }
+    public int PomodoroFocusMinutes { get; init; } = 25;
+    public int PomodoroShortBreakMinutes { get; init; } = 5;
+    public int PomodoroLongBreakMinutes { get; init; } = 15;
+    public int PomodoroCyclesBeforeLongBreak { get; init; } = 4;
+    public bool PomodoroAutoPauseMedia { get; init; }
+    public int WellnessWaterMinutes { get; init; } = 45;
+    public int WellnessEyeBreakMinutes { get; init; } = 20;
+    public int WellnessStretchMinutes { get; init; } = 60;
+    public bool NotificationsBridgeEnabled { get; init; } = true;
+    public IReadOnlyList<string> MutedNotificationApps { get; init; } = [];
+    public bool StartupEnabled { get; init; }
+    public string HotkeyToggleExpand { get; init; } = "Ctrl+Alt+Space";
+    public string HotkeyToggleHide { get; init; } = "Ctrl+Alt+H";
+    public string HotkeyToggleFocus { get; init; } = "Ctrl+Alt+F";
+    public string HotkeyQuickNote { get; init; } = "Ctrl+Alt+N";
+    public string HotkeyPrivacyMode { get; init; } = "Ctrl+Alt+P";
+    public bool ModuleMediaEnabled { get; init; } = true;
+    public bool ModulePomodoroEnabled { get; init; } = true;
+    public bool ModuleTimersAlarmsEnabled { get; init; } = true;
+    public bool ModuleCalendarEnabled { get; init; } = true;
+    public bool ModuleNotesEnabled { get; init; } = true;
+    public bool ModuleShelfClipboardEnabled { get; init; } = true;
+    public bool WellnessWaterEnabled { get; init; } = true;
+    public bool WellnessEyeBreakEnabled { get; init; } = true;
+    public bool WellnessStretchEnabled { get; init; } = true;
+    public bool SystemHudEnabled { get; init; } = true;
+    public bool PrivacyIndicatorEnabled { get; init; } = true;
+
+    public static HostSettingsSnapshot Default { get; } = new();
+
+    public static HostSettingsSnapshot FromDictionary(IReadOnlyDictionary<string, JsonElement>? raw)
+    {
+        if (raw is null || raw.Count == 0)
+        {
+            return Default;
+        }
+
+        HostSettingsSnapshot d = Default;
+        return new HostSettingsSnapshot
+        {
+            Style = ReadEnumString(raw, "style", d.Style, "pill", "notch"),
+            ScalePercent = ReadClampedInt(raw, "scalePercent", d.ScalePercent, 85, 130),
+            TopMarginPx = ReadClampedInt(raw, "topMarginPx", d.TopMarginPx, 0, 40),
+            RimIntensity = ReadClampedInt(raw, "rimIntensity", d.RimIntensity, 0, 40),
+            AmbientGlow = ReadBool(raw, "ambientGlow", d.AmbientGlow),
+            IdleDisplay = ReadEnumString(raw, "idleDisplay", d.IdleDisplay, "minimal", "clock", "clockPulse"),
+            AnimationFeel = ReadEnumString(raw, "animationFeel", d.AnimationFeel, "snappy", "balanced", "soft"),
+            TargetMonitorId = ReadString(raw, "targetMonitorId", d.TargetMonitorId),
+            TriggerMode = ReadEnumString(raw, "triggerMode", d.TriggerMode, "hoverAndClick", "clickOnly"),
+            HoverOpenDelayMs = ReadClampedInt(raw, "hoverOpenDelayMs", d.HoverOpenDelayMs, 50, 2000),
+            LeaveCollapseDelayMs = ReadClampedInt(raw, "leaveCollapseDelayMs", d.LeaveCollapseDelayMs, 50, 5000),
+            FullscreenAutoHide = ReadBool(raw, "fullscreenAutoHide", d.FullscreenAutoHide),
+            WakeOnAlarm = ReadBool(raw, "wakeOnAlarm", d.WakeOnAlarm),
+            PrivacyMode = ReadBool(raw, "privacyMode", d.PrivacyMode),
+            DndMode = ReadBool(raw, "dndMode", d.DndMode),
+            ClipboardCapturePaused = ReadBool(raw, "clipboardCapturePaused", d.ClipboardCapturePaused),
+            ClipboardMaxUnpinned = ReadClampedInt(raw, "clipboardMaxUnpinned", d.ClipboardMaxUnpinned, 1, 200),
+            ClipboardClearOnLock = ReadBool(raw, "clipboardClearOnLock", d.ClipboardClearOnLock),
+            PomodoroFocusMinutes = ReadClampedInt(raw, "pomodoroFocusMinutes", d.PomodoroFocusMinutes, 1, 180),
+            PomodoroShortBreakMinutes = ReadClampedInt(raw, "pomodoroShortBreakMinutes", d.PomodoroShortBreakMinutes, 1, 60),
+            PomodoroLongBreakMinutes = ReadClampedInt(raw, "pomodoroLongBreakMinutes", d.PomodoroLongBreakMinutes, 1, 120),
+            PomodoroCyclesBeforeLongBreak = ReadClampedInt(raw, "pomodoroCyclesBeforeLongBreak", d.PomodoroCyclesBeforeLongBreak, 1, 12),
+            PomodoroAutoPauseMedia = ReadBool(raw, "pomodoroAutoPauseMedia", d.PomodoroAutoPauseMedia),
+            WellnessWaterMinutes = ReadClampedInt(raw, "wellnessWaterMinutes", d.WellnessWaterMinutes, 5, 480),
+            WellnessEyeBreakMinutes = ReadClampedInt(raw, "wellnessEyeBreakMinutes", d.WellnessEyeBreakMinutes, 5, 480),
+            WellnessStretchMinutes = ReadClampedInt(raw, "wellnessStretchMinutes", d.WellnessStretchMinutes, 5, 480),
+            NotificationsBridgeEnabled = ReadBool(raw, "notificationsBridgeEnabled", d.NotificationsBridgeEnabled),
+            MutedNotificationApps = ReadStringArray(raw, "mutedNotificationApps"),
+            StartupEnabled = ReadBool(raw, "startupEnabled", d.StartupEnabled),
+            HotkeyToggleExpand = ReadString(raw, "hotkeyToggleExpand", d.HotkeyToggleExpand),
+            HotkeyToggleHide = ReadString(raw, "hotkeyToggleHide", d.HotkeyToggleHide),
+            HotkeyToggleFocus = ReadString(raw, "hotkeyToggleFocus", d.HotkeyToggleFocus),
+            HotkeyQuickNote = ReadString(raw, "hotkeyQuickNote", d.HotkeyQuickNote),
+            HotkeyPrivacyMode = ReadString(raw, "hotkeyPrivacyMode", d.HotkeyPrivacyMode),
+            ModuleMediaEnabled = ReadBool(raw, "moduleMediaEnabled", d.ModuleMediaEnabled),
+            ModulePomodoroEnabled = ReadBool(raw, "modulePomodoroEnabled", d.ModulePomodoroEnabled),
+            ModuleTimersAlarmsEnabled = ReadBool(raw, "moduleTimersAlarmsEnabled", d.ModuleTimersAlarmsEnabled),
+            ModuleCalendarEnabled = ReadBool(raw, "moduleCalendarEnabled", d.ModuleCalendarEnabled),
+            ModuleNotesEnabled = ReadBool(raw, "moduleNotesEnabled", d.ModuleNotesEnabled),
+            ModuleShelfClipboardEnabled = ReadBool(raw, "moduleShelfClipboardEnabled", d.ModuleShelfClipboardEnabled),
+            WellnessWaterEnabled = ReadBool(raw, "wellnessWaterEnabled", d.WellnessWaterEnabled),
+            WellnessEyeBreakEnabled = ReadBool(raw, "wellnessEyeBreakEnabled", d.WellnessEyeBreakEnabled),
+            WellnessStretchEnabled = ReadBool(raw, "wellnessStretchEnabled", d.WellnessStretchEnabled),
+            SystemHudEnabled = ReadBool(raw, "systemHudEnabled", d.SystemHudEnabled),
+            PrivacyIndicatorEnabled = ReadBool(raw, "privacyIndicatorEnabled", d.PrivacyIndicatorEnabled),
+        };
+    }
+
+    public IReadOnlyDictionary<HotkeyAction, string> ToHotkeyBindings() =>
+        new Dictionary<HotkeyAction, string>
+        {
+            [HotkeyAction.ToggleExpand] = HotkeyToggleExpand,
+            [HotkeyAction.ToggleHide] = HotkeyToggleHide,
+            [HotkeyAction.ToggleFocus] = HotkeyToggleFocus,
+            [HotkeyAction.QuickNote] = HotkeyQuickNote,
+            [HotkeyAction.PrivacyMode] = HotkeyPrivacyMode,
+        };
+
+    private static string ReadString(IReadOnlyDictionary<string, JsonElement> raw, string key, string fallback)
+    {
+        if (raw.TryGetValue(key, out JsonElement elem) && elem.ValueKind == JsonValueKind.String)
+        {
+            string? val = elem.GetString();
+            if (!string.IsNullOrWhiteSpace(val))
+            {
+                return val;
+            }
+        }
+
+        return fallback;
+    }
+
+    private static string ReadEnumString(
+        IReadOnlyDictionary<string, JsonElement> raw,
+        string key,
+        string fallback,
+        params string[] allowedValues)
+    {
+        if (raw.TryGetValue(key, out JsonElement elem) && elem.ValueKind == JsonValueKind.String)
+        {
+            string? val = elem.GetString();
+            if (val is not null && allowedValues.Contains(val, StringComparer.Ordinal))
+            {
+                return val;
+            }
+        }
+
+        return fallback;
+    }
+
+    private static bool ReadBool(IReadOnlyDictionary<string, JsonElement> raw, string key, bool fallback)
+    {
+        if (raw.TryGetValue(key, out JsonElement elem))
+        {
+            if (elem.ValueKind == JsonValueKind.True)
+            {
+                return true;
+            }
+
+            if (elem.ValueKind == JsonValueKind.False)
+            {
+                return false;
+            }
+        }
+
+        return fallback;
+    }
+
+    private static int ReadClampedInt(
+        IReadOnlyDictionary<string, JsonElement> raw,
+        string key,
+        int fallback,
+        int min,
+        int max)
+    {
+        if (raw.TryGetValue(key, out JsonElement elem) &&
+            elem.ValueKind == JsonValueKind.Number &&
+            elem.TryGetInt32(out int val))
+        {
+            return Math.Clamp(val, min, max);
+        }
+
+        return fallback;
+    }
+
+    private static IReadOnlyList<string> ReadStringArray(IReadOnlyDictionary<string, JsonElement> raw, string key)
+    {
+        if (!raw.TryGetValue(key, out JsonElement elem) || elem.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        List<string> items = [];
+        foreach (JsonElement item in elem.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String)
+            {
+                string? s = item.GetString();
+                if (!string.IsNullOrWhiteSpace(s))
+                {
+                    items.Add(s);
+                }
+            }
+        }
+
+        return items;
+    }
+}
