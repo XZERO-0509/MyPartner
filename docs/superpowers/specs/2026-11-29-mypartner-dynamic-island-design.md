@@ -1,14 +1,14 @@
-# MyPartner — Dynamic Island & Personal Productivity Partner for Windows 11
+# MyPartner — Dynamic Island & Personal Productivity Partner for Windows 10 & 11
 
 **Date:** 2026-11-29
 **Status:** Draft (Pending User Approval)
-**Target Platform:** Windows 11 (`10.0.26300.0`+, Evergreen WebView2 Runtime)
+**Target Platform:** Windows 10 (version 2004 / build `19041`+) and Windows 11 (`10.0.26300.0`+, Evergreen WebView2 Runtime)
 
 ---
 
 ## 1. Overview, Intent, and The Why
 
-**MyPartner** is a personal desktop companion for Windows 11 that brings the visual polish, spring-physics motion, and glanceable multitasking philosophy of Apple's Dynamic Island to the Windows desktop—elevated into an integrated personal productivity partner.
+**MyPartner** is a personal desktop companion for Windows 10 & 11 that brings the visual polish, spring-physics motion, and glanceable multitasking philosophy of Apple's Dynamic Island to the Windows desktop—elevated into an integrated personal productivity partner.
 
 ### Core Ethos: "Membantu, bukan mengganggu" (Helpful, Never Intrusive)
 Desktop utilities fail when they steal keyboard focus, block clicks on browser tabs or title bars, or cover fullscreen games and videos. MyPartner is designed around strict peripheral awareness:
@@ -22,7 +22,7 @@ Desktop utilities fail when they steal keyboard focus, block clicks on browser t
 
 ### Goals
 - **Apple-Grade Visuals & Spring Motion (60–120fps):** True physics-driven animations (mass, stiffness, damping) with overshoot-and-settle behavior, mid-flight interruptibility, liquid split/merge for concurrent activities, `#000000` body with a subtle `1px` rim for contrast across light/dark wallpapers, and `tabular-nums` typography.
-- **Complete Dynamic Island System Parity (Adapted Safely for Windows 11):**
+- **Complete Dynamic Island System Parity (Adapted Safely for Windows 10 & 11):**
   - Now Playing media controls + album-art dominant-color waveform & ambient glow via Windows SMTC.
   - Timers, Stopwatch, and Alarms.
   - Transient System HUDs (Volume/Mute, Brightness, Battery/Charging, Bluetooth device connect/disconnect, Caps Lock / Mic Mute state).
@@ -42,6 +42,7 @@ Desktop utilities fail when they steal keyboard focus, block clicks on browser t
 - No macOS or Linux support in v1.
 - No DLL injection, API hooking, or `Explorer.exe` patching to suppress Windows 11's native volume/brightness flyouts (stability and OS-update safety take priority over hiding native flyouts).
 - No third-party plugin SDK or extension marketplace in v1.
+- **Deferred to Phase 2 (Separate Project):** J.A.R.V.I.S.-style AI Partner (Gemini API + voice/text interaction) is intentionally deferred to Phase 2 after Phase 1 ships cleanly; Phase 1 exposes a central Host Command Dispatcher so Phase 2 plugs in without rewrites (see §11).
 
 ### Anti-Goals (Failure Conditions Even If Features Technically Work)
 - Stealing keyboard focus when a transient HUD, timer alert, or reminder appears.
@@ -53,8 +54,9 @@ Desktop utilities fail when they steal keyboard focus, block clicks on browser t
 
 ## 3. Verified Target Environment & Constraints
 
-Verified on the target machine:
-- **OS:** Microsoft Windows 11 (`Microsoft Windows NT 10.0.26300.0`) with built-in Evergreen WebView2 Runtime.
+Verified on the development machine & target OS floor:
+- **Minimum Supported OS:** Windows 10 version 2004 (`build 19041+`, .NET TFM `net9.0-windows10.0.19041.0` / `TargetPlatformMinVersion 10.0.19041.0`) through Windows 11 (verified on `Microsoft Windows NT 10.0.26300.0`).
+- **WebView2 Runtime Check (Windows 10 Compatibility):** Windows 11 includes Evergreen WebView2 Runtime out of the box, whereas older Windows 10 installations may lack it. On startup, the host checks `CoreWebView2Environment.GetAvailableBrowserVersionString()` and, if missing, displays a clear native dialog guiding the user to install Microsoft's official Evergreen WebView2 Runtime rather than failing silently.
 - **SDKs / Runtimes:** `.NET 9.0.100 SDK`, `Node.js v24.18.0`, `Git`.
 - **Packaging & Windows Package Identity:** Built and shipped with **Windows Package Identity (MSIX or Sparse Package)** using an `AppxManifest.xml` (signed with a local self-signed dev certificate / Windows sideloading) so WinRT `UserNotificationListener` works natively to mirror third-party Windows toast notifications.
 - **Constraint:** No Rust toolchain (`rustc`/`cargo`) is installed; the architecture must build cleanly with `.NET 9` + `Node.js` without requiring additional native toolchains.
@@ -83,7 +85,7 @@ Approach 1 delivers the closest possible match to Apple's visual polish and inte
 
 ### 5.1 Visual Language & Styles
 - **Surface:** Pure `#000000` (with optional subtle dark-glass translucency option in Settings), `1px solid rgba(255, 255, 255, 0.12)` inner/outer rim so the pill remains crisp against both pure-white and dark wallpapers, plus a soft ambient drop shadow (tinted softly by album art when music plays).
-- **Typography:** System UI / SF-inspired clean sans-serif stack (`Segoe UI Variable`, `Inter`, system-ui) with `font-variant-numeric: tabular-nums` on all countdowns, clocks, and metrics so digits never jitter.
+- **Typography:** System UI / SF-inspired clean sans-serif stack (`Segoe UI Variable` on Windows 11, falling back cleanly to `Segoe UI` on Windows 10, `Inter`, `system-ui`) with `font-variant-numeric: tabular-nums` on all countdowns, clocks, and metrics so digits never jitter.
 - **Two Switchable Form Factors:**
   1. **Floating Pill (Default):** Capsule centered horizontally at the top of the target monitor, floating with configurable top margin (default `10px`).
   2. **Notch-Style:** Anchored flush (`0px` top offset) to the monitor's top edge with smooth concave outer shoulder curves (`border-radius` + SVG/clip-path ears) mimicking hardware display cutouts.
@@ -118,7 +120,8 @@ Inside **Expanded** mode, a compact top pill-tab bar switches smoothly between:
 
 A **System Tray icon** provides always-available fallback controls: *Show / Hide Island*, *Toggle Do Not Disturb*, *Toggle Privacy Mode*, *Open Settings*, *Quit*.
 
-### 5.4 Non-Intrusive Native Window Architecture (Critical Windows 11 Details)
+### 5.4 Non-Intrusive Native Window Architecture (Windows 10 & 11 Details)
+- **OS Compatibility Baseline:** All chosen native APIs (`DwmExtendFrameIntoClientArea`, `WS_EX_NOACTIVATE`/`WS_EX_TRANSPARENT`, SMTC, Core Audio, `UserNotificationListener`, `CapabilityAccessManager`, DPAPI, MSIX/Sparse Package) are supported from Windows 10 version 2004 (build 19041+) through Windows 11. Top-edge browser tab non-interference applies across both OSes, and Windows 11 Snap Layouts non-interference is preserved on Windows 11.
 - **Transparent Topmost Surface Without Airspace Bugs:** Use a borderless, topmost Win32/WPF host window configured with `DwmExtendFrameIntoClientArea` (`MARGINS(-1)`) and WebView2 `DefaultBackgroundColor = Color.Transparent` (or `WebView2CompositionControl`), explicitly avoiding WPF `AllowsTransparency="True"` + `HwndHost` airspace rendering bugs.
 - **Bounded Overshoot Canvas:** The host window is sized to the maximum Expanded bounding box + spring overshoot + shadow margin (e.g., `540×520px`, scaled per DPI and user scale setting), centered horizontally at the top of the selected monitor so spring overshoot and shadows never clip.
 - **Precision Click-Through:** The UI reports active interactive DOM rectangles (`island:setHitRects` for the pill, detached bubble, and expanded card) to the Host whenever layout/state changes. A lightweight cursor monitor (low-overhead polling at ~60Hz only while cursor is near the top monitor band or Island is expanded, or `WM_NCHITTEST`) toggles `WS_EX_TRANSPARENT` dynamically: when the pointer is outside the reported shapes, 100% of clicks pass straight through to browser tabs and title bars underneath.
@@ -233,6 +236,8 @@ Every message uses `{ id?: string, type: string, payload: object }`:
   - `calendar:importIcs` (opens native file dialog, parses `.ics`, saves events)
   - `app:openSettingsWindow`, `app:setStartup`, `app:exportBackup`, `app:importBackup`
 
+> **Phase 2 Readiness (Host Command Dispatcher):** All module actions (Pomodoro, Timers/Alarms, Calendar, Notes/Checklist, Media, Audio/Brightness) route through a single validated **Host Command Dispatcher** in C# so Phase 2 (J.A.R.V.I.S. local commands & Gemini tool calling) can invoke them through the exact same audited surface.
+
 ---
 
 ## 8. Security, Privacy & Hardening Architecture
@@ -303,4 +308,13 @@ When moving to implementation planning (`superpowers:writing-plans`), the builde
 - Exact NuGet packages (e.g., `Microsoft.Web.WebView2`, `Microsoft.Data.Sqlite`, `NAudio` or raw Core Audio COM interop, `Ical.Net` or clean RFC 5545 parser, `Hardcodet.NotifyIcon.Wpf` or native `NotifyIcon`) and npm packages (`framer-motion`, `lucide-react`, `tailwindcss` or CSS modules).
 - Exact Framer Motion spring constants (`stiffness`, `damping`, `mass`) tuned per state transition and 60–120fps performance profiling.
 - Built-in gentle chime audio assets (Pomodoro/timer/alarm/wellness sounds).
-- Phased delivery milestones, unit tests (bridge contracts, `.ics` parser, recurrence engine, SQLite repository, hit-rect math), and Windows 11 manual/UI verification steps.
+- Phased delivery milestones, unit tests (bridge contracts, `.ics` parser, recurrence engine, SQLite repository, hit-rect math), and Windows 10/11 manual/UI verification steps.
+
+---
+
+## 11. Phase 2 Roadmap (Deferred — Separate Project)
+
+After Phase 1 (MyPartner Core) ships and runs smoothly, **Phase 2** will be brainstormed and designed separately as an add-on intelligence layer (**J.A.R.V.I.S. AI Partner**):
+- **Hybrid Offline + Online AI:** Offline local intent commands (start Pomodoro, add agenda, media/volume control) work without internet; when online, connects via the user's own **Gemini API key** (stored encrypted with Windows DPAPI and called strictly from the C# Host, never exposed to WebView2).
+- **Voice & Text Interaction + Island Orb Visuals:** Animated J.A.R.V.I.S. waveform/orb inside the Dynamic Island with push-to-talk / hotkey activation, daily briefings, and tool calling routed through Phase 1's Host Command Dispatcher.
+- **Strict AI Security Guardrails:** Clipboard contents, private notes, and bridged notifications are never sent externally unless explicitly queried by the user, and sensitive/destructive actions require explicit confirmation.
