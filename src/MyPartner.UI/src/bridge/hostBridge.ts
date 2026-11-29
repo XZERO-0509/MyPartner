@@ -101,15 +101,22 @@ export function createHostBridge(options: HostBridgeOptions = {}): HostBridge {
     const id = typeof obj.id === 'string' ? obj.id : undefined;
     const isResponse = typeof obj.ok === 'boolean';
 
-    if (isResponse && id && pending.has(id)) {
-      const entry = pending.get(id)!;
-      pending.delete(id);
-      clearTimeout(entry.timer);
-      entry.resolve(obj as unknown as BridgeResponse<unknown>);
+    if (isResponse) {
+      if (id && pending.has(id)) {
+        const entry = pending.get(id)!;
+        pending.delete(id);
+        clearTimeout(entry.timer);
+        entry.resolve(obj as unknown as BridgeResponse<unknown>);
+      }
       return;
     }
 
-    if (typeof obj.type === 'string' && obj.payload !== undefined && typeof obj.payload === 'object') {
+    if (
+      typeof obj.type === 'string' &&
+      obj.payload !== null &&
+      typeof obj.payload === 'object' &&
+      !Array.isArray(obj.payload)
+    ) {
       const push = obj as unknown as HostPushMessage;
       for (const handler of subscribers) {
         try {

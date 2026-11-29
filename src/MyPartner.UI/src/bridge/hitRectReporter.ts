@@ -187,6 +187,10 @@ export function startHitRectReporting(
     });
   }
 
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('resize', scheduleMeasure);
+  }
+
   scheduleMeasure();
 
   const stop = () => {
@@ -195,6 +199,9 @@ export function startHitRectReporting(
     }
     stopped = true;
     cancelScheduled();
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('resize', scheduleMeasure);
+    }
     resizeObserver?.disconnect();
     mutationObserver?.disconnect();
     observedElements.clear();

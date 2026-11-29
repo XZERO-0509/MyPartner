@@ -106,6 +106,33 @@ describe('bridge contract & hostBridge', () => {
     ).rejects.toThrow(/not in the bridge allowlist/i);
     bridge.dispose();
   });
+
+  it('ignores null/array push payloads and unmatched response envelopes', () => {
+    const listeners = new Set<(event: { data: unknown }) => void>();
+    const mockWebView = {
+      postMessage: vi.fn(),
+      addEventListener: (_type: 'message', listener: (event: { data: unknown }) => void) => {
+        listeners.add(listener);
+      },
+      removeEventListener: (_type: 'message', listener: (event: { data: unknown }) => void) => {
+        listeners.delete(listener);
+      },
+    };
+
+    const bridge = createHostBridge({ webview: mockWebView });
+    const pushed: HostPushMessage[] = [];
+    bridge.subscribe((msg) => pushed.push(msg));
+
+    const emit = (data: unknown) => listeners.forEach((cb) => cb({ data }));
+
+    emit({ type: 'media:state', payload: null });
+    emit({ type: 'media:state', payload: ['not', 'an', 'object'] });
+    emit({ id: 'timed-out-id', type: 'audio:setVolume', ok: true, payload: { volume: 0.5 } });
+    emit({ id: 'unknown-id', type: 'audio:setVolume', ok: false, payload: {} });
+
+    expect(pushed).toHaveLength(0);
+    bridge.dispose();
+  });
 });
 
 describe('islandStore state machine', () => {
@@ -250,6 +277,68 @@ describe('islandStore state machine', () => {
     });
     expect(store.getState().privacyMode).toBe(true);
   });
+
+  it('guards setTyping to expanded mode, resets typing on fullscreen, and ignores duplicate fullscreen events', () => {
+    const sendSpy = vi.fn().mockResolvedValue({ ok: true, type: 'island:requestFocus' });
+    const store = createIslandStore({ sendCommand: sendSpy });
+
+    // Ignore setTyping(true) when idle or hidden
+    store.getState().setTyping(true);
+    expect(store.getState().isTyping).toBe(false);
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    store.getState().expand();
+    store.getState().setTyping(true);
+    expect(store.getState().isTyping).toBe(true);
+    expect(sendSpy).toHaveBeenCalledWith('island:requestFocus', {});
+
+    // Entering fullscreen resets isTyping and releases focus
+    store.getState().setFullscreen(true);
+    expect(store.getState().mode).toBe('hidden');
+    expect(store.getState().isTyping).toBe(false);
+    expect(store.getState().hasFocus).toBe(false);
+    expect(sendSpy).toHaveBeenCalledWith('island:releaseFocus', {});
+
+    // Duplicate fullscreen=true must not collapse a summoned overlay
+    store.getState().summonOverFullscreen();
+    expect(store.getState().mode).toBe('expanded');
+    store.getState().setFullscreen(true);
+    expect(store.getState().mode).toBe('expanded');
+
+    // Also guard setTyping(true) while hidden
+    store.getState().collapse();
+    expect(store.getState().mode).toBe('hidden');
+    sendSpy.mockClear();
+    store.getState().setTyping(true);
+    expect(store.getState().isTyping).toBe(false);
+    expect(sendSpy).not.toHaveBeenCalled();
+  });
+
+  it('auto-collapses after desktop-top drag cancellation outside WebView bounds', () => {
+    const store = createIslandStore();
+
+    store.getState().applyHostMessage({
+      type: 'shelf:dragState',
+      payload: { isDraggingOverDesktopTop: true },
+    });
+    expect(store.getState().mode).toBe('expanded');
+    expect(store.getState().activeTab).toBe('shelf');
+
+    // Leaving pill while desktop-top drag is still active stays open
+    store.getState().onMouseLeavePill();
+    vi.advanceTimersByTime(500);
+    expect(store.getState().mode).toBe('expanded');
+
+    // Cancelling desktop-top drag outside WebView triggers 300ms collapse grace
+    store.getState().applyHostMessage({
+      type: 'shelf:dragState',
+      payload: { isDraggingOverDesktopTop: false },
+    });
+    vi.advanceTimersByTime(299);
+    expect(store.getState().mode).toBe('expanded');
+    vi.advanceTimersByTime(1);
+    expect(store.getState().mode).toBe('idle');
+  });
 });
 
 describe('hitRectReporter', () => {
@@ -314,6 +403,46 @@ describe('hitRectReporter', () => {
     expect(sendSpy).toHaveBeenLastCalledWith('island:setHitRects', { rects: [] });
 
     reporter.stop();
+  });
+
+  it('updates hit rects on window resize and removes the resize listener on stop()', () => {
+    const el = document.createElement('div');
+    el.setAttribute('data-island-hit', 'pill');
+    document.body.appendChild(el);
+
+    let left = 200;
+    el.getBoundingClientRect = () =>
+      ({
+        left,
+        top: 10,
+        width: 126,
+        height: 32,
+        right: left + 126,
+        bottom: 42,
+        x: left,
+        y: 10,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    const sendSpy = vi.fn().mockResolvedValue({ ok: true, type: 'island:setHitRects' });
+    const reporter = startHitRectReporting(document.body, sendSpy);
+
+    vi.runOnlyPendingTimers();
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+
+    left = 260;
+    window.dispatchEvent(new Event('resize'));
+    vi.runOnlyPendingTimers();
+    expect(sendSpy).toHaveBeenCalledTimes(2);
+    expect(sendSpy).toHaveBeenLastCalledWith('island:setHitRects', {
+      rects: [{ x: 260, y: 10, width: 126, height: 32, cornerRadius: 0 }],
+    });
+
+    reporter.stop();
+    left = 320;
+    window.dispatchEvent(new Event('resize'));
+    vi.runOnlyPendingTimers();
+    expect(sendSpy).toHaveBeenCalledTimes(2);
   });
 });
 

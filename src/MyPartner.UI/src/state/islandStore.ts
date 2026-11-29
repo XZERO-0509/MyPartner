@@ -286,7 +286,14 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
 
     const scheduleCollapseIfAllowed = () => {
       const s = get();
-      if (s.mode !== 'expanded' || s.isPointerInside || s.isTyping || s.isDragging || s.isPinned) {
+      if (
+        s.mode !== 'expanded' ||
+        s.isPointerInside ||
+        s.isTyping ||
+        s.isDragging ||
+        s.isDraggingOverDesktopTop ||
+        s.isPinned
+      ) {
         return;
       }
       clearLeaveTimer();
@@ -294,7 +301,13 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       leaveTimer = setTimeout(() => {
         leaveTimer = null;
         const latest = get();
-        if (latest.isTyping || latest.isDragging || latest.isPinned || latest.isPointerInside) {
+        if (
+          latest.isTyping ||
+          latest.isDragging ||
+          latest.isDraggingOverDesktopTop ||
+          latest.isPinned ||
+          latest.isPointerInside
+        ) {
           return;
         }
         latest.collapse();
@@ -421,6 +434,9 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       },
 
       setTyping: (typing) => {
+        if (typing && get().mode !== 'expanded') {
+          return;
+        }
         set({ isTyping: typing });
         if (typing) {
           clearLeaveTimer();
@@ -480,6 +496,9 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       },
 
       setFullscreen: (isFullscreen) => {
+        if (isFullscreen === get().isFullscreen) {
+          return;
+        }
         clearHoverTimer();
         clearLeaveTimer();
         if (isFullscreen) {
@@ -488,6 +507,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
             isFullscreen: true,
             isSummonedOverFullscreen: false,
             transient: null,
+            isTyping: false,
           });
           emitFocus(false);
         } else {
@@ -619,10 +639,13 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
             set({ systemPulse: message.payload });
             break;
           case 'shelf:dragState': {
+            const wasDragging = get().isDraggingOverDesktopTop;
             const over = message.payload.isDraggingOverDesktopTop;
             set({ isDraggingOverDesktopTop: over });
             if (over && get().mode !== 'hidden') {
               get().expand('shelf');
+            } else if (wasDragging && !over) {
+              scheduleCollapseIfAllowed();
             }
             break;
           }
