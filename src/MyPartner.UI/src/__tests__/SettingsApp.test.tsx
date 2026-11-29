@@ -281,6 +281,21 @@ describe('SettingsApp & 5 Settings Sections', () => {
       value: ['Discord'],
     });
     expect(screen.getByText('Discord')).toBeTruthy();
+
+    // Case-insensitive deduplication: adding 'discord' does not duplicate
+    fireEvent.change(muteInput, { target: { value: 'discord' } });
+    fireEvent.click(screen.getByRole('button', { name: /mute app/i }));
+    expect(screen.getAllByText(/discord/i)).toHaveLength(1);
+
+    // Removing muted app persists empty list
+    fireEvent.click(screen.getByRole('button', { name: /remove discord/i }));
+    expect(hostBridge.send).toHaveBeenCalledWith('data:crud', {
+      entity: 'settings',
+      action: 'set',
+      key: 'mutedNotificationApps',
+      value: [],
+    });
+    expect(screen.queryByText('Discord')).toBeNull();
   });
 
   it('renders Privacy & Security controls including DPAPI status indicator', () => {
@@ -331,16 +346,215 @@ describe('SettingsApp & 5 Settings Sections', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: /clear unpinned clipboard/i }));
+    expect(hostBridge.send).not.toHaveBeenCalledWith('clipboard:clearUnpinned', {});
+    fireEvent.click(screen.getByRole('button', { name: /confirm clear clipboard/i }));
     await waitFor(() => {
       expect(hostBridge.send).toHaveBeenCalledWith('clipboard:clearUnpinned', {});
       expect(screen.getByText(/cleared 5 unpinned clipboard/i)).toBeTruthy();
     });
 
     fireEvent.click(screen.getByRole('button', { name: /clear file shelf/i }));
+    expect(hostBridge.send).not.toHaveBeenCalledWith('shelf:removeItem', { itemId: 42 });
+    fireEvent.click(screen.getByRole('button', { name: /confirm clear file shelf/i }));
     await waitFor(() => {
       expect(hostBridge.send).toHaveBeenCalledWith('shelf:removeItem', { itemId: 42 });
     });
 
     expect(screen.getByText(/mypartner\.db/i)).toBeTruthy();
+  });
+
+  it('reverts/preserves startup state and shows error banner when app:setStartup fails or rejects', async () => {
+    vi.spyOn(hostBridge, 'send').mockImplementation(async (type, payload) => {
+      if (type === 'app:setStartup') {
+        if ((payload as { enabled: boolean }).enabled) {
+          return {
+            id: 's1',
+            type,
+            ok: false,
+            errorCode: 'startup_denied',
+            errorMessage: 'Startup disabled by Windows policy.',
+          };
+        }
+      }
+      return { id: 's2', type, ok: true, data: {} as never };
+    });
+
+    render(<SettingsApp />);
+    fireEvent.click(screen.getByRole('button', { name: /behavior & monitors/i }));
+
+    const startupToggle = screen.getByLabelText(/launch at windows startup/i) as HTMLInputElement;
+    expect(startupToggle.checked).toBe(false);
+
+    fireEvent.click(startupToggle);
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Startup disabled by Windows policy.');
+    });
+    expect(startupToggle.checked).toBe(false);
+
+    // Also test rejected promise path without unhandled rejection
+    vi.spyOn(hostBridge, 'send').mockRejectedValueOnce(new Error('Bridge disconnected'));
+    fireEvent.click(startupToggle);
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Bridge disconnected');
+    });
+    expect(startupToggle.checked).toBe(false);
+  });
+
+  it('handles export/import/ics cancellations, failed backup import, two-step cancel, and partial shelf failure', async () => {
+    vi.spyOn(hostBridge, 'send').mockImplementation(async (type, payload) => {
+      if (type === 'calendar:importIcs') {
+        return { id: '1', type, ok: true, data: { importedCount: 0, cancelled: true } as never };
+      }
+      if (type === 'app:exportBackup') {
+        return { id: '2', type, ok: true, data: { savedPath: null, json: '{}' } as never };
+      }
+      if (type === 'app:importBackup') {
+        return {
+          id: '3',
+          type,
+          ok: true,
+          data: {
+            success: false,
+            importedSettings: 0,
+            importedCalendarEvents: 0,
+            importedChecklistItems: 0,
+            importedScratchpadNotes: 0,
+            importedTimersAlarms: 0,
+            importedShelfItems: 0,
+            skippedReasons: [],
+            errorMessage: 'Unsupported backup schema version.',
+          } as never,
+        };
+      }
+      if (type === 'data:crud' && (payload as { entity?: string }).entity === 'shelf') {
+        return {
+          id: '4',
+          type,
+          ok: true,
+          data: [
+            { id: 10, filePath: 'C:\\a.txt', displayName: 'a.txt', fileSize: 10, addedAt: '2026-11-29T00:00:00Z' },
+            { id: 11, filePath: 'C:\\b.txt', displayName: 'b.txt', fileSize: 20, addedAt: '2026-11-29T00:00:00Z' },
+          ] as never,
+        };
+      }
+      if (type === 'shelf:removeItem') {
+        const itemId = (payload as { itemId: number }).itemId;
+        if (itemId === 11) {
+          return { id: '5', type, ok: false, errorMessage: 'Item locked' };
+        }
+        return { id: '6', type, ok: true, data: { removed: true } as never };
+      }
+      return { id: '7', type, ok: true, data: {} as never };
+    });
+
+    render(<SettingsApp />);
+    fireEvent.click(screen.getByRole('button', { name: /data & backup/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /import \.ics calendar/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/calendar \.ics import cancelled/i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /export json backup/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/backup export cancelled/i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /import json backup/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/unsupported backup schema version/i)).toBeTruthy();
+    });
+
+    // Two-step confirmation Cancel aborts clear clipboard
+    fireEvent.click(screen.getByRole('button', { name: /clear unpinned clipboard/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
+    expect(hostBridge.send).not.toHaveBeenCalledWith('clipboard:clearUnpinned', {});
+    expect(screen.queryByRole('button', { name: /confirm clear clipboard/i })).toBeNull();
+
+    // Partial shelf removal failure surfaces error status
+    fireEvent.click(screen.getByRole('button', { name: /clear file shelf/i }));
+    fireEvent.click(screen.getByRole('button', { name: /confirm clear file shelf/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/removed 1 of 2 file shelf item\(s\); 1 failed to remove/i)).toBeTruthy();
+    });
+  });
+
+  it('enforces disabled states for top margin in notch mode, hover delay in clickOnly mode, and disabled wellness toggles', () => {
+    render(<SettingsApp />);
+
+    const topMarginSlider = screen.getByLabelText(/vertical top margin/i) as HTMLInputElement;
+    expect(topMarginSlider.disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /notch-style/i }));
+    expect(topMarginSlider.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /behavior & monitors/i }));
+    const hoverDelaySlider = screen.getByLabelText(/hover open delay/i) as HTMLInputElement;
+    expect(hoverDelaySlider.disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /click only/i }));
+    expect(hoverDelaySlider.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /modules/i }));
+    const waterSlider = screen.getByLabelText(/water reminder interval/i) as HTMLInputElement;
+    const eyeSlider = screen.getByLabelText(/eye break interval/i) as HTMLInputElement;
+    const stretchSlider = screen.getByLabelText(/stretch reminder interval/i) as HTMLInputElement;
+    expect(waterSlider.disabled).toBe(false);
+    expect(eyeSlider.disabled).toBe(false);
+    expect(stretchSlider.disabled).toBe(false);
+
+    fireEvent.click(screen.getByLabelText(/drink water nudge/i));
+    fireEvent.click(screen.getByLabelText(/20-20-20 eye break nudge/i));
+    fireEvent.click(screen.getByLabelText(/stretch \/ posture nudge/i));
+
+    expect(waterSlider.disabled).toBe(true);
+    expect(eyeSlider.disabled).toBe(true);
+    expect(stretchSlider.disabled).toBe(true);
+  });
+
+  it('validates HotkeyField drafts on commit/capture, rejects invalid and duplicate hotkeys, and resets', () => {
+    render(<SettingsApp />);
+    fireEvent.click(screen.getByRole('button', { name: /behavior & monitors/i }));
+
+    const sendSpy = vi.mocked(hostBridge.send);
+    sendSpy.mockClear();
+
+    const expandHotkeyInput = screen.getByLabelText(/toggle expand hotkey/i) as HTMLInputElement;
+
+    // Partial keystroke edit does NOT immediately dispatch data:crud
+    fireEvent.change(expandHotkeyInput, { target: { value: 'Ctrl+' } });
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    // Blur with invalid partial hotkey shows inline validation error and does NOT dispatch data:crud
+    fireEvent.blur(expandHotkeyInput);
+    expect(screen.getByRole('alert').textContent).toContain('Use Modifier+Key');
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    // Duplicate hotkey matching Toggle Hide/Show ('Ctrl+Alt+H') is rejected
+    fireEvent.change(expandHotkeyInput, { target: { value: 'Ctrl+Alt+H' } });
+    fireEvent.click(screen.getByRole('button', { name: /^apply$/i }));
+    expect(screen.getByRole('alert').textContent).toContain('already assigned');
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    // Valid shortcut capture via keyDown commits normalized combo
+    fireEvent.keyDown(expandHotkeyInput, {
+      key: 'k',
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(sendSpy).toHaveBeenCalledWith('data:crud', {
+      entity: 'settings',
+      action: 'set',
+      key: 'hotkeyToggleExpand',
+      value: 'Ctrl+Shift+K',
+    });
+    expect(expandHotkeyInput.value).toBe('Ctrl+Shift+K');
+
+    // Reset button restores default Ctrl+Alt+Space
+    fireEvent.click(screen.getByRole('button', { name: /^reset$/i }));
+    expect(sendSpy).toHaveBeenCalledWith('data:crud', {
+      entity: 'settings',
+      action: 'set',
+      key: 'hotkeyToggleExpand',
+      value: 'Ctrl+Alt+Space',
+    });
   });
 });

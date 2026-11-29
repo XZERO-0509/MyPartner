@@ -130,12 +130,21 @@ export function BehaviorSection({
         />
       </SettingCard>
 
-      <SettingCard title="Global Hotkeys">
+      <SettingCard
+        title="Global Hotkeys"
+        description="Press a shortcut combination directly or type Modifier+Key (e.g. Ctrl+Alt+Space) and press Apply."
+      >
         <HotkeyField
           id="hotkey-toggle-expand"
           label="Toggle Expand Hotkey"
           value={settings.hotkeyToggleExpand}
           defaultValue={DEFAULT_SETTINGS.hotkeyToggleExpand}
+          otherHotkeys={[
+            settings.hotkeyToggleHide,
+            settings.hotkeyToggleFocus,
+            settings.hotkeyQuickNote,
+            settings.hotkeyPrivacyMode,
+          ]}
           onChange={(val) => onUpdate('hotkeyToggleExpand', val)}
         />
         <HotkeyField
@@ -143,6 +152,12 @@ export function BehaviorSection({
           label="Toggle Hide/Show Hotkey"
           value={settings.hotkeyToggleHide}
           defaultValue={DEFAULT_SETTINGS.hotkeyToggleHide}
+          otherHotkeys={[
+            settings.hotkeyToggleExpand,
+            settings.hotkeyToggleFocus,
+            settings.hotkeyQuickNote,
+            settings.hotkeyPrivacyMode,
+          ]}
           onChange={(val) => onUpdate('hotkeyToggleHide', val)}
         />
         <HotkeyField
@@ -150,6 +165,12 @@ export function BehaviorSection({
           label="Toggle Focus/Pomodoro Hotkey"
           value={settings.hotkeyToggleFocus}
           defaultValue={DEFAULT_SETTINGS.hotkeyToggleFocus}
+          otherHotkeys={[
+            settings.hotkeyToggleExpand,
+            settings.hotkeyToggleHide,
+            settings.hotkeyQuickNote,
+            settings.hotkeyPrivacyMode,
+          ]}
           onChange={(val) => onUpdate('hotkeyToggleFocus', val)}
         />
         <HotkeyField
@@ -157,6 +178,12 @@ export function BehaviorSection({
           label="Quick Note Hotkey"
           value={settings.hotkeyQuickNote}
           defaultValue={DEFAULT_SETTINGS.hotkeyQuickNote}
+          otherHotkeys={[
+            settings.hotkeyToggleExpand,
+            settings.hotkeyToggleHide,
+            settings.hotkeyToggleFocus,
+            settings.hotkeyPrivacyMode,
+          ]}
           onChange={(val) => onUpdate('hotkeyQuickNote', val)}
         />
       </SettingCard>

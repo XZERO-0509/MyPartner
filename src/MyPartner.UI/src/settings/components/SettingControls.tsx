@@ -1,4 +1,9 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  hotkeyFromKeyboardEvent,
+  isDuplicateHotkey,
+  normalizeHotkey,
+} from '../hotkeyUtils';
 
 export interface SectionHeaderProps {
   title: string;
@@ -184,34 +189,143 @@ export interface HotkeyFieldProps {
   label: string;
   value: string;
   defaultValue: string;
+  otherHotkeys?: ReadonlyArray<string>;
   onChange: (value: string) => void;
 }
 
-export function HotkeyField({ id, label, value, defaultValue, onChange }: HotkeyFieldProps) {
+export function HotkeyField({
+  id,
+  label,
+  value,
+  defaultValue,
+  otherHotkeys = [],
+  onChange,
+}: HotkeyFieldProps) {
+  const [draft, setDraft] = useState(value);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraft(value);
+    setError(null);
+  }, [value]);
+
+  const commitCandidate = (candidateRaw: string) => {
+    const trimmed = candidateRaw.trim();
+    if (trimmed === value) {
+      setDraft(value);
+      setError(null);
+      return;
+    }
+
+    const normalized = normalizeHotkey(trimmed);
+    if (!normalized) {
+      setError('Use Modifier+Key (e.g. Ctrl+Alt+H).');
+      return;
+    }
+
+    if (isDuplicateHotkey(normalized, otherHotkeys)) {
+      setError(`"${normalized}" is already assigned to another action.`);
+      return;
+    }
+
+    setDraft(normalized);
+    setError(null);
+    if (normalized !== value) {
+      onChange(normalized);
+    }
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setDraft(value);
+      setError(null);
+      return;
+    }
+
+    if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+      e.preventDefault();
+      commitCandidate(draft);
+      return;
+    }
+
+    const captured = hotkeyFromKeyboardEvent(e);
+    if (captured) {
+      e.preventDefault();
+      setDraft(captured);
+      commitCandidate(captured);
+    }
+  };
+
+  const handleReset = () => {
+    if (isDuplicateHotkey(defaultValue, otherHotkeys)) {
+      setError(`Default "${defaultValue}" conflicts with another hotkey.`);
+      return;
+    }
+    setDraft(defaultValue);
+    setError(null);
+    if (value !== defaultValue) {
+      onChange(defaultValue);
+    }
+  };
+
+  const isDirty = draft.trim() !== value;
+  const showReset = value !== defaultValue || draft !== defaultValue;
+
   return (
-    <div className="flex items-center justify-between gap-3">
-      <label htmlFor={id} className="text-sm text-zinc-200">
-        {label}
-      </label>
-      <div className="flex items-center gap-1.5">
-        <input
-          id={id}
-          type="text"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={defaultValue}
-          className="w-40 rounded-lg border border-white/10 bg-zinc-950 px-2.5 py-1.5 text-xs font-mono text-zinc-100 focus:border-sky-400 focus:outline-none"
-        />
-        {value !== defaultValue && (
-          <button
-            type="button"
-            onClick={() => onChange(defaultValue)}
-            className="rounded-lg border border-white/10 px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-200"
-          >
-            Reset
-          </button>
-        )}
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={id} className="text-sm text-zinc-200">
+          {label}
+        </label>
+        <div className="flex items-center gap-1.5">
+          <input
+            id={id}
+            type="text"
+            value={draft}
+            aria-invalid={error ? true : undefined}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              if (error) {
+                setError(null);
+              }
+            }}
+            onKeyDown={handleKeyDown}
+            onBlur={() => commitCandidate(draft)}
+            placeholder={defaultValue}
+            className={`w-40 rounded-lg border bg-zinc-950 px-2.5 py-1.5 text-xs font-mono text-zinc-100 focus:outline-none ${
+              error
+                ? 'border-red-500/70 focus:border-red-400'
+                : 'border-white/10 focus:border-sky-400'
+            }`}
+          />
+          {isDirty && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => commitCandidate(draft)}
+              className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/25"
+            >
+              Apply
+            </button>
+          )}
+          {showReset && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={handleReset}
+              className="rounded-lg border border-white/10 px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-200"
+            >
+              Reset
+            </button>
+          )}
+        </div>
       </div>
+      {error && (
+        <p role="alert" className="text-right text-[11px] text-red-400">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

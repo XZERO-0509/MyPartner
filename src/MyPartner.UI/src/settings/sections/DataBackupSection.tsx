@@ -12,6 +12,7 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [statusTone, setStatusTone] = useState<'info' | 'error'>('info');
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<'clipboard' | 'shelf' | null>(null);
 
   const reportInfo = (msg: string) => {
     setStatusTone('info');
@@ -56,7 +57,7 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
       if (res.data?.savedPath) {
         reportInfo(`Backup saved to ${res.data.savedPath}.`);
       } else {
-        reportInfo('JSON backup export completed.');
+        reportInfo('Backup export cancelled.');
       }
     } catch (err) {
       reportError(err instanceof Error ? err.message : 'Backup export failed.');
@@ -109,6 +110,7 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
     } catch (err) {
       reportError(err instanceof Error ? err.message : 'Failed to clear clipboard.');
     } finally {
+      setPendingConfirm(null);
       setBusyAction(null);
     }
   };
@@ -130,16 +132,30 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
         return;
       }
       let removedCount = 0;
+      let failedCount = 0;
       for (const item of items) {
-        const rm = await hostBridge.send('shelf:removeItem', { itemId: item.id });
-        if (rm.ok) {
-          removedCount += 1;
+        try {
+          const rm = await hostBridge.send('shelf:removeItem', { itemId: item.id });
+          if (rm.ok) {
+            removedCount += 1;
+          } else {
+            failedCount += 1;
+          }
+        } catch {
+          failedCount += 1;
         }
       }
-      reportInfo(`Cleared ${removedCount} file shelf item(s).`);
+      if (failedCount > 0) {
+        reportError(
+          `Removed ${removedCount} of ${items.length} file shelf item(s); ${failedCount} failed to remove.`,
+        );
+      } else {
+        reportInfo(`Cleared ${removedCount} file shelf item(s).`);
+      }
     } catch (err) {
       reportError(err instanceof Error ? err.message : 'Failed to clear File Shelf.');
     } finally {
+      setPendingConfirm(null);
       setBusyAction(null);
     }
   };
@@ -205,26 +221,70 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
         title="History Cleanup"
         description="Pinned clipboard entries are preserved when clearing unpinned clipboard history."
       >
-        <div className="flex flex-wrap gap-2.5">
-          <button
-            type="button"
-            disabled={busyAction !== null}
-            onClick={() => void handleClearClipboard()}
-            className="inline-flex items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-200 hover:bg-red-500/20 disabled:opacity-50"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Clear Unpinned Clipboard
-          </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {pendingConfirm === 'clipboard' ? (
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/15 p-1">
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void handleClearClipboard()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Confirm Clear Clipboard
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => setPendingConfirm(null)}
+                className="rounded-lg px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-white/10"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => setPendingConfirm('clipboard')}
+              className="inline-flex items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-200 hover:bg-red-500/20 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Clear Unpinned Clipboard
+            </button>
+          )}
 
-          <button
-            type="button"
-            disabled={busyAction !== null}
-            onClick={() => void handleClearShelf()}
-            className="inline-flex items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-200 hover:bg-red-500/20 disabled:opacity-50"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Clear File Shelf
-          </button>
+          {pendingConfirm === 'shelf' ? (
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/15 p-1">
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void handleClearShelf()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Confirm Clear File Shelf
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => setPendingConfirm(null)}
+                className="rounded-lg px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-white/10"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => setPendingConfirm('shelf')}
+              className="inline-flex items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-200 hover:bg-red-500/20 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Clear File Shelf
+            </button>
+          )}
         </div>
       </SettingCard>
 

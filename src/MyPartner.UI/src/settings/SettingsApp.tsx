@@ -55,6 +55,7 @@ export function SettingsApp() {
   const [settings, setSettings] = useState<SettingsSnapshot>(() => ({ ...DEFAULT_SETTINGS }));
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
   const [startupPending, setStartupPending] = useState(false);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const loadSettingsFromHost = useCallback(async () => {
     try {
@@ -134,14 +135,28 @@ export function SettingsApp() {
 
   const handleToggleStartup = useCallback(async (enabled: boolean) => {
     setStartupPending(true);
+    setErrorBanner(null);
     try {
       const res = await hostBridge.send('app:setStartup', { enabled });
+      if (!res.ok) {
+        setErrorBanner(
+          res.errorMessage ??
+            'Could not update Windows Startup setting. Please check Windows Startup Apps permissions.',
+        );
+        return;
+      }
       const applied =
-        res.ok && res.data && typeof res.data.enabled === 'boolean'
+        res.data && typeof res.data.enabled === 'boolean'
           ? res.data.enabled
           : enabled;
       setSettings((prev) => ({ ...prev, startupEnabled: applied }));
       islandStore.getState().updateSettings({ startupEnabled: applied });
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error
+          ? err.message
+          : 'Could not update Windows Startup setting.',
+      );
     } finally {
       setStartupPending(false);
     }
@@ -207,7 +222,22 @@ export function SettingsApp() {
 
       {/* Main Content */}
       <main className="flex-1 min-w-0 settings-scroll overflow-y-auto p-6">
-        <div className="mx-auto max-w-2xl">
+        <div className="mx-auto max-w-2xl space-y-4">
+          {errorBanner && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded-xl border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200"
+            >
+              <span>{errorBanner}</span>
+              <button
+                type="button"
+                onClick={() => setErrorBanner(null)}
+                className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium text-red-200 hover:bg-red-500/20"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {activeSection === 'appearance' && (
             <AppearanceSection settings={settings} onUpdate={handleUpdateSetting} />
           )}

@@ -29,6 +29,12 @@ export function PrivacySecuritySection({ settings, onUpdate }: PrivacySecuritySe
           label="Privacy Mode Global Hotkey"
           value={settings.hotkeyPrivacyMode}
           defaultValue={DEFAULT_SETTINGS.hotkeyPrivacyMode}
+          otherHotkeys={[
+            settings.hotkeyToggleExpand,
+            settings.hotkeyToggleHide,
+            settings.hotkeyToggleFocus,
+            settings.hotkeyQuickNote,
+          ]}
           onChange={(val) => onUpdate('hotkeyPrivacyMode', val)}
         />
       </SettingCard>
