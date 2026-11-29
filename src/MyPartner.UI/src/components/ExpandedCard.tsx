@@ -1,0 +1,152 @@
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  ChevronUp,
+  EyeOff,
+  Pin,
+  PinOff,
+  Settings,
+  Shield,
+} from 'lucide-react';
+import { hostBridge } from '../bridge/hostBridge';
+import type { IslandTabId } from '../bridge/types';
+import { useIslandStore } from '../state/islandStore';
+import { PrivacyDots } from './shared/IslandPrimitives';
+import { AgendaTab } from './tabs/AgendaTab';
+import { FocusTab } from './tabs/FocusTab';
+import { LiveTab } from './tabs/LiveTab';
+import { NotesTab } from './tabs/NotesTab';
+import { ShelfTab } from './tabs/ShelfTab';
+import { SystemTab } from './tabs/SystemTab';
+
+const TABS: ReadonlyArray<{ id: IslandTabId; label: string }> = [
+  { id: 'live', label: 'Live' },
+  { id: 'focus', label: 'Focus' },
+  { id: 'agenda', label: 'Agenda' },
+  { id: 'notes', label: 'Notes' },
+  { id: 'shelf', label: 'Shelf' },
+  { id: 'system', label: 'System' },
+];
+
+export function ExpandedCard() {
+  const activeTab = useIslandStore((s) => s.activeTab);
+  const setActiveTab = useIslandStore((s) => s.setActiveTab);
+  const isPinned = useIslandStore((s) => s.isPinned);
+  const setPinned = useIslandStore((s) => s.setPinned);
+  const privacyMode = useIslandStore((s) => s.privacyMode);
+  const togglePrivacyMode = useIslandStore((s) => s.togglePrivacyMode);
+  const privacy = useIslandStore((s) => s.privacy);
+  const collapse = useIslandStore((s) => s.collapse);
+
+  const renderTabPanel = () => {
+    switch (activeTab) {
+      case 'live':
+        return <LiveTab />;
+      case 'focus':
+        return <FocusTab />;
+      case 'agenda':
+        return <AgendaTab />;
+      case 'notes':
+        return <NotesTab />;
+      case 'shelf':
+        return <ShelfTab />;
+      case 'system':
+        return <SystemTab />;
+    }
+  };
+
+  return (
+    <div className="w-[420px] p-3 text-white select-none">
+      {/* Top Pill-Tab Bar + Utilities */}
+      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+        <div
+          role="tablist"
+          aria-label="Dynamic Island sections"
+          className="flex items-center gap-0.5 rounded-full bg-white/[0.06] p-0.5 border border-white/10"
+        >
+          {TABS.map((tab) => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  selected
+                    ? 'bg-white text-black shadow-sm'
+                    : 'text-white/65 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <PrivacyDots privacy={privacy} size="sm" />
+          <button
+            type="button"
+            aria-label={privacyMode ? 'Disable privacy mode' : 'Enable privacy mode'}
+            title={privacyMode ? 'Privacy Mode On' : 'Privacy Mode Off'}
+            onClick={() => togglePrivacyMode()}
+            className={`p-1.5 rounded-full transition-colors ${
+              privacyMode
+                ? 'bg-amber-500/20 text-amber-300'
+                : 'text-white/50 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            {privacyMode ? <EyeOff className="h-3.5 w-3.5" /> : <Shield className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            aria-label={isPinned ? 'Unpin island' : 'Pin island open'}
+            title={isPinned ? 'Unpin' : 'Pin open'}
+            onClick={() => setPinned(!isPinned)}
+            className={`p-1.5 rounded-full transition-colors ${
+              isPinned
+                ? 'bg-[#0A84FF]/25 text-[#64D2FF]'
+                : 'text-white/50 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            {isPinned ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            aria-label="Open Settings"
+            title="Settings"
+            onClick={() => void hostBridge.send('app:openSettingsWindow', {})}
+            className="p-1.5 rounded-full text-white/65 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            <Settings className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Collapse island"
+            title="Collapse (Esc)"
+            onClick={() => collapse()}
+            className="p-1.5 rounded-full text-white/50 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            <ChevronUp className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Tab Content */}
+      <div className="pt-2.5 max-h-[345px] overflow-y-auto island-scroll pr-0.5">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.14, ease: 'easeOut' }}
+          >
+            {renderTabPanel()}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+}
