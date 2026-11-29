@@ -1,0 +1,26 @@
+# Worktrees & Superpowers scratch
+.worktrees/
+.superpowers/
+
+# .NET build artifacts
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+
+# Node / Frontend
+node_modules/
+dist/
+src/MyPartner.Host/ui-dist/
+
+# Certificates & local private keys
+*.pfx
+*.cer
+*.pvk
+*.key
+
+# Logs & OS files
+*.log
+Thumbs.db
+.DS_Store
