@@ -1,0 +1,236 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Database,
+  Monitor,
+  Palette,
+  Shield,
+  Sliders,
+} from 'lucide-react';
+import { hostBridge } from '../bridge/hostBridge';
+import { DEFAULT_SETTINGS, type SettingsSnapshot } from '../bridge/types';
+import { islandStore } from '../state/islandStore';
+import { AppearanceSection } from './sections/AppearanceSection';
+import { BehaviorSection, type MonitorInfo } from './sections/BehaviorSection';
+import { DataBackupSection } from './sections/DataBackupSection';
+import { ModulesSection } from './sections/ModulesSection';
+import { PrivacySecuritySection } from './sections/PrivacySecuritySection';
+
+export type SettingsSectionId =
+  | 'appearance'
+  | 'behavior'
+  | 'modules'
+  | 'privacy'
+  | 'data';
+
+const NAV_ITEMS: ReadonlyArray<{
+  id: SettingsSectionId;
+  label: string;
+  Icon: typeof Palette;
+}> = [
+  { id: 'appearance', label: 'Appearance', Icon: Palette },
+  { id: 'behavior', label: 'Behavior & Monitors', Icon: Monitor },
+  { id: 'modules', label: 'Modules', Icon: Sliders },
+  { id: 'privacy', label: 'Privacy & Security', Icon: Shield },
+  { id: 'data', label: 'Data & Backup', Icon: Database },
+];
+
+function mergeSettings(
+  base: SettingsSnapshot,
+  patch: Partial<SettingsSnapshot> | Record<string, unknown>,
+): SettingsSnapshot {
+  const next: Record<string, unknown> = { ...base };
+  for (const key of Object.keys(base) as Array<keyof SettingsSnapshot>) {
+    if (Object.prototype.hasOwnProperty.call(patch, key)) {
+      const candidate = (patch as Record<string, unknown>)[key];
+      if (candidate !== undefined) {
+        next[key] = candidate;
+      }
+    }
+  }
+  return next as unknown as SettingsSnapshot;
+}
+
+export function SettingsApp() {
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>('appearance');
+  const [settings, setSettings] = useState<SettingsSnapshot>(() => ({ ...DEFAULT_SETTINGS }));
+  const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const [startupPending, setStartupPending] = useState(false);
+
+  const loadSettingsFromHost = useCallback(async () => {
+    try {
+      const res = await hostBridge.send('data:crud', {
+        entity: 'settings',
+        action: 'getAll',
+      });
+      if (
+        res.ok &&
+        res.data !== null &&
+        typeof res.data === 'object' &&
+        !Array.isArray(res.data)
+      ) {
+        const record = res.data as Record<string, unknown>;
+        setSettings((prev) => {
+          const merged = mergeSettings(prev, record);
+          islandStore.getState().updateSettings(merged);
+          return merged;
+        });
+      }
+    } catch {
+      // Standalone or offline test fallback retains current settings.
+    }
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = hostBridge.subscribe((message) => {
+      if (message.type === 'app:bootstrap') {
+        const { settings: incoming, monitors: incomingMonitors } = message.payload;
+        if (incoming) {
+          setSettings((prev) => {
+            const merged = mergeSettings(prev, incoming);
+            islandStore.getState().updateSettings(merged);
+            return merged;
+          });
+        }
+        if (Array.isArray(incomingMonitors)) {
+          setMonitors(incomingMonitors);
+        }
+      } else if (message.type === 'island:command') {
+        if (
+          message.payload.command === 'setPrivacyMode' &&
+          typeof message.payload.enabled === 'boolean'
+        ) {
+          const enabled = message.payload.enabled;
+          setSettings((prev) => ({ ...prev, privacyMode: enabled }));
+        } else if (
+          message.payload.command === 'setDnd' &&
+          typeof message.payload.enabled === 'boolean'
+        ) {
+          const enabled = message.payload.enabled;
+          setSettings((prev) => ({ ...prev, dndMode: enabled }));
+        }
+      }
+    });
+
+    void loadSettingsFromHost();
+
+    return () => {
+      unsubscribe();
+    };
+  }, [loadSettingsFromHost]);
+
+  const handleUpdateSetting = useCallback(
+    <K extends keyof SettingsSnapshot>(key: K, value: SettingsSnapshot[K]) => {
+      setSettings((prev) => ({ ...prev, [key]: value }));
+      islandStore.getState().updateSettings({ [key]: value });
+      void hostBridge.send('data:crud', {
+        entity: 'settings',
+        action: 'set',
+        key,
+        value,
+      });
+    },
+    [],
+  );
+
+  const handleToggleStartup = useCallback(async (enabled: boolean) => {
+    setStartupPending(true);
+    try {
+      const res = await hostBridge.send('app:setStartup', { enabled });
+      const applied =
+        res.ok && res.data && typeof res.data.enabled === 'boolean'
+          ? res.data.enabled
+          : enabled;
+      setSettings((prev) => ({ ...prev, startupEnabled: applied }));
+      islandStore.getState().updateSettings({ startupEnabled: applied });
+    } finally {
+      setStartupPending(false);
+    }
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex">
+      {/* Sidebar Navigation */}
+      <aside className="w-60 shrink-0 border-r border-white/10 bg-zinc-950/90 p-4 flex flex-col justify-between">
+        <div>
+          <div className="px-2 pb-4 border-b border-white/10">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-black border border-white/15 text-xs font-bold tracking-tight text-white">
+                MP
+              </span>
+              <div>
+                <h1 className="text-sm font-semibold text-white leading-tight">
+                  MyPartner
+                </h1>
+                <p className="text-[11px] text-zinc-400">Settings</p>
+              </div>
+            </div>
+          </div>
+
+          <nav aria-label="Settings sections" className="mt-4 space-y-1">
+            {NAV_ITEMS.map(({ id, label, Icon }) => {
+              const active = activeSection === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => setActiveSection(id)}
+                  className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium transition-colors ${
+                    active
+                      ? 'bg-white/10 text-white border border-white/10'
+                      : 'text-zinc-400 hover:bg-white/5 hover:text-zinc-200 border border-transparent'
+                  }`}
+                >
+                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-sky-400' : 'text-zinc-500'}`} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="rounded-xl border border-white/10 bg-zinc-900/50 p-3 text-[11px] text-zinc-400 space-y-1">
+          <div className="flex items-center justify-between">
+            <span>Style</span>
+            <span className="font-medium text-zinc-200">
+              {settings.style === 'notch' ? 'Notch' : 'Pill'} · {settings.scalePercent}%
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span>Privacy Mode</span>
+            <span className={settings.privacyMode ? 'font-medium text-emerald-400' : 'text-zinc-500'}>
+              {settings.privacyMode ? 'On' : 'Off'}
+            </span>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="flex-1 min-w-0 settings-scroll overflow-y-auto p-6">
+        <div className="mx-auto max-w-2xl">
+          {activeSection === 'appearance' && (
+            <AppearanceSection settings={settings} onUpdate={handleUpdateSetting} />
+          )}
+          {activeSection === 'behavior' && (
+            <BehaviorSection
+              settings={settings}
+              monitors={monitors}
+              startupPending={startupPending}
+              onUpdate={handleUpdateSetting}
+              onToggleStartup={(enabled) => void handleToggleStartup(enabled)}
+            />
+          )}
+          {activeSection === 'modules' && (
+            <ModulesSection settings={settings} onUpdate={handleUpdateSetting} />
+          )}
+          {activeSection === 'privacy' && (
+            <PrivacySecuritySection settings={settings} onUpdate={handleUpdateSetting} />
+          )}
+          {activeSection === 'data' && (
+            <DataBackupSection onSettingsReload={loadSettingsFromHost} />
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}

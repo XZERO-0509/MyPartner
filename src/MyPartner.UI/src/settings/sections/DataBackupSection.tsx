@@ -1,0 +1,248 @@
+import { useState } from 'react';
+import { CalendarPlus, Download, FolderOpen, Trash2, Upload } from 'lucide-react';
+import { hostBridge } from '../../bridge/hostBridge';
+import type { FileShelfItem } from '../../bridge/types';
+import { SectionHeader, SettingCard } from '../components/SettingControls';
+
+export interface DataBackupSectionProps {
+  onSettingsReload: () => Promise<void>;
+}
+
+export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) {
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusTone, setStatusTone] = useState<'info' | 'error'>('info');
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+
+  const reportInfo = (msg: string) => {
+    setStatusTone('info');
+    setStatusMessage(msg);
+  };
+
+  const reportError = (msg: string) => {
+    setStatusTone('error');
+    setStatusMessage(msg);
+  };
+
+  const handleImportIcs = async () => {
+    setBusyAction('ics');
+    try {
+      const res = await hostBridge.send('calendar:importIcs', {});
+      if (!res.ok) {
+        reportError(res.errorMessage ?? 'Failed to import .ics calendar file.');
+        return;
+      }
+      if (res.data?.cancelled) {
+        reportInfo('Calendar .ics import cancelled.');
+        return;
+      }
+      const count = res.data?.importedCount ?? 0;
+      const truncatedNote = res.data?.truncated ? ' (truncated to safety limit)' : '';
+      reportInfo(`Imported ${count} calendar event(s)${truncatedNote}.`);
+    } catch (err) {
+      reportError(err instanceof Error ? err.message : 'Calendar import failed.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    setBusyAction('export');
+    try {
+      const res = await hostBridge.send('app:exportBackup', {});
+      if (!res.ok) {
+        reportError(res.errorMessage ?? 'Failed to export JSON backup.');
+        return;
+      }
+      if (res.data?.savedPath) {
+        reportInfo(`Backup saved to ${res.data.savedPath}.`);
+      } else {
+        reportInfo('JSON backup export completed.');
+      }
+    } catch (err) {
+      reportError(err instanceof Error ? err.message : 'Backup export failed.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleImportBackup = async () => {
+    setBusyAction('import');
+    try {
+      const res = await hostBridge.send('app:importBackup', {});
+      if (!res.ok) {
+        reportError(res.errorMessage ?? 'Failed to import JSON backup.');
+        return;
+      }
+      if (res.data && 'cancelled' in res.data && res.data.cancelled) {
+        reportInfo('Backup import cancelled.');
+        return;
+      }
+      if (res.data && 'success' in res.data) {
+        if (!res.data.success) {
+          reportError(res.data.errorMessage ?? 'Backup validation failed.');
+          return;
+        }
+        await onSettingsReload();
+        reportInfo(
+          `Restored ${res.data.importedSettings} settings, ${res.data.importedCalendarEvents} events, ${res.data.importedChecklistItems} tasks, ${res.data.importedScratchpadNotes} notes.`,
+        );
+      } else {
+        reportInfo('Backup import completed.');
+      }
+    } catch (err) {
+      reportError(err instanceof Error ? err.message : 'Backup import failed.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleClearClipboard = async () => {
+    setBusyAction('clipboard');
+    try {
+      const res = await hostBridge.send('clipboard:clearUnpinned', {});
+      if (!res.ok) {
+        reportError(res.errorMessage ?? 'Failed to clear unpinned clipboard history.');
+        return;
+      }
+      const deleted = res.data?.deleted ?? 0;
+      reportInfo(`Cleared ${deleted} unpinned clipboard item(s).`);
+    } catch (err) {
+      reportError(err instanceof Error ? err.message : 'Failed to clear clipboard.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleClearShelf = async () => {
+    setBusyAction('shelf');
+    try {
+      const listRes = await hostBridge.send('data:crud', {
+        entity: 'shelf',
+        action: 'list',
+      });
+      if (!listRes.ok) {
+        reportError(listRes.errorMessage ?? 'Failed to list File Shelf items.');
+        return;
+      }
+      const items = Array.isArray(listRes.data) ? (listRes.data as FileShelfItem[]) : [];
+      if (items.length === 0) {
+        reportInfo('File shelf is already empty.');
+        return;
+      }
+      let removedCount = 0;
+      for (const item of items) {
+        const rm = await hostBridge.send('shelf:removeItem', { itemId: item.id });
+        if (rm.ok) {
+          removedCount += 1;
+        }
+      }
+      reportInfo(`Cleared ${removedCount} file shelf item(s).`);
+    } catch (err) {
+      reportError(err instanceof Error ? err.message : 'Failed to clear File Shelf.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <SectionHeader
+        title="Data & Backup"
+        description="Import offline .ics schedules, export or restore validated JSON backups, clear history, and inspect local storage status."
+      />
+
+      {statusMessage && (
+        <div
+          role="status"
+          className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+            statusTone === 'error'
+              ? 'border-red-500/30 bg-red-500/10 text-red-200'
+              : 'border-sky-500/30 bg-sky-500/10 text-sky-200'
+          }`}
+        >
+          {statusMessage}
+        </div>
+      )}
+
+      <SettingCard
+        title="Calendar & Backup"
+        description="All imports and exports stay 100% offline with strict schema and path validation."
+      >
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => void handleImportIcs()}
+            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/10 px-3.5 py-2 text-xs font-medium text-white hover:bg-white/15 disabled:opacity-50"
+          >
+            <CalendarPlus className="h-3.5 w-3.5 text-sky-400" />
+            Import .ics Calendar
+          </button>
+
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => void handleExportBackup()}
+            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/10 px-3.5 py-2 text-xs font-medium text-white hover:bg-white/15 disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5 text-emerald-400" />
+            Export JSON Backup
+          </button>
+
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => void handleImportBackup()}
+            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/10 px-3.5 py-2 text-xs font-medium text-white hover:bg-white/15 disabled:opacity-50"
+          >
+            <Upload className="h-3.5 w-3.5 text-amber-400" />
+            Import JSON Backup
+          </button>
+        </div>
+      </SettingCard>
+
+      <SettingCard
+        title="History Cleanup"
+        description="Pinned clipboard entries are preserved when clearing unpinned clipboard history."
+      >
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => void handleClearClipboard()}
+            className="inline-flex items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-200 hover:bg-red-500/20 disabled:opacity-50"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Clear Unpinned Clipboard
+          </button>
+
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => void handleClearShelf()}
+            className="inline-flex items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-200 hover:bg-red-500/20 disabled:opacity-50"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Clear File Shelf
+          </button>
+        </div>
+      </SettingCard>
+
+      <SettingCard title="Local Data Folder">
+        <div className="flex items-start gap-3 rounded-xl border border-white/10 bg-zinc-950/70 p-3.5">
+          <FolderOpen className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
+          <div className="space-y-1 text-xs">
+            <div className="font-medium text-zinc-200">
+              SQLite Database &amp; Encrypted Blobs
+            </div>
+            <p className="text-zinc-400">
+              Stored locally in <code className="text-zinc-200">LocalState\mypartner.db</code> under
+              Windows <code className="text-zinc-200">ApplicationData.Current.LocalFolder</code> (with
+              clipboard thumbnails in <code className="text-zinc-200">clipboard_images\</code>).
+            </p>
+          </div>
+        </div>
+      </SettingCard>
+    </div>
+  );
+}

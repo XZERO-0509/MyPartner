@@ -269,6 +269,22 @@ export interface SettingsSnapshot {
   notificationsBridgeEnabled: boolean;
   mutedNotificationApps: string[];
   startupEnabled: boolean;
+  hotkeyToggleExpand: string;
+  hotkeyToggleHide: string;
+  hotkeyToggleFocus: string;
+  hotkeyQuickNote: string;
+  hotkeyPrivacyMode: string;
+  moduleMediaEnabled: boolean;
+  modulePomodoroEnabled: boolean;
+  moduleTimersAlarmsEnabled: boolean;
+  moduleCalendarEnabled: boolean;
+  moduleNotesEnabled: boolean;
+  moduleShelfClipboardEnabled: boolean;
+  wellnessWaterEnabled: boolean;
+  wellnessEyeBreakEnabled: boolean;
+  wellnessStretchEnabled: boolean;
+  systemHudEnabled: boolean;
+  privacyIndicatorEnabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: SettingsSnapshot = {
@@ -301,6 +317,22 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   notificationsBridgeEnabled: true,
   mutedNotificationApps: [],
   startupEnabled: false,
+  hotkeyToggleExpand: 'Ctrl+Alt+Space',
+  hotkeyToggleHide: 'Ctrl+Alt+H',
+  hotkeyToggleFocus: 'Ctrl+Alt+F',
+  hotkeyQuickNote: 'Ctrl+Alt+N',
+  hotkeyPrivacyMode: 'Ctrl+Alt+P',
+  moduleMediaEnabled: true,
+  modulePomodoroEnabled: true,
+  moduleTimersAlarmsEnabled: true,
+  moduleCalendarEnabled: true,
+  moduleNotesEnabled: true,
+  moduleShelfClipboardEnabled: true,
+  wellnessWaterEnabled: true,
+  wellnessEyeBreakEnabled: true,
+  wellnessStretchEnabled: true,
+  systemHudEnabled: true,
+  privacyIndicatorEnabled: true,
 };
 
 export type DataCrudPayload =
