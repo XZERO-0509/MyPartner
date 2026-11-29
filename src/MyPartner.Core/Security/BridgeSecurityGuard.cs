@@ -1,0 +1,98 @@
+using System.Collections.Frozen;
+
+namespace MyPartner.Core.Security;
+
+/// <summary>
+/// Validates WebView2 IPC origin, command allowlist, and external link schemes.
+/// </summary>
+public static class BridgeSecurityGuard
+{
+    private static readonly FrozenSet<string> AllowedCommands = FrozenSet.ToFrozenSet(
+        [
+            "island:setHitRects",
+            "island:requestFocus",
+            "island:releaseFocus",
+            "media:control",
+            "audio:setVolume",
+            "audio:toggleMute",
+            "display:setBrightness",
+            "shelf:startDragOut",
+            "shelf:openFile",
+            "shelf:revealFile",
+            "shelf:removeItem",
+            "shelf:pickFiles",
+            "clipboard:copyItem",
+            "clipboard:togglePin",
+            "clipboard:deleteItem",
+            "clipboard:clearUnpinned",
+            "data:crud",
+            "calendar:importIcs",
+            "app:openSettingsWindow",
+            "app:setStartup",
+            "app:exportBackup",
+            "app:importBackup",
+            "app:openExternalLink",
+        ],
+        StringComparer.Ordinal);
+
+    /// <summary>
+    /// Verifies that <paramref name="sourceUri"/> belongs to the exact scheme, host, and port of <paramref name="expectedOrigin"/>.
+    /// </summary>
+    public static bool IsTrustedSource(string? sourceUri, string? expectedOrigin)
+    {
+        if (string.IsNullOrWhiteSpace(sourceUri) || string.IsNullOrWhiteSpace(expectedOrigin))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(sourceUri, UriKind.Absolute, out Uri? source) ||
+            !Uri.TryCreate(expectedOrigin, UriKind.Absolute, out Uri? expected))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(source.UserInfo) || !string.IsNullOrEmpty(expected.UserInfo))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(source.Host) || string.IsNullOrEmpty(expected.Host))
+        {
+            return false;
+        }
+
+        return string.Equals(source.Scheme, expected.Scheme, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(source.Host, expected.Host, StringComparison.OrdinalIgnoreCase) &&
+               source.Port == expected.Port;
+    }
+
+    /// <summary>
+    /// Checks whether <paramref name="commandType"/> is in the spec §7.2 UI-to-Host command allowlist.
+    /// </summary>
+    public static bool IsAllowedCommand(string? commandType)
+    {
+        return !string.IsNullOrEmpty(commandType) && AllowedCommands.Contains(commandType);
+    }
+
+    /// <summary>
+    /// Allows strictly <c>http</c> and <c>https</c> external URLs with a non-empty host.
+    /// </summary>
+    public static bool IsAllowedExternalLink(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri))
+        {
+            return false;
+        }
+
+        bool isHttpOrHttps =
+            string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+
+        return isHttpOrHttps && !string.IsNullOrEmpty(uri.Host);
+    }
+}
