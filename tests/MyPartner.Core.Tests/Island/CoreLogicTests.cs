@@ -416,6 +416,322 @@ public sealed class CoreLogicTests : IDisposable
         Assert.False(BridgeEnvelope.TryParse("not json", out _, out _));
     }
 
+    [Fact]
+    public async Task Dispatcher_EnforcesHostInternalPrivilegeBoundaryForFilePaths()
+    {
+        (SqliteConnection conn, AppStoragePaths paths) = await CreateInitializedDbAsync();
+        await using (conn)
+        {
+            var window = new FakeSystemWindowActions();
+            var dispatcher = CreateDispatcher(conn, paths, systemWindowActions: window);
+
+            string noteFile = Path.Combine(paths.BaseDir, "secret.txt");
+            string exportFile = Path.Combine(paths.BaseDir, "backup.json");
+            string icsFile = Path.Combine(paths.BaseDir, "feed.ics");
+            await File.WriteAllTextAsync(noteFile, "sensitive");
+            await File.WriteAllTextAsync(icsFile, """
+                BEGIN:VCALENDAR
+                VERSION:2.0
+                BEGIN:VEVENT
+                UID:host-ics-1
+                SUMMARY:Host Event
+                DTSTART:20261205T090000Z
+                DTEND:20261205T100000Z
+                END:VEVENT
+                END:VCALENDAR
+                """);
+
+            foreach (CommandSource untrusted in new[] { CommandSource.WebViewUi, CommandSource.Phase2Assistant })
+            {
+                BridgeResponse shelfAddResp = await dispatcher.DispatchAsync(
+                    Envelope("sb1", "data:crud", JsonSerializer.Serialize(new { entity = "shelf", action = "add", filePath = noteFile })),
+                    untrusted);
+                Assert.False(shelfAddResp.Ok);
+                Assert.Equal("unauthorized_source", shelfAddResp.ErrorCode);
+
+                BridgeResponse exportResp = await dispatcher.DispatchAsync(
+                    Envelope("sb2", "app:exportBackup", JsonSerializer.Serialize(new { filePath = exportFile })),
+                    untrusted);
+                Assert.False(exportResp.Ok);
+                Assert.Equal("unauthorized_source", exportResp.ErrorCode);
+                Assert.False(File.Exists(exportFile));
+
+                BridgeResponse importBackupResp = await dispatcher.DispatchAsync(
+                    Envelope("sb3", "app:importBackup", JsonSerializer.Serialize(new { filePath = exportFile })),
+                    untrusted);
+                Assert.False(importBackupResp.Ok);
+                Assert.Equal("unauthorized_source", importBackupResp.ErrorCode);
+
+                BridgeResponse importIcsResp = await dispatcher.DispatchAsync(
+                    Envelope("sb4", "calendar:importIcs", JsonSerializer.Serialize(new { filePath = icsFile })),
+                    untrusted);
+                Assert.False(importIcsResp.Ok);
+                Assert.Equal("unauthorized_source", importIcsResp.ErrorCode);
+            }
+
+            // HostInternal is allowed to perform direct filePath operations.
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("hi1", "data:crud", JsonSerializer.Serialize(new { entity = "shelf", action = "add", filePath = noteFile })),
+                CommandSource.HostInternal)).Ok);
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("hi2", "app:exportBackup", JsonSerializer.Serialize(new { filePath = exportFile })),
+                CommandSource.HostInternal)).Ok);
+            Assert.True(File.Exists(exportFile));
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("hi3", "app:importBackup", JsonSerializer.Serialize(new { filePath = exportFile })),
+                CommandSource.HostInternal)).Ok);
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("hi4", "calendar:importIcs", JsonSerializer.Serialize(new { filePath = icsFile })),
+                CommandSource.HostInternal)).Ok);
+        }
+    }
+
+    [Fact]
+    public async Task Dispatcher_ReturnsServiceUnavailableWhenNativeServicesMissing()
+    {
+        (SqliteConnection conn, AppStoragePaths paths) = await CreateInitializedDbAsync();
+        await using (conn)
+        {
+            var dispatcher = CreateDispatcher(conn, paths);
+
+            Assert.Equal("service_unavailable", (await dispatcher.DispatchAsync(
+                Envelope("u1", "media:control", """{"action":"playPause"}"""), CommandSource.WebViewUi)).ErrorCode);
+            Assert.Equal("service_unavailable", (await dispatcher.DispatchAsync(
+                Envelope("u2", "audio:setVolume", """{"volume":0.5}"""), CommandSource.WebViewUi)).ErrorCode);
+            Assert.Equal("service_unavailable", (await dispatcher.DispatchAsync(
+                Envelope("u3", "display:setBrightness", """{"brightness":0.5}"""), CommandSource.WebViewUi)).ErrorCode);
+            Assert.Equal("service_unavailable", (await dispatcher.DispatchAsync(
+                Envelope("u4", "shelf:pickFiles", "{}"), CommandSource.WebViewUi)).ErrorCode);
+            Assert.Equal("service_unavailable", (await dispatcher.DispatchAsync(
+                Envelope("u5", "island:requestFocus", "{}"), CommandSource.WebViewUi)).ErrorCode);
+            Assert.Equal("service_unavailable", (await dispatcher.DispatchAsync(
+                Envelope("u6", "app:exportBackup", "{}"), CommandSource.WebViewUi)).ErrorCode);
+        }
+    }
+
+    [Fact]
+    public async Task Dispatcher_EnforcesIcsAndBackupSizeAndSchemaLimits()
+    {
+        (SqliteConnection conn, AppStoragePaths paths) = await CreateInitializedDbAsync();
+        await using (conn)
+        {
+            var dispatcher = CreateDispatcher(conn, paths);
+
+            // > 5 MB inline ICS rejected
+            string oversizedIcs = new string('A', (int)IcsParser.DefaultMaxBytes + 10);
+            BridgeResponse icsSizeResp = await dispatcher.DispatchAsync(
+                Envelope("lim1", "calendar:importIcs", JsonSerializer.Serialize(new { icsContent = oversizedIcs })),
+                CommandSource.WebViewUi);
+            Assert.False(icsSizeResp.Ok);
+            Assert.Equal("invalid_payload", icsSizeResp.ErrorCode);
+
+            // > 2000 events truncated cleanly
+            var sb = new System.Text.StringBuilder("BEGIN:VCALENDAR\nVERSION:2.0\n");
+            for (int i = 0; i < IcsParser.DefaultMaxEvents + 5; i++)
+            {
+                sb.AppendLine("BEGIN:VEVENT");
+                sb.AppendLine($"UID:ev-{i}");
+                sb.AppendLine($"SUMMARY:Event {i}");
+                sb.AppendLine("DTSTART:20261201T090000Z");
+                sb.AppendLine("DTEND:20261201T093000Z");
+                sb.AppendLine("END:VEVENT");
+            }
+            sb.AppendLine("END:VCALENDAR");
+
+            BridgeResponse icsTruncResp = await dispatcher.DispatchAsync(
+                Envelope("lim2", "calendar:importIcs", JsonSerializer.Serialize(new { icsContent = sb.ToString() })),
+                CommandSource.WebViewUi);
+            Assert.True(icsTruncResp.Ok);
+            JsonElement truncData = JsonSerializer.SerializeToElement(icsTruncResp.Data);
+            Assert.Equal(IcsParser.DefaultMaxEvents, truncData.GetProperty("importedCount").GetInt32());
+            Assert.True(truncData.GetProperty("truncated").GetBoolean());
+
+            // Backup schema/version rejection
+            BridgeResponse badVersionBackup = await dispatcher.DispatchAsync(
+                Envelope("lim3", "app:importBackup", JsonSerializer.Serialize(new { json = """{"version":999}""" })),
+                CommandSource.WebViewUi);
+            Assert.False(badVersionBackup.Ok);
+            Assert.Equal("invalid_backup", badVersionBackup.ErrorCode);
+
+            // > 10 MB backup file rejection (HostInternal)
+            string hugeBackupPath = Path.Combine(paths.BaseDir, "huge-backup.json");
+            await using (FileStream fs = File.Create(hugeBackupPath))
+            {
+                fs.SetLength(BackupService.DefaultMaxJsonBytes + 1);
+            }
+            BridgeResponse hugeBackupResp = await dispatcher.DispatchAsync(
+                Envelope("lim4", "app:importBackup", JsonSerializer.Serialize(new { filePath = hugeBackupPath })),
+                CommandSource.HostInternal);
+            Assert.False(hugeBackupResp.Ok);
+            Assert.Equal("invalid_payload", hugeBackupResp.ErrorCode);
+        }
+    }
+
+    [Fact]
+    public async Task Dispatcher_RoutesShelfWindowAppClipboardAndAllDataCrudEntities()
+    {
+        (SqliteConnection conn, AppStoragePaths paths) = await CreateInitializedDbAsync();
+        await using (conn)
+        {
+            string pickedFile = Path.Combine(paths.BaseDir, "picked.txt");
+            await File.WriteAllTextAsync(pickedFile, "picked");
+
+            var shelf = new FakeFileShelfActions { PickedFilesToReturn = [pickedFile, @"\\evil-unc\share\bad.txt"] };
+            var window = new FakeSystemWindowActions();
+            var dispatcher = CreateDispatcher(conn, paths, fileShelfActions: shelf, systemWindowActions: window);
+
+            // Shelf pickFiles, startDragOut, revealFile, removeItem
+            BridgeResponse pickResp = await dispatcher.DispatchAsync(
+                Envelope("sh1", "shelf:pickFiles", "{}"),
+                CommandSource.WebViewUi);
+            Assert.True(pickResp.Ok);
+            var shelfRepo = new ShelfClipboardRepository(conn, paths.ClipboardImagesDir);
+            IReadOnlyList<FileShelfItem> shelfItems = await shelfRepo.ListShelfItemsAsync();
+            Assert.Single(shelfItems);
+
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("sh2", "shelf:startDragOut", JsonSerializer.Serialize(new { itemId = shelfItems[0].Id })),
+                CommandSource.WebViewUi)).Ok);
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("sh3", "shelf:revealFile", JsonSerializer.Serialize(new { itemId = shelfItems[0].Id })),
+                CommandSource.WebViewUi)).Ok);
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("sh4", "shelf:removeItem", JsonSerializer.Serialize(new { itemId = shelfItems[0].Id })),
+                CommandSource.WebViewUi)).Ok);
+            Assert.Single(shelf.DraggedItemIds);
+            Assert.Single(shelf.RevealedItemIds);
+            Assert.Empty(await shelfRepo.ListShelfItemsAsync());
+
+            // Window & App actions
+            Assert.True((await dispatcher.DispatchAsync(Envelope("w1", "island:requestFocus", "{}"), CommandSource.WebViewUi)).Ok);
+            Assert.True((await dispatcher.DispatchAsync(Envelope("w2", "island:releaseFocus", "{}"), CommandSource.WebViewUi)).Ok);
+            Assert.True((await dispatcher.DispatchAsync(Envelope("w3", "app:openSettingsWindow", "{}"), CommandSource.WebViewUi)).Ok);
+            Assert.True((await dispatcher.DispatchAsync(Envelope("w4", "app:setStartup", """{"enabled":true}"""), CommandSource.WebViewUi)).Ok);
+            Assert.Equal(1, window.FocusRequestedCount);
+            Assert.Equal(1, window.FocusReleasedCount);
+            Assert.Equal(1, window.SettingsOpenedCount);
+            Assert.Equal([true], window.StartupStates);
+
+            // Clipboard deleteItem
+            ClipboardEntry? clip = await shelfRepo.AddClipboardTextAsync("to-delete");
+            Assert.NotNull(clip);
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("cd1", "clipboard:deleteItem", JsonSerializer.Serialize(new { itemId = clip!.Id })),
+                CommandSource.WebViewUi)).Ok);
+            Assert.Empty(await shelfRepo.ListClipboardEntriesAsync());
+
+            // Invalid optional field types rejected (not silently defaulted)
+            Assert.False((await dispatcher.DispatchAsync(
+                Envelope("inv1", "island:setHitRects", """{"rects":[{"x":0,"y":0,"width":100,"height":40,"cornerRadius":"bad"}]}"""),
+                CommandSource.WebViewUi)).Ok);
+            Assert.False((await dispatcher.DispatchAsync(
+                Envelope("inv2", "data:crud", """{"entity":"pomodoro","action":"log","phase":"focus","durationSec":60,"completed":true,"taskId":-1}"""),
+                CommandSource.WebViewUi)).Ok);
+            Assert.False((await dispatcher.DispatchAsync(
+                Envelope("inv3", "data:crud", """{"entity":"timerAlarm","action":"create","kind":"timer","label":"T","enabled":"false"}"""),
+                CommandSource.WebViewUi)).Ok);
+            Assert.False((await dispatcher.DispatchAsync(
+                Envelope("inv4", "data:crud", """{"entity":"scratchpad","action":"create","title":"N","content":"C","pinned":"true"}"""),
+                CommandSource.WebViewUi)).Ok);
+
+            // Settings CRUD
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("st1", "data:crud", """{"entity":"settings","action":"set","key":"theme","value":{"mode":"dark"}}"""),
+                CommandSource.WebViewUi)).Ok);
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("st2", "data:crud", """{"entity":"settings","action":"get","key":"theme"}"""),
+                CommandSource.WebViewUi)).Ok);
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("st3", "data:crud", """{"entity":"settings","action":"getAll"}"""),
+                CommandSource.WebViewUi)).Ok);
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("st4", "data:crud", """{"entity":"settings","action":"delete","key":"theme"}"""),
+                CommandSource.WebViewUi)).Ok);
+
+            // Pomodoro CRUD
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("pm1", "data:crud", """{"entity":"pomodoro","action":"log","phase":"focus","durationSec":1500,"completed":true}"""),
+                CommandSource.Phase2Assistant)).Ok);
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("pm2", "data:crud", """{"entity":"pomodoro","action":"list"}"""),
+                CommandSource.WebViewUi)).Ok);
+            BridgeResponse pmStats = await dispatcher.DispatchAsync(
+                Envelope("pm3", "data:crud", """{"entity":"pomodoro","action":"stats"}"""),
+                CommandSource.WebViewUi);
+            Assert.True(pmStats.Ok);
+            Assert.Equal(1500, Assert.IsType<PomodoroStats>(pmStats.Data).TotalFocusSeconds);
+
+            // TimerAlarm CRUD (partial update preserves omitted fields)
+            BridgeResponse taCreate = await dispatcher.DispatchAsync(
+                Envelope("ta1", "data:crud", """{"entity":"timerAlarm","action":"create","kind":"timer","label":"Tea","durationSec":180,"enabled":true}"""),
+                CommandSource.WebViewUi);
+            TimerAlarmItem createdTimer = Assert.IsType<TimerAlarmItem>(taCreate.Data);
+            BridgeResponse taUpdate = await dispatcher.DispatchAsync(
+                Envelope("ta2", "data:crud", JsonSerializer.Serialize(new { entity = "timerAlarm", action = "update", id = createdTimer.Id, enabled = false })),
+                CommandSource.WebViewUi);
+            TimerAlarmItem updatedTimer = Assert.IsType<TimerAlarmItem>(taUpdate.Data);
+            Assert.Equal("Tea", updatedTimer.Label);
+            Assert.Equal(180, updatedTimer.DurationSec);
+            Assert.False(updatedTimer.Enabled);
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("ta3", "data:crud", """{"entity":"timerAlarm","action":"list"}"""),
+                CommandSource.WebViewUi)).Ok);
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("ta4", "data:crud", JsonSerializer.Serialize(new { entity = "timerAlarm", action = "delete", id = createdTimer.Id })),
+                CommandSource.WebViewUi)).Ok);
+
+            // Scratchpad CRUD (partial update preserves omitted fields)
+            BridgeResponse spCreate = await dispatcher.DispatchAsync(
+                Envelope("sp1", "data:crud", """{"entity":"scratchpad","action":"create","title":"Ideas","content":"Keep me","pinned":true}"""),
+                CommandSource.WebViewUi);
+            ScratchpadNote createdNote = Assert.IsType<ScratchpadNote>(spCreate.Data);
+            BridgeResponse spUpdate = await dispatcher.DispatchAsync(
+                Envelope("sp2", "data:crud", JsonSerializer.Serialize(new { entity = "scratchpad", action = "update", id = createdNote.Id, title = "Updated Ideas" })),
+                CommandSource.WebViewUi);
+            ScratchpadNote updatedNote = Assert.IsType<ScratchpadNote>(spUpdate.Data);
+            Assert.Equal("Updated Ideas", updatedNote.Title);
+            Assert.Equal("Keep me", updatedNote.Content);
+            Assert.True(updatedNote.Pinned);
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("sp3", "data:crud", """{"entity":"scratchpad","action":"list"}"""),
+                CommandSource.WebViewUi)).Ok);
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("sp4", "data:crud", JsonSerializer.Serialize(new { entity = "scratchpad", action = "delete", id = createdNote.Id })),
+                CommandSource.WebViewUi)).Ok);
+
+            // Calendar CRUD (create rejects explicit id, update returns not_found for missing id & preserves omitted fields)
+            Assert.False((await dispatcher.DispatchAsync(
+                Envelope("cal0", "data:crud", """{"entity":"calendar","action":"create","id":1,"title":"Bad","startAt":"2026-12-01T09:00:00Z","endAt":"2026-12-01T10:00:00Z"}"""),
+                CommandSource.WebViewUi)).Ok);
+            Assert.Equal("not_found", (await dispatcher.DispatchAsync(
+                Envelope("cal_missing", "data:crud", """{"entity":"calendar","action":"update","id":99999,"title":"Missing"}"""),
+                CommandSource.WebViewUi)).ErrorCode);
+
+            BridgeResponse calCreate = await dispatcher.DispatchAsync(
+                Envelope("cal1", "data:crud", """{"entity":"calendar","action":"create","title":"Standup","notes":"Daily room","startAt":"2026-12-01T09:00:00Z","endAt":"2026-12-01T09:30:00Z","recurrence":"daily","reminderMinutes":10}"""),
+                CommandSource.WebViewUi);
+            CalendarEvent createdEvent = Assert.IsType<CalendarEvent>(calCreate.Data);
+
+            BridgeResponse calUpdate = await dispatcher.DispatchAsync(
+                Envelope("cal2", "data:crud", JsonSerializer.Serialize(new { entity = "calendar", action = "update", id = createdEvent.Id, title = "Team Standup" })),
+                CommandSource.WebViewUi);
+            CalendarEvent updatedEvent = Assert.IsType<CalendarEvent>(calUpdate.Data);
+            Assert.Equal("Team Standup", updatedEvent.Title);
+            Assert.Equal("Daily room", updatedEvent.Notes);
+            Assert.Equal("daily", updatedEvent.Recurrence);
+
+            BridgeResponse calOcc = await dispatcher.DispatchAsync(
+                Envelope("cal3", "data:crud", """{"entity":"calendar","action":"occurrences","from":"2026-12-01T00:00:00Z","to":"2026-12-03T23:59:59Z"}"""),
+                CommandSource.WebViewUi);
+            Assert.True(calOcc.Ok);
+            Assert.Equal(3, Assert.IsAssignableFrom<IReadOnlyList<CalendarOccurrence>>(calOcc.Data).Count);
+
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("cal4", "data:crud", JsonSerializer.Serialize(new { entity = "calendar", action = "delete", id = createdEvent.Id })),
+                CommandSource.WebViewUi)).Ok);
+        }
+    }
+
     private static BridgeEnvelope Envelope(string id, string type, string payloadJson)
     {
         using JsonDocument doc = JsonDocument.Parse(payloadJson);
@@ -469,14 +785,17 @@ public sealed class CoreLogicTests : IDisposable
     private sealed class FakeFileShelfActions : IFileShelfActions
     {
         public List<(FileShelfItem Item, FileOpenAction Action)> OpenedActions { get; } = [];
-        public Task StartDragOutAsync(FileShelfItem item, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public List<long> DraggedItemIds { get; } = [];
+        public List<long> RevealedItemIds { get; } = [];
+        public IReadOnlyList<string> PickedFilesToReturn { get; init; } = [];
+        public Task StartDragOutAsync(FileShelfItem item, CancellationToken cancellationToken = default) { DraggedItemIds.Add(item.Id); return Task.CompletedTask; }
         public Task<FileOpenAction> OpenFileAsync(FileShelfItem item, FileOpenAction action, CancellationToken cancellationToken = default)
         {
             OpenedActions.Add((item, action));
             return Task.FromResult(action);
         }
-        public Task RevealFileAsync(FileShelfItem item, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<string>> PickFilesAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>([]);
+        public Task RevealFileAsync(FileShelfItem item, CancellationToken cancellationToken = default) { RevealedItemIds.Add(item.Id); return Task.CompletedTask; }
+        public Task<IReadOnlyList<string>> PickFilesAsync(CancellationToken cancellationToken = default) => Task.FromResult(PickedFilesToReturn);
     }
 
     private sealed class FakeSystemWindowActions : ISystemWindowActions
@@ -484,11 +803,15 @@ public sealed class CoreLogicTests : IDisposable
         public IReadOnlyList<HitRectDip> LastHitRects { get; private set; } = [];
         public List<Uri> OpenedLinks { get; } = [];
         public List<long> CopiedClipboardIds { get; } = [];
+        public List<bool> StartupStates { get; } = [];
+        public int FocusRequestedCount { get; private set; }
+        public int FocusReleasedCount { get; private set; }
+        public int SettingsOpenedCount { get; private set; }
         public Task SetHitRectsAsync(IReadOnlyList<HitRectDip> rects, CancellationToken cancellationToken = default) { LastHitRects = rects; return Task.CompletedTask; }
-        public Task RequestFocusAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task ReleaseFocusAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task OpenSettingsWindowAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task<bool> SetStartupAsync(bool enabled, CancellationToken cancellationToken = default) => Task.FromResult(enabled);
+        public Task RequestFocusAsync(CancellationToken cancellationToken = default) { FocusRequestedCount++; return Task.CompletedTask; }
+        public Task ReleaseFocusAsync(CancellationToken cancellationToken = default) { FocusReleasedCount++; return Task.CompletedTask; }
+        public Task OpenSettingsWindowAsync(CancellationToken cancellationToken = default) { SettingsOpenedCount++; return Task.CompletedTask; }
+        public Task<bool> SetStartupAsync(bool enabled, CancellationToken cancellationToken = default) { StartupStates.Add(enabled); return Task.FromResult(enabled); }
         public Task OpenExternalLinkAsync(Uri url, CancellationToken cancellationToken = default) { OpenedLinks.Add(url); return Task.CompletedTask; }
         public Task CopyClipboardItemAsync(ClipboardEntry entry, byte[]? imageBytes, CancellationToken cancellationToken = default) { CopiedClipboardIds.Add(entry.Id); return Task.CompletedTask; }
         public Task<string?> PickIcsFilePathAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);

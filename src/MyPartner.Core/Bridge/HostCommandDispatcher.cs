@@ -71,8 +71,8 @@ public sealed class HostCommandDispatcher
         _systemWindowActions = actions ?? throw new ArgumentNullException(nameof(actions));
 
     /// <summary>
-    /// Validates and routes <paramref name="envelope"/> against <see cref="BridgeSecurityGuard"/>
-    /// and the registered repositories and native service interfaces.
+    /// Validates and routes <paramref name="envelope"/> against <see cref="BridgeSecurityGuard"/>,
+    /// <paramref name="source"/> privilege boundaries, and registered repositories/services.
     /// </summary>
     public async Task<BridgeResponse> DispatchAsync(
         BridgeEnvelope envelope,
@@ -118,10 +118,10 @@ public sealed class HostCommandDispatcher
                     => await HandleShelfCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "clipboard:copyItem" or "clipboard:togglePin" or "clipboard:deleteItem" or "clipboard:clearUnpinned"
                     => await HandleClipboardCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
-                "data:crud" => await HandleDataCrudAsync(envelope, cancellationToken).ConfigureAwait(false),
-                "calendar:importIcs" => await HandleImportIcsAsync(envelope, cancellationToken).ConfigureAwait(false),
+                "data:crud" => await HandleDataCrudAsync(envelope, source, cancellationToken).ConfigureAwait(false),
+                "calendar:importIcs" => await HandleImportIcsAsync(envelope, source, cancellationToken).ConfigureAwait(false),
                 "app:openSettingsWindow" or "app:setStartup" or "app:exportBackup" or "app:importBackup" or "app:openExternalLink"
-                    => await HandleAppCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
+                    => await HandleAppCommandAsync(envelope, source, cancellationToken).ConfigureAwait(false),
                 _ => BridgeResponse.Failure(envelope.Id, envelope.Type, "forbidden_command", "Unsupported command."),
             };
         }
@@ -170,17 +170,13 @@ public sealed class HostCommandDispatcher
                 return InvalidPayload(envelope, "Hit rect dimensions cannot be negative.");
             }
 
-            double cornerRadius = 0;
-            if (TryGetDouble(item, "cornerRadius", out double cr) || TryGetDouble(item, "radius", out cr))
+            if (!TryGetOptionalNonNegativeDoubleStrict(item, "cornerRadius", out double? cr) ||
+                !TryGetOptionalNonNegativeDoubleStrict(item, "radius", out double? rAlias))
             {
-                if (cr < 0)
-                {
-                    return InvalidPayload(envelope, "Hit rect corner radius cannot be negative.");
-                }
-
-                cornerRadius = cr;
+                return InvalidPayload(envelope, "Hit rect corner radius must be a non-negative finite number.");
             }
 
+            double cornerRadius = cr ?? rAlias ?? 0.0;
             rects.Add(new HitRectDip(x, y, width, height, cornerRadius));
         }
 
@@ -428,7 +424,10 @@ public sealed class HostCommandDispatcher
         }
     }
 
-    private async Task<BridgeResponse> HandleDataCrudAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)
+    private async Task<BridgeResponse> HandleDataCrudAsync(
+        BridgeEnvelope envelope,
+        CommandSource source,
+        CancellationToken cancellationToken)
     {
         if (!TryGetRequiredString(envelope.Payload, "entity", out string entity) ||
             !TryGetRequiredString(envelope.Payload, "action", out string action))
@@ -444,7 +443,7 @@ public sealed class HostCommandDispatcher
             "timerAlarm" or "timersAlarms" => await HandleTimerAlarmCrudAsync(envelope, action, cancellationToken).ConfigureAwait(false),
             "scratchpad" => await HandleScratchpadCrudAsync(envelope, action, cancellationToken).ConfigureAwait(false),
             "calendar" => await HandleCalendarCrudAsync(envelope, action, cancellationToken).ConfigureAwait(false),
-            "shelf" => await HandleShelfCrudAsync(envelope, action, cancellationToken).ConfigureAwait(false),
+            "shelf" => await HandleShelfCrudAsync(envelope, action, source, cancellationToken).ConfigureAwait(false),
             "clipboard" => await HandleClipboardCrudAsync(envelope, action, cancellationToken).ConfigureAwait(false),
             _ => InvalidPayload(envelope, $"Unsupported CRUD entity '{entity}'."),
         };
@@ -493,12 +492,12 @@ public sealed class HostCommandDispatcher
                 return BridgeResponse.Success(envelope.Id, envelope.Type, await _productivityRepository.ListChecklistItemsAsync(cancellationToken).ConfigureAwait(false));
             case "create" or "add":
             {
-                if (!TryGetRequiredString(envelope.Payload, "text", out string text))
+                if (!TryGetRequiredString(envelope.Payload, "text", out string text) ||
+                    !TryGetOptionalInt32Strict(envelope.Payload, "sortOrder", out int? sortOrder))
                 {
-                    return InvalidPayload(envelope, "Checklist item requires non-empty 'text'.");
+                    return InvalidPayload(envelope, "Checklist create requires non-empty 'text' and optional integer 'sortOrder'.");
                 }
 
-                int? sortOrder = TryGetInt32(envelope.Payload, "sortOrder", out int order) ? order : null;
                 ChecklistItem created = await _productivityRepository.AddChecklistItemAsync(text, sortOrder, cancellationToken).ConfigureAwait(false);
                 return BridgeResponse.Success(envelope.Id, envelope.Type, created);
             }
@@ -552,22 +551,27 @@ public sealed class HostCommandDispatcher
                 return BridgeResponse.Success(envelope.Id, envelope.Type, await _productivityRepository.ListSessionsAsync(cancellationToken).ConfigureAwait(false));
             case "stats":
             {
-                DateTimeOffset? now = TryGetDateTimeOffset(envelope.Payload, "now", out DateTimeOffset parsedNow) ? parsedNow : null;
+                if (!TryGetOptionalDateTimeOffsetStrict(envelope.Payload, "now", out DateTimeOffset? now))
+                {
+                    return InvalidPayload(envelope, "Pomodoro stats 'now' must be a valid ISO-8601 timestamp.");
+                }
+
                 return BridgeResponse.Success(envelope.Id, envelope.Type, await _productivityRepository.GetStatsAsync(now, cancellationToken).ConfigureAwait(false));
             }
             case "log" or "create":
             {
                 if (!TryGetRequiredString(envelope.Payload, "phase", out string phase) ||
                     !TryGetInt32(envelope.Payload, "durationSec", out int durationSec) ||
-                    !TryGetBool(envelope.Payload, "completed", out bool completed))
+                    durationSec < 0 ||
+                    !TryGetBool(envelope.Payload, "completed", out bool completed) ||
+                    !TryGetOptionalPositiveInt64Strict(envelope.Payload, "taskId", out long? taskId) ||
+                    !TryGetOptionalDateTimeOffsetStrict(envelope.Payload, "startedAt", out DateTimeOffset? startedAtOpt) ||
+                    !TryGetOptionalDateTimeOffsetStrict(envelope.Payload, "endedAt", out DateTimeOffset? endedAt))
                 {
-                    return InvalidPayload(envelope, "Pomodoro log requires 'phase', 'durationSec', and 'completed'.");
+                    return InvalidPayload(envelope, "Pomodoro log has missing or invalid fields.");
                 }
 
-                long? taskId = TryGetPositiveInt64(envelope.Payload, "taskId", out long tid) ? tid : null;
-                DateTimeOffset startedAt = TryGetDateTimeOffset(envelope.Payload, "startedAt", out DateTimeOffset s) ? s : DateTimeOffset.UtcNow;
-                DateTimeOffset? endedAt = TryGetDateTimeOffset(envelope.Payload, "endedAt", out DateTimeOffset e) ? e : null;
-
+                DateTimeOffset startedAt = startedAtOpt ?? DateTimeOffset.UtcNow;
                 PomodoroSession logged = await _productivityRepository.LogSessionAsync(
                     taskId, phase, durationSec, completed, startedAt, endedAt, cancellationToken).ConfigureAwait(false);
                 return BridgeResponse.Success(envelope.Id, envelope.Type, logged);
@@ -592,33 +596,62 @@ public sealed class HostCommandDispatcher
                 return BridgeResponse.Success(envelope.Id, envelope.Type, await _productivityRepository.GetTimerAlarmAsync(getId, cancellationToken).ConfigureAwait(false));
             case "create":
             {
-                if (!TryGetRequiredString(envelope.Payload, "kind", out string kind))
+                if (!TryGetRequiredString(envelope.Payload, "kind", out string kind) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "label", out string? labelOpt) ||
+                    !TryGetOptionalInt32Strict(envelope.Payload, "durationSec", out int? durationSec) ||
+                    (durationSec.HasValue && durationSec.Value < 0) ||
+                    !TryGetOptionalDateTimeOffsetStrict(envelope.Payload, "targetTime", out DateTimeOffset? targetTime) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "recurrenceJson", out string? recurrenceJson) ||
+                    !TryGetOptionalBoolStrict(envelope.Payload, "enabled", out bool? enabledOpt))
                 {
-                    return InvalidPayload(envelope, "Timer/alarm create requires 'kind'.");
+                    return InvalidPayload(envelope, "Timer/alarm create has missing or invalid fields.");
                 }
 
-                string label = TryGetOptionalString(envelope.Payload, "label") ?? string.Empty;
-                int? durationSec = TryGetInt32(envelope.Payload, "durationSec", out int dur) ? dur : null;
-                DateTimeOffset? targetTime = TryGetDateTimeOffset(envelope.Payload, "targetTime", out DateTimeOffset tt) ? tt : null;
-                string? recurrenceJson = TryGetOptionalString(envelope.Payload, "recurrenceJson");
-                bool enabled = !TryGetBool(envelope.Payload, "enabled", out bool en) || en;
+                if (HasExplicitNull(envelope.Payload, "enabled"))
+                {
+                    return InvalidPayload(envelope, "Timer/alarm 'enabled' must be a boolean.");
+                }
 
                 TimerAlarmItem created = await _productivityRepository.CreateTimerAlarmAsync(
-                    kind, label, durationSec, targetTime, recurrenceJson, enabled, cancellationToken).ConfigureAwait(false);
+                    kind,
+                    labelOpt ?? string.Empty,
+                    durationSec,
+                    targetTime,
+                    recurrenceJson,
+                    enabledOpt ?? true,
+                    cancellationToken).ConfigureAwait(false);
                 return BridgeResponse.Success(envelope.Id, envelope.Type, created);
             }
             case "update":
             {
-                if (!TryGetPositiveInt64(envelope.Payload, "id", out long id) ||
-                    !TryGetBool(envelope.Payload, "enabled", out bool enabled))
+                if (!TryGetPositiveInt64(envelope.Payload, "id", out long id))
                 {
-                    return InvalidPayload(envelope, "Timer/alarm update requires 'id' and 'enabled'.");
+                    return InvalidPayload(envelope, "Timer/alarm update requires valid positive 'id'.");
                 }
 
-                string label = TryGetOptionalString(envelope.Payload, "label") ?? string.Empty;
-                int? durationSec = TryGetInt32(envelope.Payload, "durationSec", out int dur) ? dur : null;
-                DateTimeOffset? targetTime = TryGetDateTimeOffset(envelope.Payload, "targetTime", out DateTimeOffset tt) ? tt : null;
-                string? recurrenceJson = TryGetOptionalString(envelope.Payload, "recurrenceJson");
+                TimerAlarmItem? existing = await _productivityRepository.GetTimerAlarmAsync(id, cancellationToken).ConfigureAwait(false);
+                if (existing is null)
+                {
+                    return BridgeResponse.Failure(envelope.Id, envelope.Type, "not_found", $"Timer/alarm {id} was not found.");
+                }
+
+                if (!TryGetOptionalStringStrict(envelope.Payload, "label", out string? labelOpt) ||
+                    HasExplicitNull(envelope.Payload, "label") ||
+                    !TryGetOptionalInt32Strict(envelope.Payload, "durationSec", out int? durationSecOpt) ||
+                    (durationSecOpt.HasValue && durationSecOpt.Value < 0) ||
+                    !TryGetOptionalDateTimeOffsetStrict(envelope.Payload, "targetTime", out DateTimeOffset? targetTimeOpt) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "recurrenceJson", out string? recurrenceJsonOpt) ||
+                    !TryGetOptionalBoolStrict(envelope.Payload, "enabled", out bool? enabledOpt) ||
+                    HasExplicitNull(envelope.Payload, "enabled"))
+                {
+                    return InvalidPayload(envelope, "Timer/alarm update contains invalid field types.");
+                }
+
+                string label = HasProperty(envelope.Payload, "label") ? labelOpt! : existing.Label;
+                int? durationSec = HasProperty(envelope.Payload, "durationSec") ? durationSecOpt : existing.DurationSec;
+                DateTimeOffset? targetTime = HasProperty(envelope.Payload, "targetTime") ? targetTimeOpt : existing.TargetTime;
+                string? recurrenceJson = HasProperty(envelope.Payload, "recurrenceJson") ? recurrenceJsonOpt : existing.RecurrenceJson;
+                bool enabled = enabledOpt ?? existing.Enabled;
 
                 TimerAlarmItem? updated = await _productivityRepository.UpdateTimerAlarmAsync(
                     id, label, durationSec, targetTime, recurrenceJson, enabled, cancellationToken).ConfigureAwait(false);
@@ -656,11 +689,19 @@ public sealed class HostCommandDispatcher
                 return BridgeResponse.Success(envelope.Id, envelope.Type, await _productivityRepository.GetScratchpadNoteAsync(getId, cancellationToken).ConfigureAwait(false));
             case "create":
             {
-                string title = TryGetOptionalString(envelope.Payload, "title") ?? string.Empty;
-                string content = TryGetOptionalString(envelope.Payload, "content") ?? string.Empty;
-                bool pinned = TryGetBool(envelope.Payload, "pinned", out bool p) && p;
+                if (!TryGetOptionalStringStrict(envelope.Payload, "title", out string? titleOpt) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "content", out string? contentOpt) ||
+                    !TryGetOptionalBoolStrict(envelope.Payload, "pinned", out bool? pinnedOpt) ||
+                    HasExplicitNull(envelope.Payload, "pinned"))
+                {
+                    return InvalidPayload(envelope, "Scratchpad create contains invalid field types.");
+                }
 
-                ScratchpadNote created = await _productivityRepository.CreateScratchpadNoteAsync(title, content, pinned, cancellationToken).ConfigureAwait(false);
+                ScratchpadNote created = await _productivityRepository.CreateScratchpadNoteAsync(
+                    titleOpt ?? string.Empty,
+                    contentOpt ?? string.Empty,
+                    pinnedOpt ?? false,
+                    cancellationToken).ConfigureAwait(false);
                 return BridgeResponse.Success(envelope.Id, envelope.Type, created);
             }
             case "update":
@@ -670,9 +711,25 @@ public sealed class HostCommandDispatcher
                     return InvalidPayload(envelope, "Missing valid positive 'id'.");
                 }
 
-                string title = TryGetOptionalString(envelope.Payload, "title") ?? string.Empty;
-                string content = TryGetOptionalString(envelope.Payload, "content") ?? string.Empty;
-                bool pinned = TryGetBool(envelope.Payload, "pinned", out bool p) && p;
+                ScratchpadNote? existing = await _productivityRepository.GetScratchpadNoteAsync(id, cancellationToken).ConfigureAwait(false);
+                if (existing is null)
+                {
+                    return BridgeResponse.Failure(envelope.Id, envelope.Type, "not_found", $"Scratchpad note {id} was not found.");
+                }
+
+                if (!TryGetOptionalStringStrict(envelope.Payload, "title", out string? titleOpt) ||
+                    HasExplicitNull(envelope.Payload, "title") ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "content", out string? contentOpt) ||
+                    HasExplicitNull(envelope.Payload, "content") ||
+                    !TryGetOptionalBoolStrict(envelope.Payload, "pinned", out bool? pinnedOpt) ||
+                    HasExplicitNull(envelope.Payload, "pinned"))
+                {
+                    return InvalidPayload(envelope, "Scratchpad update contains invalid field types.");
+                }
+
+                string title = HasProperty(envelope.Payload, "title") ? titleOpt! : existing.Title;
+                string content = HasProperty(envelope.Payload, "content") ? contentOpt! : existing.Content;
+                bool pinned = pinnedOpt ?? existing.Pinned;
 
                 ScratchpadNote? updated = await _productivityRepository.UpdateScratchpadNoteAsync(id, title, content, pinned, cancellationToken).ConfigureAwait(false);
                 return updated is null
@@ -700,12 +757,14 @@ public sealed class HostCommandDispatcher
         {
             case "list" or "occurrences":
             {
-                DateTimeOffset from = TryGetDateTimeOffset(envelope.Payload, "from", out DateTimeOffset f)
-                    ? f
-                    : DateTimeOffset.UtcNow.AddDays(-7);
-                DateTimeOffset to = TryGetDateTimeOffset(envelope.Payload, "to", out DateTimeOffset t)
-                    ? t
-                    : DateTimeOffset.UtcNow.AddDays(30);
+                if (!TryGetOptionalDateTimeOffsetStrict(envelope.Payload, "from", out DateTimeOffset? fromOpt) ||
+                    !TryGetOptionalDateTimeOffsetStrict(envelope.Payload, "to", out DateTimeOffset? toOpt))
+                {
+                    return InvalidPayload(envelope, "Calendar query 'from' and 'to' must be valid ISO-8601 timestamps.");
+                }
+
+                DateTimeOffset from = fromOpt ?? DateTimeOffset.UtcNow.AddDays(-7);
+                DateTimeOffset to = toOpt ?? DateTimeOffset.UtcNow.AddDays(30);
 
                 IReadOnlyList<CalendarEvent> events = await _calendarRepository.ListRangeAsync(from, to, cancellationToken).ConfigureAwait(false);
                 if (action == "list")
@@ -729,26 +788,48 @@ public sealed class HostCommandDispatcher
                 }
 
                 return BridgeResponse.Success(envelope.Id, envelope.Type, await _calendarRepository.GetByIdAsync(getId, cancellationToken).ConfigureAwait(false));
-            case "upsert" or "create" or "update":
+            case "create":
             {
-                if (!TryGetRequiredString(envelope.Payload, "title", out string title) ||
-                    !TryGetDateTimeOffset(envelope.Payload, "startAt", out DateTimeOffset startAt) ||
-                    !TryGetDateTimeOffset(envelope.Payload, "endAt", out DateTimeOffset endAt))
+                if (envelope.Payload.TryGetProperty("id", out JsonElement idElem) && idElem.ValueKind != JsonValueKind.Null)
                 {
-                    return InvalidPayload(envelope, "Calendar upsert requires 'title', 'startAt', and 'endAt'.");
+                    return InvalidPayload(envelope, "Calendar 'create' must not specify 'id'; use 'update' for existing events.");
                 }
 
-                long id = TryGetPositiveInt64(envelope.Payload, "id", out long parsedId) ? parsedId : 0;
-                string notes = TryGetOptionalString(envelope.Payload, "notes") ?? string.Empty;
-                string recurrence = TryGetOptionalString(envelope.Payload, "recurrence") ?? "none";
-                int reminderMinutes = TryGetInt32(envelope.Payload, "reminderMinutes", out int rem) ? rem : 15;
-                string source = TryGetOptionalString(envelope.Payload, "source") ?? "local";
-                string? externalUid = TryGetOptionalString(envelope.Payload, "externalUid");
+                return await UpsertCalendarEventFromPayloadAsync(envelope, existing: null, explicitId: 0, cancellationToken).ConfigureAwait(false);
+            }
+            case "update":
+            {
+                if (!TryGetPositiveInt64(envelope.Payload, "id", out long id))
+                {
+                    return InvalidPayload(envelope, "Calendar 'update' requires a valid positive 'id'.");
+                }
 
-                CalendarEvent saved = await _calendarRepository.UpsertAsync(
-                    new CalendarEvent(id, title, notes, startAt, endAt, recurrence, reminderMinutes, source, externalUid),
-                    cancellationToken).ConfigureAwait(false);
-                return BridgeResponse.Success(envelope.Id, envelope.Type, saved);
+                CalendarEvent? existing = await _calendarRepository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+                if (existing is null)
+                {
+                    return BridgeResponse.Failure(envelope.Id, envelope.Type, "not_found", $"Calendar event {id} was not found.");
+                }
+
+                return await UpsertCalendarEventFromPayloadAsync(envelope, existing, id, cancellationToken).ConfigureAwait(false);
+            }
+            case "upsert":
+            {
+                if (!TryGetOptionalPositiveInt64Strict(envelope.Payload, "id", out long? idOpt))
+                {
+                    return InvalidPayload(envelope, "Calendar 'upsert' id must be a positive integer when provided.");
+                }
+
+                CalendarEvent? existing = null;
+                if (idOpt.HasValue)
+                {
+                    existing = await _calendarRepository.GetByIdAsync(idOpt.Value, cancellationToken).ConfigureAwait(false);
+                    if (existing is null)
+                    {
+                        return BridgeResponse.Failure(envelope.Id, envelope.Type, "not_found", $"Calendar event {idOpt.Value} was not found.");
+                    }
+                }
+
+                return await UpsertCalendarEventFromPayloadAsync(envelope, existing, idOpt ?? 0, cancellationToken).ConfigureAwait(false);
             }
             case "delete":
             {
@@ -765,13 +846,77 @@ public sealed class HostCommandDispatcher
         }
     }
 
-    private async Task<BridgeResponse> HandleShelfCrudAsync(BridgeEnvelope envelope, string action, CancellationToken cancellationToken)
+    private async Task<BridgeResponse> UpsertCalendarEventFromPayloadAsync(
+        BridgeEnvelope envelope,
+        CalendarEvent? existing,
+        long explicitId,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetOptionalStringStrict(envelope.Payload, "title", out string? titleOpt) ||
+            HasExplicitNull(envelope.Payload, "title") ||
+            !TryGetOptionalDateTimeOffsetStrict(envelope.Payload, "startAt", out DateTimeOffset? startAtOpt) ||
+            HasExplicitNull(envelope.Payload, "startAt") ||
+            !TryGetOptionalDateTimeOffsetStrict(envelope.Payload, "endAt", out DateTimeOffset? endAtOpt) ||
+            HasExplicitNull(envelope.Payload, "endAt") ||
+            !TryGetOptionalStringStrict(envelope.Payload, "notes", out string? notesOpt) ||
+            !TryGetOptionalStringStrict(envelope.Payload, "recurrence", out string? recurrenceOpt) ||
+            !TryGetOptionalInt32Strict(envelope.Payload, "reminderMinutes", out int? reminderOpt) ||
+            (reminderOpt.HasValue && reminderOpt.Value < 0) ||
+            !TryGetOptionalStringStrict(envelope.Payload, "source", out string? sourceOpt) ||
+            !TryGetOptionalStringStrict(envelope.Payload, "externalUid", out string? externalUidOpt))
+        {
+            return InvalidPayload(envelope, "Calendar event payload contains invalid field types.");
+        }
+
+        string title = HasProperty(envelope.Payload, "title")
+            ? titleOpt!
+            : existing?.Title ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return InvalidPayload(envelope, "Calendar event requires a non-empty 'title'.");
+        }
+
+        DateTimeOffset? startAt = startAtOpt ?? existing?.StartAt;
+        DateTimeOffset? endAt = endAtOpt ?? existing?.EndAt;
+        if (!startAt.HasValue || !endAt.HasValue)
+        {
+            return InvalidPayload(envelope, "Calendar event requires 'startAt' and 'endAt'.");
+        }
+
+        string notes = HasProperty(envelope.Payload, "notes") ? (notesOpt ?? string.Empty) : (existing?.Notes ?? string.Empty);
+        string recurrence = HasProperty(envelope.Payload, "recurrence") ? (recurrenceOpt ?? "none") : (existing?.Recurrence ?? "none");
+        int reminderMinutes = HasProperty(envelope.Payload, "reminderMinutes")
+            ? (reminderOpt ?? 15)
+            : (existing?.ReminderMinutes ?? 15);
+        string source = HasProperty(envelope.Payload, "source") ? (sourceOpt ?? "local") : (existing?.Source ?? "local");
+        string? externalUid = HasProperty(envelope.Payload, "externalUid") ? externalUidOpt : existing?.ExternalUid;
+
+        CalendarEvent saved = await _calendarRepository.UpsertAsync(
+            new CalendarEvent(explicitId, title, notes, startAt.Value, endAt.Value, recurrence, reminderMinutes, source, externalUid),
+            cancellationToken).ConfigureAwait(false);
+        return BridgeResponse.Success(envelope.Id, envelope.Type, saved);
+    }
+
+    private async Task<BridgeResponse> HandleShelfCrudAsync(
+        BridgeEnvelope envelope,
+        string action,
+        CommandSource source,
+        CancellationToken cancellationToken)
     {
         switch (action)
         {
             case "list":
                 return BridgeResponse.Success(envelope.Id, envelope.Type, await _shelfClipboardRepository.ListShelfItemsAsync(cancellationToken).ConfigureAwait(false));
             case "add":
+                if (source != CommandSource.HostInternal)
+                {
+                    return BridgeResponse.Failure(
+                        envelope.Id,
+                        envelope.Type,
+                        "unauthorized_source",
+                        "Direct file-path registration on the File Shelf is restricted to HostInternal; use 'shelf:pickFiles' or OS drag-drop.");
+                }
+
                 if (!TryGetRequiredString(envelope.Payload, "filePath", out string filePath))
                 {
                     return InvalidPayload(envelope, "Shelf add requires 'filePath'.");
@@ -793,15 +938,30 @@ public sealed class HostCommandDispatcher
         };
     }
 
-    private async Task<BridgeResponse> HandleImportIcsAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)
+    private async Task<BridgeResponse> HandleImportIcsAsync(
+        BridgeEnvelope envelope,
+        CommandSource source,
+        CancellationToken cancellationToken)
     {
-        IcsParseResult parsed;
-
-        string? filePath = TryGetOptionalString(envelope.Payload, "filePath");
-        string? icsContent = TryGetOptionalString(envelope.Payload, "icsContent");
-
-        if (!string.IsNullOrWhiteSpace(filePath))
+        if (!TryGetOptionalStringStrict(envelope.Payload, "filePath", out string? filePath) ||
+            !TryGetOptionalStringStrict(envelope.Payload, "icsContent", out string? icsContent))
         {
+            return InvalidPayload(envelope, "calendar:importIcs 'filePath' and 'icsContent' must be strings when provided.");
+        }
+
+        IcsParseResult parsed;
+        if (HasProperty(envelope.Payload, "filePath") && !HasExplicitNull(envelope.Payload, "filePath"))
+        {
+            if (source != CommandSource.HostInternal)
+            {
+                return UnauthorizedSource(envelope, "Direct 'filePath' access in calendar:importIcs is restricted to HostInternal.");
+            }
+
+            if (string.IsNullOrWhiteSpace(filePath))
+            {
+                return InvalidPayload(envelope, "calendar:importIcs 'filePath' cannot be empty.");
+            }
+
             parsed = await ParseIcsFromValidatedFileAsync(filePath, cancellationToken).ConfigureAwait(false);
         }
         else if (!string.IsNullOrWhiteSpace(icsContent))
@@ -867,7 +1027,10 @@ public sealed class HostCommandDispatcher
         return IcsParser.ParseStream(stream);
     }
 
-    private async Task<BridgeResponse> HandleAppCommandAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)
+    private async Task<BridgeResponse> HandleAppCommandAsync(
+        BridgeEnvelope envelope,
+        CommandSource source,
+        CancellationToken cancellationToken)
     {
         switch (envelope.Type)
         {
@@ -890,35 +1053,62 @@ public sealed class HostCommandDispatcher
 
             case "app:exportBackup":
             {
-                string json = await _backupService.ExportJsonAsync(cancellationToken).ConfigureAwait(false);
-                string? filePath = TryGetOptionalString(envelope.Payload, "filePath");
-
-                if (!string.IsNullOrWhiteSpace(filePath))
+                if (!TryGetOptionalStringStrict(envelope.Payload, "filePath", out string? filePath))
                 {
+                    return InvalidPayload(envelope, "app:exportBackup 'filePath' must be a string when provided.");
+                }
+
+                bool hasFilePath = HasProperty(envelope.Payload, "filePath") && !HasExplicitNull(envelope.Payload, "filePath");
+                if (hasFilePath)
+                {
+                    if (source != CommandSource.HostInternal)
+                    {
+                        return UnauthorizedSource(envelope, "Direct 'filePath' overwrite in app:exportBackup is restricted to HostInternal.");
+                    }
+
+                    if (string.IsNullOrWhiteSpace(filePath))
+                    {
+                        return InvalidPayload(envelope, "app:exportBackup 'filePath' cannot be empty.");
+                    }
+
                     PathValidationResult validation = FilePathValidator.ValidateLocalPath(filePath);
                     if (!validation.IsValid)
                     {
                         return BridgeResponse.Failure(envelope.Id, envelope.Type, "forbidden_path", validation.RejectionReason ?? "Invalid backup path.");
                     }
 
+                    string json = await _backupService.ExportJsonAsync(cancellationToken).ConfigureAwait(false);
                     await File.WriteAllTextAsync(validation.CanonicalPath, json, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
                     return BridgeResponse.Success(envelope.Id, envelope.Type, new { savedPath = validation.CanonicalPath, json });
                 }
 
-                string? savedPath = _systemWindowActions is not null
-                    ? await _systemWindowActions.SaveBackupExportAsync(json, cancellationToken).ConfigureAwait(false)
-                    : null;
+                if (_systemWindowActions is null)
+                {
+                    return ServiceUnavailable(envelope, nameof(ISystemWindowActions));
+                }
 
-                return BridgeResponse.Success(envelope.Id, envelope.Type, new { savedPath, json });
+                string exportedJson = await _backupService.ExportJsonAsync(cancellationToken).ConfigureAwait(false);
+                string? savedPath = await _systemWindowActions.SaveBackupExportAsync(exportedJson, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, new { savedPath, json = exportedJson });
             }
 
             case "app:importBackup":
             {
-                string? json = TryGetOptionalString(envelope.Payload, "json");
+                if (!TryGetOptionalStringStrict(envelope.Payload, "filePath", out string? filePath) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "json", out string? json))
+                {
+                    return InvalidPayload(envelope, "app:importBackup 'filePath' and 'json' must be strings when provided.");
+                }
+
+                bool hasFilePath = HasProperty(envelope.Payload, "filePath") && !HasExplicitNull(envelope.Payload, "filePath");
+                if (hasFilePath && source != CommandSource.HostInternal)
+                {
+                    return UnauthorizedSource(envelope, "Direct 'filePath' read in app:importBackup is restricted to HostInternal.");
+                }
+
                 if (string.IsNullOrWhiteSpace(json))
                 {
-                    string? filePath = TryGetOptionalString(envelope.Payload, "filePath");
-                    if (string.IsNullOrWhiteSpace(filePath))
+                    if (!hasFilePath)
                     {
                         if (_systemWindowActions is null)
                         {
@@ -930,6 +1120,10 @@ public sealed class HostCommandDispatcher
                         {
                             return BridgeResponse.Success(envelope.Id, envelope.Type, new { cancelled = true });
                         }
+                    }
+                    else if (string.IsNullOrWhiteSpace(filePath))
+                    {
+                        return InvalidPayload(envelope, "app:importBackup 'filePath' cannot be empty.");
                     }
 
                     PathValidationResult validation = FilePathValidator.ValidateLocalPath(filePath);
@@ -965,8 +1159,8 @@ public sealed class HostCommandDispatcher
                     return ServiceUnavailable(envelope, nameof(ISystemWindowActions));
                 }
 
-                string? url = TryGetOptionalString(envelope.Payload, "url");
-                if (!BridgeSecurityGuard.IsAllowedExternalLink(url))
+                if (!TryGetOptionalStringStrict(envelope.Payload, "url", out string? url) ||
+                    !BridgeSecurityGuard.IsAllowedExternalLink(url))
                 {
                     return BridgeResponse.Failure(
                         envelope.Id,
@@ -987,8 +1181,17 @@ public sealed class HostCommandDispatcher
     private static BridgeResponse InvalidPayload(BridgeEnvelope envelope, string message) =>
         BridgeResponse.Failure(envelope.Id, envelope.Type, "invalid_payload", message);
 
+    private static BridgeResponse UnauthorizedSource(BridgeEnvelope envelope, string message) =>
+        BridgeResponse.Failure(envelope.Id, envelope.Type, "unauthorized_source", message);
+
     private static BridgeResponse ServiceUnavailable(BridgeEnvelope envelope, string serviceName) =>
         BridgeResponse.Failure(envelope.Id, envelope.Type, "service_unavailable", $"Required host service '{serviceName}' is not registered.");
+
+    private static bool HasProperty(JsonElement obj, string property) =>
+        obj.TryGetProperty(property, out _);
+
+    private static bool HasExplicitNull(JsonElement obj, string property) =>
+        obj.TryGetProperty(property, out JsonElement elem) && elem.ValueKind == JsonValueKind.Null;
 
     private static bool TryGetRequiredString(JsonElement obj, string property, out string value)
     {
@@ -1008,14 +1211,21 @@ public sealed class HostCommandDispatcher
         return true;
     }
 
-    private static string? TryGetOptionalString(JsonElement obj, string property)
+    private static bool TryGetOptionalStringStrict(JsonElement obj, string property, out string? value)
     {
-        if (!obj.TryGetProperty(property, out JsonElement elem) || elem.ValueKind != JsonValueKind.String)
+        value = null;
+        if (!obj.TryGetProperty(property, out JsonElement elem) || elem.ValueKind == JsonValueKind.Null)
         {
-            return null;
+            return true;
         }
 
-        return elem.GetString();
+        if (elem.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        value = elem.GetString();
+        return true;
     }
 
     private static bool TryGetPositiveInt64(JsonElement obj, string property, out long value)
@@ -1027,12 +1237,46 @@ public sealed class HostCommandDispatcher
                value > 0;
     }
 
+    private static bool TryGetOptionalPositiveInt64Strict(JsonElement obj, string property, out long? value)
+    {
+        value = null;
+        if (!obj.TryGetProperty(property, out JsonElement elem) || elem.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (elem.ValueKind != JsonValueKind.Number || !elem.TryGetInt64(out long parsed) || parsed <= 0)
+        {
+            return false;
+        }
+
+        value = parsed;
+        return true;
+    }
+
     private static bool TryGetInt32(JsonElement obj, string property, out int value)
     {
         value = 0;
         return obj.TryGetProperty(property, out JsonElement elem) &&
                elem.ValueKind == JsonValueKind.Number &&
                elem.TryGetInt32(out value);
+    }
+
+    private static bool TryGetOptionalInt32Strict(JsonElement obj, string property, out int? value)
+    {
+        value = null;
+        if (!obj.TryGetProperty(property, out JsonElement elem) || elem.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (elem.ValueKind != JsonValueKind.Number || !elem.TryGetInt32(out int parsed))
+        {
+            return false;
+        }
+
+        value = parsed;
+        return true;
     }
 
     private static bool TryGetDouble(JsonElement obj, string property, out double value)
@@ -1042,6 +1286,26 @@ public sealed class HostCommandDispatcher
                elem.ValueKind == JsonValueKind.Number &&
                elem.TryGetDouble(out value) &&
                double.IsFinite(value);
+    }
+
+    private static bool TryGetOptionalNonNegativeDoubleStrict(JsonElement obj, string property, out double? value)
+    {
+        value = null;
+        if (!obj.TryGetProperty(property, out JsonElement elem) || elem.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (elem.ValueKind != JsonValueKind.Number ||
+            !elem.TryGetDouble(out double parsed) ||
+            !double.IsFinite(parsed) ||
+            parsed < 0)
+        {
+            return false;
+        }
+
+        value = parsed;
+        return true;
     }
 
     private static bool TryGetBool(JsonElement obj, string property, out bool value)
@@ -1067,16 +1331,50 @@ public sealed class HostCommandDispatcher
         return false;
     }
 
-    private static bool TryGetDateTimeOffset(JsonElement obj, string property, out DateTimeOffset value)
+    private static bool TryGetOptionalBoolStrict(JsonElement obj, string property, out bool? value)
     {
-        value = default;
-        if (!obj.TryGetProperty(property, out JsonElement elem) || elem.ValueKind != JsonValueKind.String)
+        value = null;
+        if (!obj.TryGetProperty(property, out JsonElement elem) || elem.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (elem.ValueKind == JsonValueKind.True)
+        {
+            value = true;
+            return true;
+        }
+
+        if (elem.ValueKind == JsonValueKind.False)
+        {
+            value = false;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryGetOptionalDateTimeOffsetStrict(JsonElement obj, string property, out DateTimeOffset? value)
+    {
+        value = null;
+        if (!obj.TryGetProperty(property, out JsonElement elem) || elem.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (elem.ValueKind != JsonValueKind.String)
         {
             return false;
         }
 
         string? raw = elem.GetString();
-        return !string.IsNullOrWhiteSpace(raw) &&
-               DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out value);
+        if (string.IsNullOrWhiteSpace(raw) ||
+            !DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset parsed))
+        {
+            return false;
+        }
+
+        value = parsed;
+        return true;
     }
 }
