@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -16,7 +17,7 @@ namespace MyPartner.Host.Services;
 /// </summary>
 internal sealed partial class LyricsService : IDisposable
 {
-    private const long MaxResponseBytes = 262_144;
+    private const long MaxResponseBytes = 1_048_576;
     private const int MaxMemoryCacheEntries = 64;
 
     [GeneratedRegex(@"\s*[\(\[](?:(?:feat\.?|ft\.?|with)\b[^)\]]*|official\s+(?:music\s+)?video[^)\]]*|official\s+audio[^)\]]*|lyric\s+video[^)\]]*|audio|lyrics?|remaster(?:ed)?[^)\]]*|deluxe[^)\]]*|live[^)\]]*)[\)\]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -65,11 +66,51 @@ internal sealed partial class LyricsService : IDisposable
 
         _httpClient = httpHandler is not null
             ? new HttpClient(httpHandler, disposeHandler: true)
-            : new HttpClient();
-        _httpClient.Timeout = TimeSpan.FromSeconds(6);
+            : new HttpClient(CreateIpv4PreferredHandler(), disposeHandler: true);
+        _httpClient.Timeout = TimeSpan.FromSeconds(10);
         _httpClient.MaxResponseContentBufferSize = MaxResponseBytes;
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("MyPartner/1.0 (https://github.com/XZERO-0509/MyPartner)");
     }
+
+    private static SocketsHttpHandler CreateIpv4PreferredHandler() => new()
+    {
+        ConnectTimeout = TimeSpan.FromSeconds(5),
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+        ConnectCallback = async (context, cancellationToken) =>
+        {
+            IPAddress[] addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, cancellationToken)
+                .ConfigureAwait(false);
+            IPAddress[] ordered = addresses
+                .OrderBy(static a => a.AddressFamily == AddressFamily.InterNetwork ? 0 : 1)
+                .ToArray();
+
+            Exception? lastException = null;
+            foreach (IPAddress address in ordered)
+            {
+                var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+                {
+                    NoDelay = true,
+                };
+                try
+                {
+                    await socket.ConnectAsync(address, context.DnsEndPoint.Port, cancellationToken)
+                        .ConfigureAwait(false);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch (Exception ex) when (ex is SocketException or OperationCanceledException)
+                {
+                    socket.Dispose();
+                    lastException = ex;
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                }
+            }
+
+            throw lastException ?? new HttpRequestException($"Unable to connect to {context.DnsEndPoint.Host}.");
+        },
+    };
 
     public void UpdateSettings(HostSettingsSnapshot settings)
     {
@@ -231,6 +272,26 @@ internal sealed partial class LyricsService : IDisposable
             if (cancellationToken.IsCancellationRequested || _disposed)
             {
                 return;
+            }
+
+            if (fetchResult.Entry is null && !fetchResult.NetworkFailed && !string.IsNullOrWhiteSpace(effectiveArtist))
+            {
+                LrcFetchResult ovhResult = await FetchFromLyricsOvhAsync(
+                    effectiveTitle,
+                    effectiveArtist,
+                    cancellationToken).ConfigureAwait(false);
+                if (cancellationToken.IsCancellationRequested || _disposed)
+                {
+                    return;
+                }
+
+                if (ovhResult.Entry is not null)
+                {
+                    SetMemoryCache(cacheKey, ovhResult.Entry);
+                    await TryWriteDiskCacheAsync(cacheKey, ovhResult.Entry, cancellationToken).ConfigureAwait(false);
+                    EmitResolvedEntry(trackKey, ovhResult.Entry, "lyrics.ovh", cancellationToken);
+                    return;
+                }
             }
 
             if (fetchResult.NetworkFailed)
@@ -580,6 +641,47 @@ internal sealed partial class LyricsService : IDisposable
             return new LrcFetchResult(null, NetworkFailed: true);
         }
         catch (JsonException)
+        {
+            return new LrcFetchResult(null, NetworkFailed: false);
+        }
+    }
+
+    private async Task<LrcFetchResult> FetchFromLyricsOvhAsync(
+        string title,
+        string artist,
+        CancellationToken cancellationToken)
+    {
+        string url = $"https://api.lyrics.ovh/v1/{Uri.EscapeDataString(artist)}/{Uri.EscapeDataString(title)}";
+        try
+        {
+            using HttpResponseMessage response = await _httpClient
+                .GetAsync(url, HttpCompletionOption.ResponseContentRead, cancellationToken)
+                .ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return new LrcFetchResult(null, NetworkFailed: false);
+            }
+
+            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            using JsonDocument doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                !doc.RootElement.TryGetProperty("lyrics", out JsonElement lyricsProp) ||
+                lyricsProp.ValueKind != JsonValueKind.String)
+            {
+                return new LrcFetchResult(null, NetworkFailed: false);
+            }
+
+            string? plain = lyricsProp.GetString();
+            ParsedLyrics parsed = LrcParser.Parse(null, plain);
+            return parsed.Lines.Count > 0
+                ? new LrcFetchResult(ToCachedEntry(parsed), NetworkFailed: false)
+                : new LrcFetchResult(null, NetworkFailed: false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or JsonException)
         {
             return new LrcFetchResult(null, NetworkFailed: false);
         }

@@ -2,6 +2,11 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [1.0.8.0] - 2026-12-02
+### Fixed
+- **IPv4-First `SocketsHttpHandler` & 1 MB Buffer (`LyricsService`):** Fixed `.NET HttpClient` hanging on broken/blackholed IPv6 routes to `lrclib.net` by connecting over IPv4 (`AddressFamily.InterNetwork`) first with a 10s timeout and gzip/deflate decompression, and increased `MaxResponseContentBufferSize` from 256 KB to 1 MB for full search responses.
+- **Secondary Lyrics Fallback (`lyrics.ovh`):** Added `api.lyrics.ovh` plain-lyrics fallback whenever LRCLIB returns no match for a track.
+
 ## [1.0.7.0] - 2026-12-02
 ### Fixed
 - **Spotify Track Normalization, Fuzzy Lyrics Fallback & Offline Detection (`LyricsService`, `SyncedLyricsView`):**

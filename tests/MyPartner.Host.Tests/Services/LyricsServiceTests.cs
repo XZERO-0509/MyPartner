@@ -138,6 +138,45 @@ public sealed class LyricsServiceTests : IDisposable
         Assert.Equal("Look at the stars", ready.Lines[0].Text);
     }
 
+    [Fact]
+    public async Task FetchFromLyricsOvh_ActsAsPlainFallbackWhenLrcLibReturnsNotFound()
+    {
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            string uri = req.RequestUri!.AbsoluteUri;
+            if (uri.Contains("lrclib.net", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            if (uri.Contains("api.lyrics.ovh", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"lyrics":"Line A\nLine B"}""", Encoding.UTF8, "application/json"),
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var pushed = new List<MediaLyricsPayload>();
+        using var service = new LyricsService(
+            _tempDir,
+            (_, payload) => pushed.Add(Assert.IsType<MediaLyricsPayload>(payload)),
+            handler);
+
+        service.RequestLyricsForTrack("spotify|FallbackSong|Artist|", "FallbackSong", "Artist", "", 180);
+        await WaitUntilAsync(() => pushed.Any(p => p.Status == "ready"));
+
+        MediaLyricsPayload ready = pushed.Last();
+        Assert.Equal("ready", ready.Status);
+        Assert.False(ready.IsSynced);
+        Assert.Equal("lyrics.ovh", ready.Source);
+        Assert.Equal(2, ready.Lines.Count);
+        Assert.Equal("Line A", ready.Lines[0].Text);
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         for (int i = 0; i < 60; i++)
