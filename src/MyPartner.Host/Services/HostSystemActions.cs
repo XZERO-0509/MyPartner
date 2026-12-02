@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Media.Imaging;
@@ -75,10 +77,13 @@ internal sealed class HostSystemActions : ISystemWindowActions, IFileShelfAction
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        Process.Start(new ProcessStartInfo(url.AbsoluteUri)
-        {
-            UseShellExecute = true,
-        });
+        StartShellProcess(
+            new ProcessStartInfo(url.AbsoluteUri)
+            {
+                UseShellExecute = true,
+            },
+            "Unable to open external link");
+
         return Task.CompletedTask;
     }
 
@@ -90,23 +95,30 @@ internal sealed class HostSystemActions : ISystemWindowActions, IFileShelfAction
         ArgumentNullException.ThrowIfNull(entry);
         return RunOnUiAsync(() =>
         {
-            if (string.Equals(entry.ContentType, "image", StringComparison.OrdinalIgnoreCase) &&
-                imageBytes is { Length: > 0 })
+            try
             {
-                using var ms = new MemoryStream(imageBytes, writable: false);
-                var bitmap = new BitmapImage();
-                bitmap.BeginInit();
-                bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                bitmap.StreamSource = ms;
-                bitmap.EndInit();
-                bitmap.Freeze();
-                WpfClipboard.SetImage(bitmap);
-                return;
-            }
+                if (string.Equals(entry.ContentType, "image", StringComparison.OrdinalIgnoreCase) &&
+                    imageBytes is { Length: > 0 })
+                {
+                    using var ms = new MemoryStream(imageBytes, writable: false);
+                    var bitmap = new BitmapImage();
+                    bitmap.BeginInit();
+                    bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                    bitmap.StreamSource = ms;
+                    bitmap.EndInit();
+                    bitmap.Freeze();
+                    WpfClipboard.SetImage(bitmap);
+                    return;
+                }
 
-            if (!string.IsNullOrEmpty(entry.TextContent))
+                if (!string.IsNullOrEmpty(entry.TextContent))
+                {
+                    WpfClipboard.SetText(entry.TextContent);
+                }
+            }
+            catch (Exception ex) when (ex is COMException or ExternalException or IOException or Win32Exception or InvalidOperationException or NotSupportedException)
             {
-                WpfClipboard.SetText(entry.TextContent);
+                throw new InvalidOperationException($"Unable to write item to the Windows clipboard: {ex.Message}", ex);
             }
         }, cancellationToken);
     }
@@ -122,9 +134,7 @@ internal sealed class HostSystemActions : ISystemWindowActions, IFileShelfAction
                 Multiselect = false,
             };
 
-            Window? owner = _getDialogOwner();
-            bool? result = owner is not null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
-            return result == true ? dialog.FileName : null;
+            return ShowFileDialog(dialog) == true ? dialog.FileName : null;
         }, cancellationToken);
 
     public Task<string?> PickBackupImportPathAsync(CancellationToken cancellationToken = default) =>
@@ -138,9 +148,7 @@ internal sealed class HostSystemActions : ISystemWindowActions, IFileShelfAction
                 Multiselect = false,
             };
 
-            Window? owner = _getDialogOwner();
-            bool? result = owner is not null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
-            return result == true ? dialog.FileName : null;
+            return ShowFileDialog(dialog) == true ? dialog.FileName : null;
         }, cancellationToken);
 
     public async Task<string?> SaveBackupExportAsync(string jsonContent, CancellationToken cancellationToken = default)
@@ -158,9 +166,7 @@ internal sealed class HostSystemActions : ISystemWindowActions, IFileShelfAction
                 FileName = $"mypartner-backup-{DateTime.Now:yyyyMMdd}.json",
             };
 
-            Window? owner = _getDialogOwner();
-            bool? result = owner is not null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
-            return result == true ? dialog.FileName : null;
+            return ShowFileDialog(dialog) == true ? dialog.FileName : null;
         }, cancellationToken).ConfigureAwait(false);
 
         if (string.IsNullOrWhiteSpace(selectedPath))
@@ -174,7 +180,15 @@ internal sealed class HostSystemActions : ISystemWindowActions, IFileShelfAction
             throw new ArgumentException(validation.RejectionReason ?? "Invalid backup export path.", nameof(jsonContent));
         }
 
-        await File.WriteAllTextAsync(validation.CanonicalPath, jsonContent, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await File.WriteAllTextAsync(validation.CanonicalPath, jsonContent, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException($"Unable to write backup file: {ex.Message}", ex);
+        }
+
         return validation.CanonicalPath;
     }
 
@@ -189,9 +203,7 @@ internal sealed class HostSystemActions : ISystemWindowActions, IFileShelfAction
                 Multiselect = true,
             };
 
-            Window? owner = _getDialogOwner();
-            bool? result = owner is not null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
-            return result == true ? dialog.FileNames : [];
+            return ShowFileDialog(dialog) == true ? dialog.FileNames : [];
         }, cancellationToken);
 
     public Task StartDragOutAsync(FileShelfItem item, CancellationToken cancellationToken = default)
@@ -212,7 +224,14 @@ internal sealed class HostSystemActions : ISystemWindowActions, IFileShelfAction
             }
 
             var dataObject = new WpfDataObject(WpfDataFormats.FileDrop, new[] { validation.CanonicalPath });
-            _ = WpfDragDrop.DoDragDrop(dragSource, dataObject, WpfDragDropEffects.Copy);
+            try
+            {
+                _ = WpfDragDrop.DoDragDrop(dragSource, dataObject, WpfDragDropEffects.Copy);
+            }
+            catch (Exception ex) when (ex is COMException or ExternalException or Win32Exception or IOException or InvalidOperationException)
+            {
+                throw new InvalidOperationException($"File drag-out failed: {ex.Message}", ex);
+            }
         }, cancellationToken);
     }
 
@@ -241,10 +260,13 @@ internal sealed class HostSystemActions : ISystemWindowActions, IFileShelfAction
                 return Task.FromResult(FileOpenAction.RevealInExplorer);
 
             case FileOpenAction.OpenDirect:
-                Process.Start(new ProcessStartInfo(validation.CanonicalPath)
-                {
-                    UseShellExecute = true,
-                });
+                StartShellProcess(
+                    new ProcessStartInfo(validation.CanonicalPath)
+                    {
+                        UseShellExecute = true,
+                    },
+                    "Unable to open file in Windows Shell");
+
                 return Task.FromResult(FileOpenAction.OpenDirect);
 
             default:
@@ -271,13 +293,38 @@ internal sealed class HostSystemActions : ISystemWindowActions, IFileShelfAction
         return Task.CompletedTask;
     }
 
-    private static void RevealCanonicalPathInExplorer(string canonicalPath)
+    private static void RevealCanonicalPathInExplorer(string canonicalPath) =>
+        StartShellProcess(
+            new ProcessStartInfo("explorer.exe")
+            {
+                Arguments = $"/select,\"{canonicalPath}\"",
+                UseShellExecute = false,
+            },
+            "Unable to reveal file in Explorer");
+
+    private static void StartShellProcess(ProcessStartInfo startInfo, string failureContext)
     {
-        Process.Start(new ProcessStartInfo("explorer.exe")
+        try
         {
-            Arguments = $"/select,\"{canonicalPath}\"",
-            UseShellExecute = false,
-        });
+            _ = Process.Start(startInfo);
+        }
+        catch (Exception ex) when (ex is Win32Exception or COMException or IOException or InvalidOperationException)
+        {
+            throw new InvalidOperationException($"{failureContext}: {ex.Message}", ex);
+        }
+    }
+
+    private bool? ShowFileDialog(Microsoft.Win32.FileDialog dialog)
+    {
+        try
+        {
+            Window? owner = _getDialogOwner();
+            return owner is not null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
+        }
+        catch (Exception ex) when (ex is COMException or ExternalException or Win32Exception or InvalidOperationException)
+        {
+            throw new InvalidOperationException($"Unable to display Windows file dialog: {ex.Message}", ex);
+        }
     }
 
     private Task RunOnUiAsync(Action action, CancellationToken cancellationToken)

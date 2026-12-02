@@ -43,6 +43,7 @@ public partial class App : WpfApplication
     private DisplayMonitorInfo? _targetMonitor;
     private HostSettingsSnapshot _currentSettings = HostSettingsSnapshot.Default;
     private bool _isManuallyHidden;
+    private bool _isSummonedOverFullscreen;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -176,18 +177,18 @@ public partial class App : WpfApplication
             systemWindowActions: systemActions,
             clipboardImagesDir: storagePaths.ClipboardImagesDir);
 
-        _monitors = MonitorHelper.EnumerateMonitors();
+        Volatile.Write(ref _monitors, MonitorHelper.EnumerateMonitors());
         _coordinator = new HostSessionCoordinator(
             dispatcher,
             settingsRepo,
             shelfClipboardRepo,
             pushToIsland: (type, payload) => _islandWindow?.PostPushMessage(type, payload),
             pushToSettings: (type, payload) => _settingsWindow?.PostPushMessage(type, payload),
-            getMonitors: () => _monitors,
+            getMonitors: () => Volatile.Read(ref _monitors),
             onSettingsChanged: ApplySettingsToHost);
 
         _currentSettings = await _coordinator.LoadSettingsAsync();
-        _targetMonitor = MonitorHelper.SelectTargetMonitor(_monitors, _currentSettings.TargetMonitorId);
+        _targetMonitor = MonitorHelper.SelectTargetMonitor(Volatile.Read(ref _monitors), _currentSettings.TargetMonitorId);
 
         _webViewEnvironment = await CoreWebView2Environment.CreateAsync(
             browserExecutableFolder: null,
@@ -211,9 +212,9 @@ public partial class App : WpfApplication
 
         _trayIconManager = new TrayIconManager(
             onToggleShowHide: ToggleManualHideFromHost,
-            onToggleDnd: () => _ = Dispatcher.InvokeAsync(async () => await _coordinator.ToggleDndFromHostAsync()),
-            onTogglePrivacyMode: () => _ = Dispatcher.InvokeAsync(async () => await _coordinator.TogglePrivacyModeFromHostAsync()),
-            onOpenSettings: () => _ = Dispatcher.InvokeAsync(OpenOrFocusSettingsWindowAsync),
+            onToggleDnd: () => RunGuardedAsync(() => _coordinator?.ToggleDndFromHostAsync() ?? Task.CompletedTask),
+            onTogglePrivacyMode: () => RunGuardedAsync(() => _coordinator?.TogglePrivacyModeFromHostAsync() ?? Task.CompletedTask),
+            onOpenSettings: () => RunGuardedAsync(OpenOrFocusSettingsWindowAsync),
             onQuit: () => Shutdown(0));
 
         ApplySettingsToHost(_currentSettings);
@@ -227,11 +228,16 @@ public partial class App : WpfApplication
             (rawJson, ct) => _coordinator.HandleWebMessageAsync(rawJson, HostOriginWindow.Island, ct),
             onInitialLoadCompletedAsync: async () =>
             {
-                object bootstrap = await _coordinator.BuildBootstrapPayloadAsync();
-                _islandWindow.PostPushMessage("app:bootstrap", bootstrap);
-                if (_fullscreenDetector.IsFullscreen)
+                if (_coordinator is null)
                 {
-                    _islandWindow.PostPushMessage("fullscreen:state", new { isFullscreen = true });
+                    return;
+                }
+
+                object bootstrap = await _coordinator.BuildBootstrapPayloadAsync();
+                _islandWindow?.PostPushMessage("app:bootstrap", bootstrap);
+                if (_fullscreenDetector?.IsFullscreen == true)
+                {
+                    _islandWindow?.PostPushMessage("fullscreen:state", new { isFullscreen = true });
                 }
             },
             onFilesDroppedAsync: files => _coordinator.HandleDroppedFilesAsync(files));
@@ -247,6 +253,7 @@ public partial class App : WpfApplication
         _islandWindow.UpdateHitRects(rects);
         if (rects.Count == 0 && _fullscreenDetector?.IsFullscreen == true && _currentSettings.FullscreenAutoHide)
         {
+            _isSummonedOverFullscreen = false;
             _islandWindow.SetFullscreenHidden(true);
         }
     }
@@ -295,16 +302,36 @@ public partial class App : WpfApplication
 
     private void ApplySettingsToHost(HostSettingsSnapshot settings)
     {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(() => ApplySettingsToHost(settings));
+            return;
+        }
+
         _currentSettings = settings;
-        _monitors = MonitorHelper.EnumerateMonitors();
-        _targetMonitor = MonitorHelper.SelectTargetMonitor(_monitors, settings.TargetMonitorId);
+        IReadOnlyList<DisplayMonitorInfo> monitors = MonitorHelper.EnumerateMonitors();
+        Volatile.Write(ref _monitors, monitors);
+        _targetMonitor = MonitorHelper.SelectTargetMonitor(monitors, settings.TargetMonitorId);
 
         _islandWindow?.ApplyMonitorPlacement(_targetMonitor, settings.ScalePercent);
 
         if (_fullscreenDetector is not null)
         {
             _fullscreenDetector.SetTargetMonitor(_targetMonitor);
-            _islandWindow?.SetFullscreenHidden(_fullscreenDetector.IsFullscreen && settings.FullscreenAutoHide);
+            if (!settings.FullscreenAutoHide)
+            {
+                _isSummonedOverFullscreen = false;
+            }
+
+            _islandWindow?.SetFullscreenHidden(
+                _fullscreenDetector.IsFullscreen &&
+                settings.FullscreenAutoHide &&
+                !_isSummonedOverFullscreen);
         }
 
         _ = _hotkeyManager?.RegisterBindings(settings.ToHotkeyBindings());
@@ -326,6 +353,18 @@ public partial class App : WpfApplication
 
     private void OnFullscreenChanged(object? sender, bool isFullscreen)
     {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(() => OnFullscreenChanged(sender, isFullscreen));
+            return;
+        }
+
+        _isSummonedOverFullscreen = false;
         _islandWindow?.SetFullscreenHidden(isFullscreen && _currentSettings.FullscreenAutoHide);
         _islandWindow?.PostPushMessage("fullscreen:state", new { isFullscreen });
     }
@@ -334,8 +373,9 @@ public partial class App : WpfApplication
     {
         _ = Dispatcher.BeginInvoke(() =>
         {
-            _monitors = MonitorHelper.EnumerateMonitors();
-            _targetMonitor = MonitorHelper.SelectTargetMonitor(_monitors, _currentSettings.TargetMonitorId);
+            IReadOnlyList<DisplayMonitorInfo> monitors = MonitorHelper.EnumerateMonitors();
+            Volatile.Write(ref _monitors, monitors);
+            _targetMonitor = MonitorHelper.SelectTargetMonitor(monitors, _currentSettings.TargetMonitorId);
             _islandWindow?.ApplyMonitorPlacement(_targetMonitor, _currentSettings.ScalePercent);
             _fullscreenDetector?.SetTargetMonitor(_targetMonitor);
 
@@ -343,7 +383,7 @@ public partial class App : WpfApplication
             {
                 object payload = new
                 {
-                    monitors = _monitors.Select(static m => m.ToBridgeDescriptor()).ToArray(),
+                    monitors = monitors.Select(static m => m.ToBridgeDescriptor()).ToArray(),
                 };
                 _islandWindow?.PostPushMessage("app:bootstrap", payload);
                 _settingsWindow?.PostPushMessage("app:bootstrap", payload);
@@ -358,8 +398,17 @@ public partial class App : WpfApplication
             case HotkeyAction.ToggleExpand:
                 if (_fullscreenDetector?.IsFullscreen == true && _currentSettings.FullscreenAutoHide)
                 {
-                    _islandWindow?.SetFullscreenHidden(false);
-                    _islandWindow?.PostPushMessage("island:command", new { command = "summonOverFullscreen" });
+                    if (!_isSummonedOverFullscreen)
+                    {
+                        _isSummonedOverFullscreen = true;
+                        _islandWindow?.SetFullscreenHidden(false);
+                        _islandWindow?.PostPushMessage("island:command", new { command = "summonOverFullscreen" });
+                    }
+                    else
+                    {
+                        _isSummonedOverFullscreen = false;
+                        _islandWindow?.PostPushMessage("island:command", new { command = "toggleExpand" });
+                    }
                 }
                 else
                 {
@@ -373,8 +422,11 @@ public partial class App : WpfApplication
                 break;
 
             case HotkeyAction.ToggleFocus:
-                if (_fullscreenDetector?.IsFullscreen == true && _currentSettings.FullscreenAutoHide)
+                if (_fullscreenDetector?.IsFullscreen == true &&
+                    _currentSettings.FullscreenAutoHide &&
+                    !_isSummonedOverFullscreen)
                 {
+                    _isSummonedOverFullscreen = true;
                     _islandWindow?.SetFullscreenHidden(false);
                     _islandWindow?.PostPushMessage("island:command", new { command = "summonOverFullscreen" });
                 }
@@ -383,8 +435,11 @@ public partial class App : WpfApplication
                 break;
 
             case HotkeyAction.QuickNote:
-                if (_fullscreenDetector?.IsFullscreen == true && _currentSettings.FullscreenAutoHide)
+                if (_fullscreenDetector?.IsFullscreen == true &&
+                    _currentSettings.FullscreenAutoHide &&
+                    !_isSummonedOverFullscreen)
                 {
+                    _isSummonedOverFullscreen = true;
                     _islandWindow?.SetFullscreenHidden(false);
                     _islandWindow?.PostPushMessage("island:command", new { command = "summonOverFullscreen" });
                 }
@@ -395,11 +450,35 @@ public partial class App : WpfApplication
             case HotkeyAction.PrivacyMode:
                 if (_coordinator is not null)
                 {
-                    _ = Dispatcher.InvokeAsync(async () => await _coordinator.TogglePrivacyModeFromHostAsync());
+                    RunGuardedAsync(() => _coordinator.TogglePrivacyModeFromHostAsync());
                 }
 
                 break;
         }
+    }
+
+    private void RunGuardedAsync(Func<Task> asyncAction)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            try
+            {
+                await asyncAction();
+            }
+            catch (OperationCanceledException)
+            {
+                // Host is shutting down.
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"MyPartner host async operation failed: {ex.Message}");
+            }
+        });
     }
 
     private void ToggleManualHideFromHost()

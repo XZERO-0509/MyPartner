@@ -233,4 +233,103 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
         Assert.False(BridgeSecurityGuard.IsTrustedSource("https://evil.example/island.html", expectedOrigin));
         Assert.False(BridgeSecurityGuard.IsTrustedSource("http://app.mypartner.local/island.html", expectedOrigin));
     }
+
+    [Fact]
+    public async Task ToggleDndFromHostAsync_PersistsTogglesAndBroadcastsToBothWindows()
+    {
+        List<(string Target, string Type, string Json)> pushed = [];
+        List<HostSettingsSnapshot> appliedSnapshots = [];
+
+        var coordinator = new HostSessionCoordinator(
+            _dispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (type, payload) => pushed.Add(("island", type, JsonSerializer.Serialize(payload, CamelCaseJson))),
+            pushToSettings: (type, payload) => pushed.Add(("settings", type, JsonSerializer.Serialize(payload, CamelCaseJson))),
+            getMonitors: () => [],
+            onSettingsChanged: s => appliedSnapshots.Add(s));
+
+        await coordinator.ToggleDndFromHostAsync();
+        Assert.True((await coordinator.LoadSettingsAsync()).DndMode);
+        Assert.Single(appliedSnapshots);
+        Assert.True(appliedSnapshots[0].DndMode);
+        Assert.Contains(pushed, p => p.Target == "island" && p.Type == "island:command" && p.Json.Contains("\"setDnd\"") && p.Json.Contains("\"enabled\":true"));
+        Assert.Contains(pushed, p => p.Target == "settings" && p.Type == "island:command" && p.Json.Contains("\"setDnd\"") && p.Json.Contains("\"enabled\":true"));
+
+        pushed.Clear();
+        await coordinator.ToggleDndFromHostAsync();
+        Assert.False((await coordinator.LoadSettingsAsync()).DndMode);
+        Assert.Equal(2, appliedSnapshots.Count);
+        Assert.False(appliedSnapshots[1].DndMode);
+        Assert.Contains(pushed, p => p.Target == "island" && p.Type == "island:command" && p.Json.Contains("\"setDnd\"") && p.Json.Contains("\"enabled\":false"));
+        Assert.Contains(pushed, p => p.Target == "settings" && p.Type == "island:command" && p.Json.Contains("\"setDnd\"") && p.Json.Contains("\"enabled\":false"));
+
+        await coordinator.ToggleDndFromHostAsync(explicitEnabled: true);
+        Assert.True((await coordinator.LoadSettingsAsync()).DndMode);
+    }
+
+    [Fact]
+    public async Task TogglePrivacyModeFromHostAsync_PersistsTogglesAndBroadcastsToBothWindows()
+    {
+        List<(string Target, string Type, string Json)> pushed = [];
+        List<HostSettingsSnapshot> appliedSnapshots = [];
+
+        var coordinator = new HostSessionCoordinator(
+            _dispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (type, payload) => pushed.Add(("island", type, JsonSerializer.Serialize(payload, CamelCaseJson))),
+            pushToSettings: (type, payload) => pushed.Add(("settings", type, JsonSerializer.Serialize(payload, CamelCaseJson))),
+            getMonitors: () => [],
+            onSettingsChanged: s => appliedSnapshots.Add(s));
+
+        await coordinator.TogglePrivacyModeFromHostAsync();
+        Assert.True((await coordinator.LoadSettingsAsync()).PrivacyMode);
+        Assert.Single(appliedSnapshots);
+        Assert.True(appliedSnapshots[0].PrivacyMode);
+        Assert.Contains(pushed, p => p.Target == "island" && p.Type == "island:command" && p.Json.Contains("\"setPrivacyMode\"") && p.Json.Contains("\"enabled\":true"));
+        Assert.Contains(pushed, p => p.Target == "settings" && p.Type == "island:command" && p.Json.Contains("\"setPrivacyMode\"") && p.Json.Contains("\"enabled\":true"));
+
+        pushed.Clear();
+        await coordinator.TogglePrivacyModeFromHostAsync();
+        Assert.False((await coordinator.LoadSettingsAsync()).PrivacyMode);
+        Assert.Equal(2, appliedSnapshots.Count);
+        Assert.False(appliedSnapshots[1].PrivacyMode);
+        Assert.Contains(pushed, p => p.Target == "island" && p.Type == "island:command" && p.Json.Contains("\"setPrivacyMode\"") && p.Json.Contains("\"enabled\":false"));
+        Assert.Contains(pushed, p => p.Target == "settings" && p.Type == "island:command" && p.Json.Contains("\"setPrivacyMode\"") && p.Json.Contains("\"enabled\":false"));
+
+        await coordinator.TogglePrivacyModeFromHostAsync(explicitEnabled: true);
+        Assert.True((await coordinator.LoadSettingsAsync()).PrivacyMode);
+    }
+
+    [Fact]
+    public async Task SettingsGetAll_SyncsBootstrapOnlyWhenRequestedFromSettingsWindow()
+    {
+        using JsonDocument styleDoc = JsonDocument.Parse("\"notch\"");
+        await _settingsRepo.SetAsync("style", styleDoc.RootElement.Clone());
+
+        List<(string Target, string Type, string Json)> pushed = [];
+        var coordinator = new HostSessionCoordinator(
+            _dispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (type, payload) => pushed.Add(("island", type, JsonSerializer.Serialize(payload, CamelCaseJson))),
+            pushToSettings: (type, payload) => pushed.Add(("settings", type, JsonSerializer.Serialize(payload, CamelCaseJson))),
+            getMonitors: () =>
+            [
+                new DisplayMonitorInfo(@"\\.\DISPLAY1", "Main", true, new nint(1), new(0, 0, 1920, 1080), new(0, 0, 1920, 1032), 96, 96)
+            ],
+            onSettingsChanged: _ => { });
+
+        const string getAllMsg = """{"id":"get-1","type":"data:crud","payload":{"entity":"settings","action":"getAll"}}""";
+
+        BridgeResponse islandResponse = await coordinator.HandleWebMessageAsync(getAllMsg, originWindow: HostOriginWindow.Island);
+        Assert.True(islandResponse.Ok);
+        Assert.Empty(pushed);
+
+        BridgeResponse settingsResponse = await coordinator.HandleWebMessageAsync(getAllMsg, originWindow: HostOriginWindow.Settings);
+        Assert.True(settingsResponse.Ok);
+        Assert.Contains(pushed, p => p.Target == "settings" && p.Type == "app:bootstrap" && p.Json.Contains("\"notch\""));
+        Assert.DoesNotContain(pushed, p => p.Target == "island");
+    }
 }

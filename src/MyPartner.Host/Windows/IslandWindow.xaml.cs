@@ -40,6 +40,7 @@ internal partial class IslandWindow : Window
     private bool _wasMouseButtonDown;
     private bool _pointerDownStartedInside;
     private bool _externalDragCandidate;
+    private long _dropGraceDeadlineTick;
     private Win32Interop.RECT _lastDropOverlayBoundsPx;
 
     private Func<IEnumerable<string>, Task>? _onFilesDroppedAsync;
@@ -107,6 +108,7 @@ internal partial class IslandWindow : Window
         _isFullscreenHidden = hidden;
         if (hidden)
         {
+            _dropGraceDeadlineTick = 0;
             SetDragOverState(false);
             HideDropOverlay();
             RestoreNoActivate();
@@ -258,6 +260,7 @@ internal partial class IslandWindow : Window
 
         if (anyButtonDown && !_wasMouseButtonDown)
         {
+            _dropGraceDeadlineTick = 0;
             if (isOverPill && !_isClickThrough)
             {
                 _pointerDownStartedInside = true;
@@ -273,8 +276,6 @@ internal partial class IslandWindow : Window
         {
             _pointerDownStartedInside = false;
             _externalDragCandidate = false;
-            HideDropOverlay();
-            SetDragOverState(false);
         }
 
         _wasMouseButtonDown = anyButtonDown;
@@ -283,8 +284,30 @@ internal partial class IslandWindow : Window
         bool keepInteractiveForInternalDrag = _pointerDownStartedInside && anyButtonDown && !isHidden;
         SetClickThrough(!(isOverPill || keepInteractiveForInternalDrag));
 
+        if (!anyButtonDown)
+        {
+            if (_isDraggingOverFiles && !isHidden)
+            {
+                if (_dropGraceDeadlineTick == 0)
+                {
+                    _dropGraceDeadlineTick = Environment.TickCount64 + 250;
+                }
+
+                // Allow Explorer's cross-process OLE IDropTarget::Drop to arrive before hiding overlay.
+                if (Environment.TickCount64 < _dropGraceDeadlineTick)
+                {
+                    return;
+                }
+            }
+
+            _dropGraceDeadlineTick = 0;
+            HideDropOverlay();
+            SetDragOverState(false);
+            return;
+        }
+
+        _dropGraceDeadlineTick = 0;
         if (_externalDragCandidate &&
-            anyButtonDown &&
             isOverPill &&
             !isHidden &&
             IslandWindowLayout.TryComputeBoundingRectPx(winRect.Left, winRect.Top, _currentDpiScale, _hitRects, out Win32Interop.RECT pillBoundsPx))
@@ -397,28 +420,43 @@ internal partial class IslandWindow : Window
 
     private async void OnWindowDrop(object sender, WpfDragEventArgs e)
     {
-        SetDragOverState(false);
-        if (_isFullscreenHidden || _hitRects.Count == 0)
+        try
         {
-            return;
-        }
+            _dropGraceDeadlineTick = 0;
+            SetDragOverState(false);
+            if (_isFullscreenHidden || _hitRects.Count == 0)
+            {
+                return;
+            }
 
-        if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) &&
-            e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] files)
+            if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) &&
+                e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] files)
+            {
+                e.Handled = true;
+                await HandleDropFilesAsync(files);
+            }
+        }
+        catch (Exception ex)
         {
-            e.Handled = true;
-            await HandleDropFilesAsync(files);
+            System.Diagnostics.Debug.WriteLine($"IslandWindow drop failed: {ex.Message}");
         }
     }
 
     private void HandleExternalFileDragOver(WpfDragEventArgs e)
     {
-        if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+        try
         {
-            e.Effects = System.Windows.DragDropEffects.Copy;
-            SetDragOverState(true);
+            if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+            {
+                e.Effects = System.Windows.DragDropEffects.Copy;
+                SetDragOverState(true);
+            }
+            else
+            {
+                e.Effects = System.Windows.DragDropEffects.None;
+            }
         }
-        else
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or System.Runtime.InteropServices.ExternalException)
         {
             e.Effects = System.Windows.DragDropEffects.None;
         }
@@ -428,6 +466,7 @@ internal partial class IslandWindow : Window
 
     private async Task HandleDropFilesAsync(IEnumerable<string> files)
     {
+        _dropGraceDeadlineTick = 0;
         SetDragOverState(false);
         HideDropOverlay();
 
@@ -453,15 +492,36 @@ internal partial class IslandWindow : Window
         if (msg == Win32Interop.WM_DPICHANGED)
         {
             uint dpiX = unchecked((uint)(wParam.ToInt64() & 0xFFFF));
+            uint dpiY = unchecked((uint)((wParam.ToInt64() >> 16) & 0xFFFF));
             if (dpiX > 0)
             {
                 _currentDpiScale = dpiX / 96.0;
             }
 
-            if (_targetMonitor is not null)
+            _ = Dispatcher.BeginInvoke(() =>
             {
-                Dispatcher.BeginInvoke(() => ApplyMonitorPlacement(_targetMonitor, _scalePercent));
-            }
+                if (_hwnd == 0)
+                {
+                    return;
+                }
+
+                string? targetMonitorId = _targetMonitor?.Id;
+                IReadOnlyList<DisplayMonitorInfo> freshMonitors = MonitorHelper.EnumerateMonitors();
+                DisplayMonitorInfo? updatedMonitor = MonitorHelper.SelectTargetMonitor(freshMonitors, targetMonitorId);
+                if (updatedMonitor is not null && dpiX > 0)
+                {
+                    updatedMonitor = updatedMonitor with
+                    {
+                        DpiX = dpiX,
+                        DpiY = dpiY > 0 ? dpiY : dpiX,
+                    };
+                }
+
+                if (updatedMonitor is not null)
+                {
+                    ApplyMonitorPlacement(updatedMonitor, _scalePercent);
+                }
+            });
         }
 
         return nint.Zero;
@@ -504,11 +564,18 @@ internal partial class IslandWindow : Window
             DragLeave += (_, _) => _onDragLeave();
             Drop += async (_, e) =>
             {
-                if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) &&
-                    e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] files)
+                try
                 {
-                    e.Handled = true;
-                    await _onFilesDroppedAsync(files);
+                    if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) &&
+                        e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] files)
+                    {
+                        e.Handled = true;
+                        await _onFilesDroppedAsync(files);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Drop overlay drop failed: {ex.Message}");
                 }
             };
         }

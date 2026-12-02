@@ -183,29 +183,21 @@ internal sealed class WebViewBridgeHost : IDisposable
 
     private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if (_disposed)
-        {
-            return;
-        }
-
-        // Strict origin verification BEFORE parsing or dispatching any IPC envelope.
-        if (!BridgeSecurityGuard.IsTrustedSource(e.Source, _expectedOrigin))
-        {
-            return;
-        }
-
-        string rawJson;
+        string rawJson = string.Empty;
         try
         {
+            if (_disposed)
+            {
+                return;
+            }
+
+            // Strict origin verification BEFORE parsing or dispatching any IPC envelope.
+            if (!BridgeSecurityGuard.IsTrustedSource(e.Source, _expectedOrigin))
+            {
+                return;
+            }
+
             rawJson = e.WebMessageAsJson;
-        }
-        catch (ArgumentException)
-        {
-            return;
-        }
-
-        try
-        {
             BridgeResponse response = await _handleWebMessageAsync(rawJson, _disposeCts.Token).ConfigureAwait(false);
             string responseJson = JsonSerializer.Serialize(response, BridgeJsonOptions);
             PostRawJson(responseJson);
@@ -213,6 +205,38 @@ internal sealed class WebViewBridgeHost : IDisposable
         catch (OperationCanceledException)
         {
             // Host is shutting down.
+        }
+        catch (Exception ex) when (string.IsNullOrEmpty(rawJson) &&
+                                   (ex is ArgumentException or ObjectDisposedException or System.Runtime.InteropServices.COMException))
+        {
+            // WebView2 message properties can throw if the host is tearing down or payload isn't JSON.
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                string? id = null;
+                string type = "bridge:error";
+                if (!string.IsNullOrEmpty(rawJson) &&
+                    BridgeEnvelope.TryParse(rawJson, out BridgeEnvelope? parsed, out _) &&
+                    parsed is not null)
+                {
+                    id = parsed.Id;
+                    type = parsed.Type;
+                }
+
+                BridgeResponse fallback = BridgeResponse.Failure(
+                    id: id,
+                    type: type,
+                    errorCode: "host_error",
+                    errorMessage: ex.Message);
+                string responseJson = JsonSerializer.Serialize(fallback, BridgeJsonOptions);
+                PostRawJson(responseJson);
+            }
+            catch (Exception innerEx)
+            {
+                System.Diagnostics.Debug.WriteLine($"WebView fallback error response failed: {innerEx.Message}");
+            }
         }
     }
 
@@ -228,21 +252,32 @@ internal sealed class WebViewBridgeHost : IDisposable
             return;
         }
 
-        _dispatcher.BeginInvoke(DispatcherPriority.Background, async () =>
+        _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Func<Task>(async () =>
         {
-            if (_disposed || _core is null)
+            try
             {
-                return;
+                if (_disposed || _core is null)
+                {
+                    return;
+                }
+
+                _initialNavigationCompleted = true;
+                FlushPendingOutbound();
+
+                if (_onInitialLoadCompletedAsync is not null)
+                {
+                    await _onInitialLoadCompletedAsync();
+                }
             }
-
-            _initialNavigationCompleted = true;
-            FlushPendingOutbound();
-
-            if (_onInitialLoadCompletedAsync is not null)
+            catch (OperationCanceledException)
             {
-                await _onInitialLoadCompletedAsync();
+                // Host is shutting down.
             }
-        });
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"WebView initial load callback failed: {ex.Message}");
+            }
+        }));
     }
 
     private void PostRawJson(string json)
@@ -254,7 +289,7 @@ internal sealed class WebViewBridgeHost : IDisposable
 
         if (!_dispatcher.CheckAccess())
         {
-            _dispatcher.BeginInvoke(() => PostRawJson(json));
+            _ = _dispatcher.BeginInvoke(() => PostRawJson(json));
             return;
         }
 
