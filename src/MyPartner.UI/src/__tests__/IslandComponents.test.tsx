@@ -1329,6 +1329,53 @@ describe('Dynamic Island UI Components', () => {
     unmount();
   });
 
+  it('does not change system volume when scrolling inside LiveTab lyrics or CompactView', () => {
+    const sendSpy = vi.spyOn(hostBridge, 'send').mockResolvedValue({
+      id: '1',
+      type: 'ok',
+      ok: true,
+      data: {} as never,
+    });
+
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'media:state',
+        payload: {
+          status: 'playing',
+          title: 'Never Mine',
+          artist: 'After Nourway',
+          positionSec: 19,
+          durationSec: 327,
+        },
+      });
+      islandStore.getState().applyHostMessage({
+        type: 'media:lyrics',
+        payload: {
+          trackKey: 'spotify|Never Mine|After Nourway|',
+          status: 'ready',
+          isSynced: true,
+          source: 'lrclib',
+          lines: [{ timeSec: 18, text: 'Your eyes was blue' }],
+        },
+      });
+      islandStore.getState().expand('live');
+    });
+
+    const expanded = render(<IslandShell />);
+    fireEvent.wheel(screen.getByTestId('live-lyrics-pane'), { deltaY: -120 });
+    expect(sendSpy).not.toHaveBeenCalledWith('audio:setVolume', expect.anything());
+    expanded.unmount();
+
+    act(() => {
+      islandStore.getState().collapse();
+    });
+
+    const compact = render(<IslandShell />);
+    fireEvent.wheel(screen.getByText('Your eyes was blue'), { deltaY: 120 });
+    expect(sendSpy).not.toHaveBeenCalledWith('audio:setVolume', expect.anything());
+    compact.unmount();
+  });
+
   it('contains zero unsafe DOM sinks across all UI source files', () => {
     const currentDir = dirname(fileURLToPath(import.meta.url));
     const srcRoot = resolve(currentDir, '..');

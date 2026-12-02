@@ -1,0 +1,35 @@
+# MyPartner Changelog
+
+All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
+
+## [1.0.4.0] - 2026-12-02
+### Fixed
+- **Scroll wheel no longer hijacks system volume (`LiveTab` & `CompactView`):** Removed accidental mouse-wheel volume stepping (`stepVolumeByWheel`) from the Now Playing card, lyrics pane, and compact pill so scrolling lyrics or hovering over the Dynamic Island never unintentionally raises or lowers Windows volume.
+### Added
+- Regression test in `IslandComponents.test.tsx` ensuring mouse-wheel scrolling over `LiveTab` and `CompactView` never emits `audio:setVolume`.
+
+## [1.0.3.0] - 2026-12-02
+### Added
+- **Spotify-Style Dynamic Album-Art Backdrop:** Blurred album artwork with dynamic dominant-accent radial gradient wash inside the Dynamic Island pill and expanded card.
+- **Synced Lyrics (`.lrc`) & Offline Cache:** Added `LrcParser` in `MyPartner.Core`, `LyricsService` in `MyPartner.Host` (LRCLIB zero-credit lookup + local `.lrc` folder support + permanent offline disk/memory cache under `%LOCALAPPDATA%\MyPartner\lyrics_cache\`), real-time synced scrolling & intro dots in `LiveTab`, live lyric preview in `CompactView`, and a `Synced Lyrics` toggle under Settings → Modules.
+- **Multilingual `README.md`:** Added complete setup, feature, troubleshooting, and uninstall documentation in **English (Main)**, **Bahasa Indonesia**, and **日本語**.
+
+## [1.0.2.0] - 2026-12-02
+### Fixed
+- **Zero-Blocking Desktop Click-Through:** Applied physical Win32 `SetWindowRgn` (`CreateRoundRectRgn` / `CombineRgn`) clipped strictly to active pill/card hit rects so transparent regions and WebView2 child HWNDs never intercept clicks on underlying apps.
+- **Spotify Playback Control & Session Priority:** Updated `MediaSessionService.PlayPauseAsync` to invoke explicit `TryPauseAsync()` / `TryPlayAsync()` (falling back to `TryTogglePlayPauseAsync()`), refresh media state immediately, and prioritize active `Playing` SMTC sessions over idle sessions.
+- **Start Menu & Taskbar Icon Packaging:** Bundled PNG visual assets (`Square44x44Logo.png`, `Square150x150Logo.png`, `StoreLogo.png`, and unplated target-size icons) into the Release build output `Assets\` folder so Windows Sparse Package resolves them cleanly.
+### Added
+- **Overall Island Opacity Slider (`40%–100%`):** Added `Island Opacity` control alongside `Auto-Fade when Idle` in Settings → Appearance.
+
+## [1.0.1.0] - 2026-12-02
+### Fixed
+- **Settings Sidebar Navigation:** Locked Settings viewport height (`h-screen overflow-hidden`) with independent content scrolling, explicit clickable sidebar layers, and per-section React error boundary recovery.
+- **Layered Window Framing:** Paired `WS_EX_LAYERED` + `SWP_FRAMECHANGED` and `WM_NCHITTEST` (`HTTRANSPARENT`) on `IslandWindow`.
+### Added
+- **Idle Transparency (Default ON):** Added `Auto-Fade when Idle` (default enabled at `18%` opacity, smoothly fading back in on hover or active events).
+- **Custom MyPartner Icon:** Created custom obsidian/aurora Dynamic Island icons (`MyPartner.ico` and Sparse Package PNG assets) wired into the executable, Settings window, System Tray, and Start Menu.
+
+## [1.0.0.0] - 2026-12-02
+### Added
+- Initial complete **MyPartner Phase 1** release on `main`: offline-first Dynamic Island (`Floating Pill` & `Notch-style`), SMTC media controls, Volume & Brightness (Core Audio / WMI / DDC-CI), Pomodoro/Focus/Timers/Alarms/Checklist, Offline Calendar & `.ics` import, Quick Notes, Top-Edge File Shelf & encrypted Clipboard History, Privacy Indicators & Notification Bridge, Global Hotkeys, System Tray, and JSON Backup/Restore.

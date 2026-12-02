@@ -1,4 +1,3 @@
-import type { WheelEvent } from 'react';
 import {
   Activity,
   AlarmClock,
@@ -16,7 +15,6 @@ import {
   AlbumArtThumb,
   MediaWaveform,
   PrivacyDots,
-  stepVolumeByWheel,
   useResolvedMediaAccent,
 } from './shared/IslandPrimitives';
 
@@ -39,13 +37,6 @@ export function CompactView({
   const accent = useResolvedMediaAccent(media);
   const isMedia = kind === 'Media';
 
-  const handleWheel = (e: WheelEvent<HTMLDivElement>) => {
-    if (isMedia) {
-      e.stopPropagation();
-      stepVolumeByWheel(e.deltaY);
-    }
-  };
-
   if (isMedia) {
     const isPlaying = media ? media.status === 'playing' : !activity?.isPaused;
     const title = media?.title || activity?.title || 'Now Playing';
@@ -53,7 +44,6 @@ export function CompactView({
 
     return (
       <div
-        onWheel={handleWheel}
         className="flex items-center justify-between gap-3 px-2.5 h-[36px] min-w-[216px] max-w-[300px]"
         title={media?.artist ? `${title} — ${media.artist}` : title}
       >

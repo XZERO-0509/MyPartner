@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type WheelEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlarmClock,
   CalendarClock,
@@ -19,7 +19,6 @@ import { findActiveLyricIndex } from '../../utils/lyrics';
 import {
   AlbumArtThumb,
   MediaWaveform,
-  stepVolumeByWheel,
   useResolvedMediaAccent,
 } from '../shared/IslandPrimitives';
 
@@ -105,16 +104,10 @@ export function LiveTab() {
     void hostBridge.send('alarm:dismiss', { alarmId }).catch(() => {});
   };
 
-  const handleMediaWheel = (e: WheelEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    stepVolumeByWheel(e.deltaY);
-  };
-
   return (
     <div className="space-y-3">
       {/* Now Playing Card */}
       <div
-        onWheel={handleMediaWheel}
         className="rounded-2xl border border-white/10 p-3 transition-colors"
         style={{
           background:
