@@ -97,6 +97,12 @@ export function SyncedLyricsView({
           </p>
         )}
 
+        {mediaLyrics?.status === 'offline' && (
+          <p className="text-[12px] text-amber-200/75 text-center py-8">
+            Lyrics server unreachable (check internet / DNS)
+          </p>
+        )}
+
         {(!mediaLyrics || mediaLyrics.status === 'none' || mediaLyrics.status === 'notFound') && (
           <p className="text-[12px] text-white/45 text-center py-8">
             No lyrics found for this track

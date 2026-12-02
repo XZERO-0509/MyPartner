@@ -1435,6 +1435,37 @@ describe('Dynamic Island UI Components', () => {
     unmount();
   });
 
+  it('shows clear unreachable message when lyrics status is offline', () => {
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'media:state',
+        payload: {
+          status: 'playing',
+          title: 'Yellow',
+          artist: 'Coldplay',
+          positionSec: 12,
+          durationSec: 266,
+          isMusic: true,
+        },
+      });
+      islandStore.getState().applyHostMessage({
+        type: 'media:lyrics',
+        payload: {
+          trackKey: 'spotify|Yellow|Coldplay|',
+          status: 'offline',
+          isSynced: false,
+          source: 'none',
+          lines: [],
+        },
+      });
+      islandStore.getState().expand('live');
+    });
+
+    const { unmount } = render(<IslandShell />);
+    expect(screen.getByText(/lyrics server unreachable/i)).toBeTruthy();
+    unmount();
+  });
+
   it('contains zero unsafe DOM sinks across all UI source files', () => {
     const currentDir = dirname(fileURLToPath(import.meta.url));
     const srcRoot = resolve(currentDir, '..');

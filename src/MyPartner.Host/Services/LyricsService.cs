@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using MyPartner.Core.Media;
 
 namespace MyPartner.Host.Services;
@@ -13,10 +14,19 @@ namespace MyPartner.Host.Services;
 /// Fetches and caches synced (.lrc) and plain lyrics with an offline-first disk/memory cache
 /// and zero-credit LRCLIB lookup fallback.
 /// </summary>
-internal sealed class LyricsService : IDisposable
+internal sealed partial class LyricsService : IDisposable
 {
     private const long MaxResponseBytes = 262_144;
     private const int MaxMemoryCacheEntries = 64;
+
+    [GeneratedRegex(@"\s*[\(\[](?:(?:feat\.?|ft\.?|with)\b[^)\]]*|official\s+(?:music\s+)?video[^)\]]*|official\s+audio[^)\]]*|lyric\s+video[^)\]]*|audio|lyrics?|remaster(?:ed)?[^)\]]*|deluxe[^)\]]*|live[^)\]]*)[\)\]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TitleParenTagRegex();
+
+    [GeneratedRegex(@"\s+-\s+(?:remaster(?:ed)?.*|radio\s+edit|single\s+version|acoustic.*|live.*|mono.*|stereo.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TitleDashSuffixRegex();
+
+    [GeneratedRegex(@"\s+(?:feat\.?|ft\.?)\s+.*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ArtistFeatRegex();
 
     private static readonly JsonSerializerOptions CacheJsonOptions = new()
     {
@@ -178,7 +188,11 @@ internal sealed class LyricsService : IDisposable
     {
         try
         {
-            string cacheKey = BuildNormalizedCacheKey(artist, title);
+            string cleanTitle = NormalizeTitle(title);
+            string cleanArtist = NormalizePrimaryArtist(artist);
+            string effectiveTitle = string.IsNullOrEmpty(cleanTitle) ? title.Trim() : cleanTitle;
+            string effectiveArtist = string.IsNullOrEmpty(cleanArtist) ? artist.Trim() : cleanArtist;
+            string cacheKey = BuildNormalizedCacheKey(effectiveArtist, effectiveTitle);
 
             // 1. In-memory cache (instant, 0 network)
             if (_memoryCache.TryGetValue(cacheKey, out CachedLyricsEntry? memEntry))
@@ -197,7 +211,7 @@ internal sealed class LyricsService : IDisposable
             }
 
             // 3. Optional user-provided local .lrc file under %LOCALAPPDATA%\MyPartner\lyrics\
-            CachedLyricsEntry? localEntry = await TryReadLocalLrcAsync(artist, title, cancellationToken).ConfigureAwait(false);
+            CachedLyricsEntry? localEntry = await TryReadLocalLrcAsync(effectiveArtist, effectiveTitle, cancellationToken).ConfigureAwait(false);
             if (localEntry is not null)
             {
                 SetMemoryCache(cacheKey, localEntry);
@@ -207,9 +221,9 @@ internal sealed class LyricsService : IDisposable
 
             // 4. Online zero-credit lookup via LRCLIB
             EmitLoading(trackKey, cancellationToken);
-            CachedLyricsEntry? remoteEntry = await FetchFromLrcLibAsync(
-                title,
-                artist,
+            LrcFetchResult fetchResult = await FetchFromLrcLibAsync(
+                effectiveTitle,
+                effectiveArtist,
                 albumTitle,
                 durationSec,
                 cancellationToken).ConfigureAwait(false);
@@ -219,15 +233,21 @@ internal sealed class LyricsService : IDisposable
                 return;
             }
 
-            if (remoteEntry is null)
+            if (fetchResult.NetworkFailed)
+            {
+                EmitOffline(trackKey, cancellationToken);
+                return;
+            }
+
+            if (fetchResult.Entry is null)
             {
                 EmitNotFound(trackKey, cancellationToken);
                 return;
             }
 
-            SetMemoryCache(cacheKey, remoteEntry);
-            await TryWriteDiskCacheAsync(cacheKey, remoteEntry, cancellationToken).ConfigureAwait(false);
-            EmitResolvedEntry(trackKey, remoteEntry, "lrclib", cancellationToken);
+            SetMemoryCache(cacheKey, fetchResult.Entry);
+            await TryWriteDiskCacheAsync(cacheKey, fetchResult.Entry, cancellationToken).ConfigureAwait(false);
+            EmitResolvedEntry(trackKey, fetchResult.Entry, "lrclib", cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -240,9 +260,46 @@ internal sealed class LyricsService : IDisposable
         }
     }
 
+    internal static string NormalizeTitle(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        string cleaned = TitleParenTagRegex().Replace(raw, string.Empty);
+        cleaned = TitleDashSuffixRegex().Replace(cleaned, string.Empty);
+        return Regex.Replace(cleaned.Trim(), @"\s+", " ");
+    }
+
+    internal static string NormalizePrimaryArtist(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        string text = raw.Trim();
+        // Spotify SMTC frequently appends album title with em-dash or en-dash: "Artist — Album"
+        int dashIdx = text.IndexOf(" \u2014 ", StringComparison.Ordinal);
+        if (dashIdx < 0)
+        {
+            dashIdx = text.IndexOf(" \u2013 ", StringComparison.Ordinal);
+        }
+
+        if (dashIdx > 0)
+        {
+            text = text[..dashIdx].Trim();
+        }
+
+        text = ArtistFeatRegex().Replace(text, string.Empty).Trim();
+        string[] split = text.Split([',', ';', '&'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return split.Length > 0 ? split[0] : text;
+    }
+
     internal static string BuildNormalizedCacheKey(string artist, string title)
     {
-        string combined = $"{artist.Trim().ToLowerInvariant()}|{title.Trim().ToLowerInvariant()}";
+        string combined = $"{NormalizePrimaryArtist(artist).ToLowerInvariant()}|{NormalizeTitle(title).ToLowerInvariant()}";
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(combined));
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
@@ -266,6 +323,17 @@ internal sealed class LyricsService : IDisposable
         }
 
         var payload = new MediaLyricsPayload(trackKey, "notFound", false, [], "none");
+        PublishIfCurrent(trackKey, payload);
+    }
+
+    private void EmitOffline(string trackKey, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var payload = new MediaLyricsPayload(trackKey, "offline", false, [], "none");
         PublishIfCurrent(trackKey, payload);
     }
 
@@ -386,7 +454,7 @@ internal sealed class LyricsService : IDisposable
         return null;
     }
 
-    private async Task<CachedLyricsEntry?> FetchFromLrcLibAsync(
+    private async Task<LrcFetchResult> FetchFromLrcLibAsync(
         string title,
         string artist,
         string albumTitle,
@@ -402,37 +470,41 @@ internal sealed class LyricsService : IDisposable
             queryParts.Add($"artist_name={Uri.EscapeDataString(artist)}");
         }
 
-        if (!string.IsNullOrWhiteSpace(albumTitle))
-        {
-            queryParts.Add($"album_name={Uri.EscapeDataString(albumTitle)}");
-        }
-
         if (double.IsFinite(durationSec) && durationSec >= 5)
         {
             queryParts.Add($"duration={(int)Math.Round(durationSec)}");
         }
 
         string exactUrl = $"https://lrclib.net/api/get?{string.Join('&', queryParts)}";
-        CachedLyricsEntry? exact = await FetchSingleLrcLibEndpointAsync(exactUrl, isArray: false, cancellationToken)
+        LrcFetchResult exact = await FetchSingleLrcLibEndpointAsync(exactUrl, isArray: false, durationSec, cancellationToken)
             .ConfigureAwait(false);
-        if (exact is not null)
+        if (exact.Entry is not null || exact.NetworkFailed)
         {
             return exact;
         }
 
-        if (string.IsNullOrWhiteSpace(artist))
+        if (!string.IsNullOrWhiteSpace(artist))
         {
-            return null;
+            string strictSearchUrl =
+                $"https://lrclib.net/api/search?track_name={Uri.EscapeDataString(title)}&artist_name={Uri.EscapeDataString(artist)}";
+            LrcFetchResult strictSearch = await FetchSingleLrcLibEndpointAsync(strictSearchUrl, isArray: true, durationSec, cancellationToken)
+                .ConfigureAwait(false);
+            if (strictSearch.Entry is not null || strictSearch.NetworkFailed)
+            {
+                return strictSearch;
+            }
         }
 
-        string searchUrl =
-            $"https://lrclib.net/api/search?track_name={Uri.EscapeDataString(title)}&artist_name={Uri.EscapeDataString(artist)}";
-        return await FetchSingleLrcLibEndpointAsync(searchUrl, isArray: true, cancellationToken).ConfigureAwait(false);
+        string combinedQuery = string.IsNullOrWhiteSpace(artist) ? title : $"{title} {artist}";
+        string fuzzyUrl = $"https://lrclib.net/api/search?q={Uri.EscapeDataString(combinedQuery)}";
+        return await FetchSingleLrcLibEndpointAsync(fuzzyUrl, isArray: true, durationSec, cancellationToken)
+            .ConfigureAwait(false);
     }
 
-    private async Task<CachedLyricsEntry?> FetchSingleLrcLibEndpointAsync(
+    private async Task<LrcFetchResult> FetchSingleLrcLibEndpointAsync(
         string url,
         bool isArray,
+        double targetDurationSec,
         CancellationToken cancellationToken)
     {
         try
@@ -443,7 +515,7 @@ internal sealed class LyricsService : IDisposable
 
             if (response.StatusCode == HttpStatusCode.NotFound || !response.IsSuccessStatusCode)
             {
-                return null;
+                return new LrcFetchResult(null, NetworkFailed: false);
             }
 
             string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -451,15 +523,18 @@ internal sealed class LyricsService : IDisposable
 
             if (!isArray)
             {
-                return TryExtractLrcLibRecord(doc.RootElement);
+                return new LrcFetchResult(TryExtractLrcLibRecord(doc.RootElement), NetworkFailed: false);
             }
 
             if (doc.RootElement.ValueKind != JsonValueKind.Array)
             {
-                return null;
+                return new LrcFetchResult(null, NetworkFailed: false);
             }
 
+            CachedLyricsEntry? bestSynced = null;
+            double bestDurationDiff = double.PositiveInfinity;
             CachedLyricsEntry? plainFallback = null;
+
             foreach (JsonElement item in doc.RootElement.EnumerateArray())
             {
                 CachedLyricsEntry? candidate = TryExtractLrcLibRecord(item);
@@ -470,21 +545,43 @@ internal sealed class LyricsService : IDisposable
 
                 if (candidate.IsSynced)
                 {
-                    return candidate;
+                    if (double.IsFinite(targetDurationSec) &&
+                        targetDurationSec > 0 &&
+                        item.TryGetProperty("duration", out JsonElement durProp) &&
+                        durProp.ValueKind == JsonValueKind.Number &&
+                        durProp.TryGetDouble(out double itemDuration))
+                    {
+                        double diff = Math.Abs(itemDuration - targetDurationSec);
+                        if (diff < bestDurationDiff)
+                        {
+                            bestDurationDiff = diff;
+                            bestSynced = candidate;
+                        }
+                    }
+                    else
+                    {
+                        bestSynced ??= candidate;
+                    }
                 }
-
-                plainFallback ??= candidate;
+                else
+                {
+                    plainFallback ??= candidate;
+                }
             }
 
-            return plainFallback;
+            return new LrcFetchResult(bestSynced ?? plainFallback, NetworkFailed: false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
         {
-            return null;
+            return new LrcFetchResult(null, NetworkFailed: true);
+        }
+        catch (JsonException)
+        {
+            return new LrcFetchResult(null, NetworkFailed: false);
         }
     }
 
@@ -606,4 +703,6 @@ internal sealed class LyricsService : IDisposable
     }
 
     internal sealed record CachedLyricsEntry(bool IsSynced, IReadOnlyList<MediaLyricLinePayload> Lines);
+
+    private readonly record struct LrcFetchResult(CachedLyricsEntry? Entry, bool NetworkFailed);
 }

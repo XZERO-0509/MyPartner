@@ -80,6 +80,64 @@ public sealed class LyricsServiceTests : IDisposable
         Assert.Equal(2, cached.Lines.Count);
     }
 
+    [Fact]
+    public async Task NormalizeAndFuzzyFallback_ResolvesFeaturingTracksAndRetriesAfterOffline()
+    {
+        Assert.Equal("Never Mine", LyricsService.NormalizeTitle("Never Mine (feat. Guest) - Remastered 2023"));
+        Assert.Equal("After Nourway", LyricsService.NormalizePrimaryArtist("After Nourway — Single"));
+        Assert.Equal("Coldplay", LyricsService.NormalizePrimaryArtist("Coldplay, BTS"));
+
+        bool simulateOffline = true;
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            if (simulateOffline)
+            {
+                throw new HttpRequestException("No such host is known. (lrclib.net:443)");
+            }
+
+            string uri = req.RequestUri!.AbsoluteUri;
+            if (uri.Contains("/api/get", StringComparison.Ordinal) ||
+                uri.Contains("track_name=", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            string fuzzyJson = """
+                [
+                  {
+                    "duration": 266,
+                    "syncedLyrics": "[00:10.00]Look at the stars"
+                  }
+                ]
+                """;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(fuzzyJson, Encoding.UTF8, "application/json"),
+            };
+        });
+
+        var pushed = new List<MediaLyricsPayload>();
+        using var service = new LyricsService(
+            _tempDir,
+            (_, payload) => pushed.Add(Assert.IsType<MediaLyricsPayload>(payload)),
+            handler);
+
+        // 1. Offline DNS error must emit status "offline" (not "notFound")
+        service.RequestLyricsForTrack("spotify|Yellow|Coldplay|", "Yellow (feat. Demo)", "Coldplay — Parachutes", "", 266);
+        await WaitUntilAsync(() => pushed.Any(p => p.Status == "offline"));
+        Assert.DoesNotContain(pushed, p => p.Status == "notFound");
+
+        // 2. Once online again, calling RequestLyricsForTrack with the same trackKey must retry and succeed via /api/search?q=
+        simulateOffline = false;
+        service.RequestLyricsForTrack("spotify|Yellow|Coldplay|", "Yellow (feat. Demo)", "Coldplay — Parachutes", "", 266);
+        await WaitUntilAsync(() => pushed.Any(p => p.Status == "ready"));
+
+        MediaLyricsPayload ready = pushed.Last();
+        Assert.Equal("ready", ready.Status);
+        Assert.Single(ready.Lines);
+        Assert.Equal("Look at the stars", ready.Lines[0].Text);
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         for (int i = 0; i < 60; i++)

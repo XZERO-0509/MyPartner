@@ -230,7 +230,7 @@ export interface MediaLyricLine {
 
 export interface MediaLyricsPayload {
   trackKey: string;
-  status: 'none' | 'loading' | 'ready' | 'notFound' | string;
+  status: 'none' | 'loading' | 'ready' | 'notFound' | 'offline' | string;
   isSynced: boolean;
   lines: MediaLyricLine[];
   source: string;

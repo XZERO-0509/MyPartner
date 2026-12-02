@@ -2,6 +2,13 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [1.0.7.0] - 2026-12-02
+### Fixed
+- **Spotify Track Normalization, Fuzzy Lyrics Fallback & Offline Detection (`LyricsService`, `SyncedLyricsView`):**
+  - Cleaned track titles (`(feat. ...)`, `- Remastered ...`, `(Official ...)`) and primary artist names (`Artist — Album`, multi-artist splits) before querying LRCLIB and computing cache keys.
+  - Added `/api/search?q=` fuzzy fallback selecting the synced match closest to track duration.
+  - Distinguished DNS/network failures (`status: "offline"`) from actual missing lyrics (`status: "notFound"`), allowing automatic retry when network recovers and showing `"Lyrics server unreachable (check internet / DNS)"` instead of a misleading `"No lyrics found"`.
+
 ## [1.0.6.0] - 2026-12-02
 ### Improved
 - **Apple Music / Spotify-Style Synced Lyrics Experience (`SyncedLyricsView`, `LiveTab`, `IslandShell`, `island.css`):**
