@@ -1004,7 +1004,25 @@ internal sealed class AudioBrightnessService :
                 int nextHr = enumerator.Next(2000, 1, objects, out uint returned);
                 if (nextHr != 0 || returned == 0 || objects[0] is null)
                 {
-                    return false;
+                    ReleaseCom(enumerator);
+                    enumerator = null;
+                    int fallbackHr = services.ExecQuery(
+                        "WQL",
+                        "SELECT InstanceName, CurrentBrightness FROM WmiMonitorBrightness",
+                        WbemFlagForwardOnly | WbemFlagReturnImmediately,
+                        nint.Zero,
+                        out enumerator);
+                    if (fallbackHr < 0 || enumerator is null)
+                    {
+                        return false;
+                    }
+
+                    ApplyProxyBlanket(enumerator);
+                    nextHr = enumerator.Next(2000, 1, objects, out returned);
+                    if (nextHr != 0 || returned == 0 || objects[0] is null)
+                    {
+                        return false;
+                    }
                 }
 
                 try
@@ -1051,7 +1069,7 @@ internal sealed class AudioBrightnessService :
 
                 int hrQuery = services.ExecQuery(
                     "WQL",
-                    "SELECT InstanceName, Levels FROM WmiMonitorBrightness WHERE Active = TRUE",
+                    "SELECT InstanceName, Level FROM WmiMonitorBrightness WHERE Active = TRUE",
                     WbemFlagForwardOnly | WbemFlagReturnImmediately,
                     nint.Zero,
                     out enumerator);
@@ -1064,28 +1082,49 @@ internal sealed class AudioBrightnessService :
                 var targets = new List<(string InstanceName, byte[]? Levels)>();
                 IWbemClassObject[] objects = new IWbemClassObject[1];
 
-                while (enumerator.Next(2000, 1, objects, out uint returned) == 0 && returned > 0)
+                void CollectTargets(IEnumWbemClassObject enumObj)
                 {
-                    IWbemClassObject item = objects[0];
-                    try
+                    while (enumObj.Next(2000, 1, objects, out uint returned) == 0 && returned > 0)
                     {
-                        if (item.Get("InstanceName", 0, out object? nameObj, out _, out _) >= 0 &&
-                            nameObj is string instanceName &&
-                            !string.IsNullOrWhiteSpace(instanceName))
+                        IWbemClassObject item = objects[0];
+                        try
                         {
-                            byte[]? levels = null;
-                            if (item.Get("Levels", 0, out object? levelsObj, out _, out _) >= 0 &&
-                                levelsObj is byte[] byteLevels)
+                            if (item.Get("InstanceName", 0, out object? nameObj, out _, out _) >= 0 &&
+                                nameObj is string instanceName &&
+                                !string.IsNullOrWhiteSpace(instanceName))
                             {
-                                levels = byteLevels;
-                            }
+                                byte[]? levels = null;
+                                if (item.Get("Level", 0, out object? levelsObj, out _, out _) >= 0 &&
+                                    levelsObj is byte[] byteLevels)
+                                {
+                                    levels = byteLevels;
+                                }
 
-                            targets.Add((instanceName, levels));
+                                targets.Add((instanceName, levels));
+                            }
+                        }
+                        finally
+                        {
+                            ReleaseCom(item);
                         }
                     }
-                    finally
+                }
+
+                CollectTargets(enumerator);
+                if (targets.Count == 0)
+                {
+                    ReleaseCom(enumerator);
+                    enumerator = null;
+                    if (services.ExecQuery(
+                            "WQL",
+                            "SELECT InstanceName, Level FROM WmiMonitorBrightness",
+                            WbemFlagForwardOnly | WbemFlagReturnImmediately,
+                            nint.Zero,
+                            out enumerator) >= 0 &&
+                        enumerator is not null)
                     {
-                        ReleaseCom(item);
+                        ApplyProxyBlanket(enumerator);
+                        CollectTargets(enumerator);
                     }
                 }
 
@@ -1450,12 +1489,12 @@ internal sealed class AudioBrightnessService :
         private interface IWbemClassObject
         {
             [PreserveSig] int GetQualifierSet(out nint ppQualSet);
-            [PreserveSig] int Get([MarshalAs(UnmanagedType.LPWStr)] string wszName, int lFlags, out object? pVal, out int pType, out int plFlavor);
-            [PreserveSig] int Put([MarshalAs(UnmanagedType.LPWStr)] string wszName, int lFlags, [In] ref object pVal, int lType);
+            [PreserveSig] int Get([MarshalAs(UnmanagedType.LPWStr)] string wszName, int lFlags, [MarshalAs(UnmanagedType.Struct)] out object? pVal, out int pType, out int plFlavor);
+            [PreserveSig] int Put([MarshalAs(UnmanagedType.LPWStr)] string wszName, int lFlags, [In, MarshalAs(UnmanagedType.Struct)] ref object pVal, int lType);
             [PreserveSig] int Delete([MarshalAs(UnmanagedType.LPWStr)] string wszName);
             [PreserveSig] int GetNames([MarshalAs(UnmanagedType.LPWStr)] string? wszQualifierName, int lFlags, nint pQualifierVal, out nint pNames);
             [PreserveSig] int BeginEnumeration(int lEnumFlags);
-            [PreserveSig] int Next(int lFlags, out string strName, out object pVal, out int pType, out int plFlavor);
+            [PreserveSig] int Next(int lFlags, [MarshalAs(UnmanagedType.BStr)] out string strName, [MarshalAs(UnmanagedType.Struct)] out object pVal, out int pType, out int plFlavor);
             [PreserveSig] int EndEnumeration();
             [PreserveSig] int GetPropertyQualifierSet([MarshalAs(UnmanagedType.LPWStr)] string wszProperty, out nint ppQualSet);
             [PreserveSig] int Clone(out IWbemClassObject ppCopy);

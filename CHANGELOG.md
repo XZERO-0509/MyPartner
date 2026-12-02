@@ -2,6 +2,11 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [1.0.9.0] - 2026-12-02
+### Fixed
+- **Laptop Display Brightness Control (`AudioBrightnessService`):** Fixed native WMI COM `VARIANT` marshaling (`[MarshalAs(UnmanagedType.Struct)]`) on `IWbemClassObject.Get/Put/Next` and corrected the WMI property query from `Levels` to `Level` (with non-`Active` fallback), restoring native laptop backlight slider detection and control.
+- **Zero-Flicker Media Play/Pause Transitions (`MediaSessionService`, `IslandWindow`):** Prevented SMTC transient `PlaybackStatus.Changing` states from briefly mapping to `"stopped"` (which caused the Dynamic Island to vanish/fade during Spotify Pause/Play), and deduplicated `SetWindowRgn` updates with `bRedraw: false` to eliminate redraw flicker.
+
 ## [1.0.8.0] - 2026-12-02
 ### Fixed
 - **IPv4-First `SocketsHttpHandler` & 1 MB Buffer (`LyricsService`):** Fixed `.NET HttpClient` hanging on broken/blackholed IPv6 routes to `lrclib.net` by connecting over IPv4 (`AddressFamily.InterNetwork`) first with a 10s timeout and gzip/deflate decompression, and increased `MaxResponseContentBufferSize` from 256 KB to 1 MB for full search responses.

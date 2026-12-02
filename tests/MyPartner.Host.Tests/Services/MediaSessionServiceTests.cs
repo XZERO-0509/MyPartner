@@ -16,12 +16,26 @@ public sealed class MediaSessionServiceTests
     [InlineData(GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped, "stopped")]
     [InlineData(GlobalSystemMediaTransportControlsSessionPlaybackStatus.Closed, "stopped")]
     [InlineData(GlobalSystemMediaTransportControlsSessionPlaybackStatus.Opened, "stopped")]
-    [InlineData(GlobalSystemMediaTransportControlsSessionPlaybackStatus.Changing, "stopped")]
+    [InlineData(GlobalSystemMediaTransportControlsSessionPlaybackStatus.Changing, "paused")]
     public void MapPlaybackStatus_MapsAllWinRtStatesToUiContract(
         GlobalSystemMediaTransportControlsSessionPlaybackStatus status,
         string expected)
     {
         Assert.Equal(expected, MediaSessionService.MapPlaybackStatus(status));
+    }
+
+    [Fact]
+    public void MapPlaybackStatus_ChangingPreservesPreviousPlayingOrPausedState()
+    {
+        Assert.Equal(
+            "playing",
+            MediaSessionService.MapPlaybackStatus(GlobalSystemMediaTransportControlsSessionPlaybackStatus.Changing, "playing"));
+        Assert.Equal(
+            "paused",
+            MediaSessionService.MapPlaybackStatus(GlobalSystemMediaTransportControlsSessionPlaybackStatus.Changing, "paused"));
+        Assert.Equal(
+            "paused",
+            MediaSessionService.MapPlaybackStatus(GlobalSystemMediaTransportControlsSessionPlaybackStatus.Changing, "stopped"));
     }
 
     [Fact]

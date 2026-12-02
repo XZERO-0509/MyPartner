@@ -265,11 +265,15 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
         }
     }
 
-    internal static string MapPlaybackStatus(GlobalSystemMediaTransportControlsSessionPlaybackStatus status) =>
+    internal static string MapPlaybackStatus(
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus status,
+        string? previousStatus = null) =>
         status switch
         {
             GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing => "playing",
             GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused => "paused",
+            GlobalSystemMediaTransportControlsSessionPlaybackStatus.Changing =>
+                previousStatus is "playing" or "paused" ? previousStatus : "paused",
             _ => "stopped",
         };
 
@@ -641,7 +645,13 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
             }
 
             GlobalSystemMediaTransportControlsSessionPlaybackInfo playbackInfo = session.GetPlaybackInfo();
-            string status = MapPlaybackStatus(playbackInfo.PlaybackStatus);
+            string previousStatus;
+            lock (_stateLock)
+            {
+                previousStatus = _latestState.Status;
+            }
+
+            string status = MapPlaybackStatus(playbackInfo.PlaybackStatus, previousStatus);
 
             GlobalSystemMediaTransportControlsSessionMediaProperties? props = null;
             try

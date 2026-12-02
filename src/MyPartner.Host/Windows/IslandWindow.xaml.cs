@@ -43,6 +43,7 @@ internal partial class IslandWindow : Window
     private bool _externalDragCandidate;
     private long _dropGraceDeadlineTick;
     private Win32Interop.RECT _lastDropOverlayBoundsPx;
+    private string _lastRegionKey = string.Empty;
 
     private Func<IEnumerable<string>, Task>? _onFilesDroppedAsync;
 
@@ -409,16 +410,29 @@ internal partial class IslandWindow : Window
 
         if (_isFullscreenHidden || _hitRects.Count == 0 || !double.IsFinite(_currentDpiScale) || _currentDpiScale <= 0)
         {
-            nint emptyRgn = Win32Interop.CreateRectRgn(0, 0, 0, 0);
-            if (emptyRgn != 0 && Win32Interop.SetWindowRgn(_hwnd, emptyRgn, true) == 0)
+            if (string.Equals(_lastRegionKey, "EMPTY", StringComparison.Ordinal))
             {
-                _ = Win32Interop.DeleteObject(emptyRgn);
+                return;
+            }
+
+            nint emptyRgn = Win32Interop.CreateRectRgn(0, 0, 0, 0);
+            if (emptyRgn != 0)
+            {
+                if (Win32Interop.SetWindowRgn(_hwnd, emptyRgn, false) == 0)
+                {
+                    _ = Win32Interop.DeleteObject(emptyRgn);
+                }
+                else
+                {
+                    _lastRegionKey = "EMPTY";
+                }
             }
 
             return;
         }
 
-        nint combined = 0;
+        var keyBuilder = new System.Text.StringBuilder(_hitRects.Count * 24);
+        var pxRects = new List<(int Left, int Top, int Right, int Bottom, int Ellipse)>(_hitRects.Count);
         const int padPx = 2;
         for (int i = 0; i < _hitRects.Count; i++)
         {
@@ -438,6 +452,19 @@ internal partial class IslandWindow : Window
             }
 
             int ellipse = Math.Max(0, (int)Math.Round(rect.CornerRadius * _currentDpiScale * 2));
+            pxRects.Add((left, top, right, bottom, ellipse));
+            keyBuilder.Append(left).Append(',').Append(top).Append(',').Append(right).Append(',').Append(bottom).Append(',').Append(ellipse).Append(';');
+        }
+
+        string nextKey = pxRects.Count == 0 ? "EMPTY" : keyBuilder.ToString();
+        if (string.Equals(_lastRegionKey, nextKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        nint combined = 0;
+        foreach ((int left, int top, int right, int bottom, int ellipse) in pxRects)
+        {
             nint part = ellipse > 0
                 ? Win32Interop.CreateRoundRectRgn(left, top, right, bottom, ellipse, ellipse)
                 : Win32Interop.CreateRectRgn(left, top, right, bottom);
@@ -463,9 +490,16 @@ internal partial class IslandWindow : Window
             combined = Win32Interop.CreateRectRgn(0, 0, 0, 0);
         }
 
-        if (combined != 0 && Win32Interop.SetWindowRgn(_hwnd, combined, true) == 0)
+        if (combined != 0)
         {
-            _ = Win32Interop.DeleteObject(combined);
+            if (Win32Interop.SetWindowRgn(_hwnd, combined, false) == 0)
+            {
+                _ = Win32Interop.DeleteObject(combined);
+            }
+            else
+            {
+                _lastRegionKey = nextKey;
+            }
         }
     }
 
