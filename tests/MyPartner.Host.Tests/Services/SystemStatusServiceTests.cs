@@ -1,0 +1,167 @@
+using MyPartner.Host.Services;
+using Xunit;
+using FormsBatteryChargeStatus = System.Windows.Forms.BatteryChargeStatus;
+using FormsPowerLineStatus = System.Windows.Forms.PowerLineStatus;
+
+namespace MyPartner.Host.Tests.Services;
+
+public sealed class SystemStatusServiceTests
+{
+    [Fact]
+    public void ComputeCpuPercent_SubtractsIdleFromKernelAndHandlesEdgeCases()
+    {
+        // Kernel=1500 (includes Idle=1000), User=500 -> Total = 1500+500 = 2000, Busy = 2000-1000 = 1000 -> 50%
+        double fifty = SystemStatusService.ComputeCpuPercent(
+            prevIdle: 1000, prevKernel: 2000, prevUser: 1000,
+            curIdle: 2000, curKernel: 3500, curUser: 1500);
+        Assert.Equal(50.0, fifty, precision: 1);
+
+        // Zero busy time -> 0%
+        double zero = SystemStatusService.ComputeCpuPercent(
+            prevIdle: 100, prevKernel: 100, prevUser: 0,
+            curIdle: 600, curKernel: 600, curUser: 0);
+        Assert.Equal(0.0, zero, precision: 1);
+
+        // Zero delta or counter wrap -> safe 0%
+        Assert.Equal(0.0, SystemStatusService.ComputeCpuPercent(100, 200, 50, 100, 200, 50));
+        Assert.Equal(0.0, SystemStatusService.ComputeCpuPercent(500, 1000, 200, 100, 200, 50));
+    }
+
+    [Fact]
+    public void ComputeMemoryGb_CalculatesUsedAndTotalWithGuardAgainstUnderflow()
+    {
+        const ulong oneGb = 1024UL * 1024UL * 1024UL;
+        (double used, double total) = SystemStatusService.ComputeMemoryGb(16UL * oneGb, 6UL * oneGb);
+
+        Assert.Equal(10.0, used, precision: 2);
+        Assert.Equal(16.0, total, precision: 2);
+
+        (double underflowUsed, double underflowTotal) = SystemStatusService.ComputeMemoryGb(8UL * oneGb, 10UL * oneGb);
+        Assert.Equal(0.0, underflowUsed, precision: 2);
+        Assert.Equal(8.0, underflowTotal, precision: 2);
+    }
+
+    [Fact]
+    public void ComputeNetworkThroughputKbps_ComputesKilobytesPerSecondAndGuardsResets()
+    {
+        // 204800 bytes received in 2s = 100 KB/s; 51200 bytes sent in 2s = 25 KB/s.
+        (double up, double down) = SystemStatusService.ComputeNetworkThroughputKbps(
+            prevRxBytes: 1_000_000,
+            prevTxBytes: 500_000,
+            curRxBytes: 1_204_800,
+            curTxBytes: 551_200,
+            elapsedSeconds: 2.0);
+
+        Assert.Equal(25.0, up, precision: 1);
+        Assert.Equal(100.0, down, precision: 1);
+
+        // Counter reset or non-positive elapsed time yields 0 cleanly.
+        Assert.Equal((0.0, 0.0), SystemStatusService.ComputeNetworkThroughputKbps(5000, 5000, 1000, 2000, 2.0));
+        Assert.Equal((0.0, 0.0), SystemStatusService.ComputeNetworkThroughputKbps(1000, 1000, 2000, 2000, 0.0));
+    }
+
+    [Fact]
+    public void BatteryMonitorState_HandlesDesktopNoBatteryAcSwitchAndSingleLowBatteryAlert()
+    {
+        // Desktop without battery never fires battery transients.
+        var desktopState = new SystemStatusService.BatteryMonitorState();
+        var desktopInitial = SystemStatusService.EvaluateBatterySnapshot(
+            FormsPowerLineStatus.Online,
+            1.0f,
+            FormsBatteryChargeStatus.NoSystemBattery);
+        Assert.False(desktopInitial.HasBattery);
+        Assert.Null(desktopState.ProcessSample(desktopInitial));
+
+        // Laptop starts at 35% on battery -> records baseline without startup toast.
+        var laptopState = new SystemStatusService.BatteryMonitorState();
+        var baseline = SystemStatusService.EvaluateBatterySnapshot(
+            FormsPowerLineStatus.Offline,
+            0.35f,
+            FormsBatteryChargeStatus.Low);
+        Assert.True(baseline.HasBattery);
+        Assert.False(baseline.IsCharging);
+        Assert.Equal(35, baseline.BatteryPercent);
+        Assert.Null(laptopState.ProcessSample(baseline));
+
+        // Drops to 20% -> emits low-battery HUD once.
+        TransientHudPayload? low20 = laptopState.ProcessSample(
+            SystemStatusService.EvaluateBatterySnapshot(FormsPowerLineStatus.Offline, 0.20f, FormsBatteryChargeStatus.Low));
+        Assert.NotNull(low20);
+        Assert.Equal("battery", low20!.Kind);
+        Assert.False(low20.Charging);
+        Assert.Contains("20%", low20.Label);
+
+        // Further drop to 19% or brief bump to 21% -> does NOT re-emit low-battery spam.
+        Assert.Null(laptopState.ProcessSample(
+            SystemStatusService.EvaluateBatterySnapshot(FormsPowerLineStatus.Offline, 0.19f, FormsBatteryChargeStatus.Low)));
+        Assert.Null(laptopState.ProcessSample(
+            SystemStatusService.EvaluateBatterySnapshot(FormsPowerLineStatus.Offline, 0.21f, FormsBatteryChargeStatus.Low)));
+        Assert.Null(laptopState.ProcessSample(
+            SystemStatusService.EvaluateBatterySnapshot(FormsPowerLineStatus.Offline, 0.20f, FormsBatteryChargeStatus.Low)));
+
+        // Plugging in AC emits charging switch HUD and resets low-battery latch.
+        TransientHudPayload? acPlugged = laptopState.ProcessSample(
+            SystemStatusService.EvaluateBatterySnapshot(FormsPowerLineStatus.Online, 0.20f, FormsBatteryChargeStatus.Charging));
+        Assert.NotNull(acPlugged);
+        Assert.True(acPlugged!.Charging);
+    }
+
+    [Fact]
+    public void FormatBluetoothHudItem_FormatsConnectBatteryAndDisconnectPayloads()
+    {
+        TransientHudPayload connectedWithBattery = SystemStatusService.FormatBluetoothHudItem("AirPods Pro", isConnected: true, batteryPercent: 85);
+        Assert.Equal("bluetooth", connectedWithBattery.Kind);
+        Assert.Equal("AirPods Pro", connectedWithBattery.DeviceName);
+        Assert.Equal("Connected · 85%", connectedWithBattery.Label);
+        Assert.Equal(0.85, connectedWithBattery.Value!.Value, precision: 2);
+
+        TransientHudPayload connectedNoBattery = SystemStatusService.FormatBluetoothHudItem("MX Master 3S", isConnected: true, batteryPercent: null);
+        Assert.Equal("MX Master 3S", connectedNoBattery.DeviceName);
+        Assert.Equal("Connected", connectedNoBattery.Label);
+        Assert.Null(connectedNoBattery.Value);
+
+        TransientHudPayload disconnected = SystemStatusService.FormatBluetoothHudItem("AirPods Pro", isConnected: false, batteryPercent: 85);
+        Assert.Equal("Disconnected", disconnected.Label);
+        Assert.Null(disconnected.Value);
+    }
+
+    [Theory]
+    [InlineData(FormsPowerLineStatus.Offline, 0.85f, FormsBatteryChargeStatus.High, true, false, 85)]
+    [InlineData(FormsPowerLineStatus.Offline, 0.15f, FormsBatteryChargeStatus.Low, true, false, 15)]
+    [InlineData(FormsPowerLineStatus.Offline, 0.04f, FormsBatteryChargeStatus.Critical, true, false, 4)]
+    [InlineData(FormsPowerLineStatus.Online, 0.62f, FormsBatteryChargeStatus.Charging, true, true, 62)]
+    [InlineData(FormsPowerLineStatus.Online, 1.0f, FormsBatteryChargeStatus.NoSystemBattery, false, true, 100)]
+    [InlineData(FormsPowerLineStatus.Online, 1.0f, FormsBatteryChargeStatus.Unknown, false, true, 100)]
+    public void EvaluateBatterySnapshot_HandlesAllWindowsBatteryFlags(
+        FormsPowerLineStatus line,
+        float pct,
+        FormsBatteryChargeStatus flags,
+        bool expectedHasBattery,
+        bool expectedCharging,
+        int expectedPct)
+    {
+        SystemStatusService.BatterySnapshot snap = SystemStatusService.EvaluateBatterySnapshot(line, pct, flags);
+        Assert.Equal(expectedHasBattery, snap.HasBattery);
+        Assert.Equal(expectedCharging, snap.IsCharging);
+        Assert.Equal(expectedPct, snap.BatteryPercent);
+    }
+
+    [Fact]
+    public void PublishCurrentState_EmitsValidSystemPulseSnapshot()
+    {
+        List<(string Type, object Payload)> pushes = [];
+        using var service = new SystemStatusService((t, p) => pushes.Add((t, p)));
+
+        service.PublishCurrentState();
+
+        Assert.Single(pushes);
+        Assert.Equal("system:pulse", pushes[0].Type);
+        SystemPulsePayload pulse = Assert.IsType<SystemPulsePayload>(pushes[0].Payload);
+        Assert.InRange(pulse.CpuPercent, 0.0, 100.0);
+        Assert.True(pulse.RamTotalGb >= 0.0);
+        Assert.True(pulse.RamUsedGb >= 0.0);
+        Assert.InRange(pulse.BatteryPercent, 0, 100);
+        Assert.True(pulse.NetUpKbps >= 0.0);
+        Assert.True(pulse.NetDownKbps >= 0.0);
+    }
+}

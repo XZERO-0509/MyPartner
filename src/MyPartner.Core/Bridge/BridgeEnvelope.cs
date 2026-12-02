@@ -159,6 +159,14 @@ public interface IDisplayBrightnessService
 }
 
 /// <summary>
+/// Optional capability interface allowing display brightness implementations to report hardware support.
+/// </summary>
+public interface IDisplayBrightnessCapabilities
+{
+    bool IsBrightnessSupported { get; }
+}
+
+/// <summary>
 /// Native File Shelf shell interactions (drag-out, safe open/reveal, file picker).
 /// </summary>
 public interface IFileShelfActions

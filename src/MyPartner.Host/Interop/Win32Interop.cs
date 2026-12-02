@@ -32,6 +32,10 @@ internal static class Win32Interop
 
     internal const int VK_LBUTTON = 0x01;
     internal const int VK_RBUTTON = 0x02;
+    internal const int VK_CAPITAL = 0x14;
+
+    internal const uint REG_NOTIFY_CHANGE_NAME = 0x00000001;
+    internal const uint REG_NOTIFY_CHANGE_LAST_SET = 0x00000004;
 
     internal const uint MOD_ALT = 0x0001;
     internal const uint MOD_CONTROL = 0x0002;
@@ -124,6 +128,38 @@ internal static class Win32Interop
         QUNS_APP = 7,
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct FILETIME
+    {
+        public uint dwLowDateTime;
+        public uint dwHighDateTime;
+
+        public readonly ulong ToUInt64() => ((ulong)dwHighDateTime << 32) | dwLowDateTime;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MEMORYSTATUSEX
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    internal struct PHYSICAL_MONITOR
+    {
+        public nint hPhysicalMonitor;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string szPhysicalMonitorDescription;
+    }
+
     internal delegate bool MonitorEnumProc(nint hMonitor, nint hdcMonitor, ref RECT lprcMonitor, nint dwData);
 
     [DllImport("dwmapi.dll", ExactSpelling = true)]
@@ -156,6 +192,9 @@ internal static class Win32Interop
 
     [DllImport("user32.dll", ExactSpelling = true)]
     internal static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    internal static extern short GetKeyState(int nVirtKey);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     internal static extern nint GetForegroundWindow();
@@ -214,6 +253,69 @@ internal static class Win32Interop
     [DllImport("user32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool DestroyIcon(nint hIcon);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetSystemTimes(
+        out FILETIME lpIdleTime,
+        out FILETIME lpKernelTime,
+        out FILETIME lpUserTime);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+    [DllImport("advapi32.dll", ExactSpelling = true)]
+    internal static extern int RegNotifyChangeKeyValue(
+        nint hKey,
+        [MarshalAs(UnmanagedType.Bool)] bool bWatchSubtree,
+        uint dwNotifyFilter,
+        nint hEvent,
+        [MarshalAs(UnmanagedType.Bool)] bool fAsynchronous);
+
+    [DllImport("dxva2.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(
+        nint hMonitor,
+        out uint pdwNumberOfPhysicalMonitors);
+
+    [DllImport("dxva2.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetPhysicalMonitorsFromHMONITOR(
+        nint hMonitor,
+        uint dwPhysicalMonitorArraySize,
+        [Out] PHYSICAL_MONITOR[] pPhysicalMonitorArray);
+
+    [DllImport("dxva2.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool DestroyPhysicalMonitors(
+        uint dwPhysicalMonitorArraySize,
+        [In] PHYSICAL_MONITOR[] pPhysicalMonitorArray);
+
+    [DllImport("dxva2.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetMonitorBrightness(
+        nint hMonitor,
+        out uint pdwMinimumBrightness,
+        out uint pdwCurrentBrightness,
+        out uint pdwMaximumBrightness);
+
+    [DllImport("dxva2.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetMonitorBrightness(
+        nint hMonitor,
+        uint dwNewBrightness);
+
+    [DllImport("ole32.dll", ExactSpelling = true)]
+    internal static extern int CoSetProxyBlanket(
+        [MarshalAs(UnmanagedType.IUnknown)] object pProxy,
+        uint dwAuthnSvc,
+        uint dwAuthzSvc,
+        nint pServerPrincName,
+        uint dwAuthnLevel,
+        uint dwImpLevel,
+        nint pAuthInfo,
+        uint dwCapabilities);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
     private static extern nint GetWindowLongPtr64(nint hWnd, int nIndex);

@@ -38,6 +38,10 @@ public partial class App : WpfApplication
     private TrayIconManager? _trayIconManager;
     private FullscreenDetector? _fullscreenDetector;
     private GlobalHotkeyManager? _hotkeyManager;
+    private MediaSessionService? _mediaSessionService;
+    private AudioBrightnessService? _audioBrightnessService;
+    private SystemStatusService? _systemStatusService;
+    private PrivacyIndicatorService? _privacyIndicatorService;
 
     private IReadOnlyList<DisplayMonitorInfo> _monitors = [];
     private DisplayMonitorInfo? _targetMonitor;
@@ -92,6 +96,18 @@ public partial class App : WpfApplication
 
         _hotkeyManager?.Dispose();
         _hotkeyManager = null;
+
+        _mediaSessionService?.Dispose();
+        _mediaSessionService = null;
+
+        _audioBrightnessService?.Dispose();
+        _audioBrightnessService = null;
+
+        _systemStatusService?.Dispose();
+        _systemStatusService = null;
+
+        _privacyIndicatorService?.Dispose();
+        _privacyIndicatorService = null;
 
         _fullscreenDetector?.Dispose();
         _fullscreenDetector = null;
@@ -177,6 +193,15 @@ public partial class App : WpfApplication
             systemWindowActions: systemActions,
             clipboardImagesDir: storagePaths.ClipboardImagesDir);
 
+        _mediaSessionService = new MediaSessionService(PostToIslandSafely);
+        _audioBrightnessService = new AudioBrightnessService(PostToIslandSafely);
+        _systemStatusService = new SystemStatusService(PostToIslandSafely);
+        _privacyIndicatorService = new PrivacyIndicatorService(PostToIslandSafely);
+
+        dispatcher.BindMediaControlService(_mediaSessionService);
+        dispatcher.BindAudioControlService(_audioBrightnessService);
+        dispatcher.BindDisplayBrightnessService(_audioBrightnessService);
+
         Volatile.Write(ref _monitors, MonitorHelper.EnumerateMonitors());
         _coordinator = new HostSessionCoordinator(
             dispatcher,
@@ -218,6 +243,10 @@ public partial class App : WpfApplication
             onQuit: () => Shutdown(0));
 
         ApplySettingsToHost(_currentSettings);
+        _mediaSessionService.Start();
+        _audioBrightnessService.Start();
+        _systemStatusService.Start();
+        _privacyIndicatorService.Start();
         _fullscreenDetector.Start();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
@@ -235,6 +264,9 @@ public partial class App : WpfApplication
 
                 object bootstrap = await _coordinator.BuildBootstrapPayloadAsync();
                 _islandWindow?.PostPushMessage("app:bootstrap", bootstrap);
+                _mediaSessionService?.PublishCurrentState();
+                _privacyIndicatorService?.PublishCurrentState();
+                _systemStatusService?.PublishCurrentState();
                 if (_fullscreenDetector?.IsFullscreen == true)
                 {
                     _islandWindow?.PostPushMessage("fullscreen:state", new { isFullscreen = true });
@@ -336,6 +368,12 @@ public partial class App : WpfApplication
 
         _ = _hotkeyManager?.RegisterBindings(settings.ToHotkeyBindings());
         _trayIconManager?.UpdateState(_isManuallyHidden, settings.DndMode, settings.PrivacyMode);
+
+        _mediaSessionService?.UpdateSettings(settings);
+        _audioBrightnessService?.UpdateSettings(settings);
+        _audioBrightnessService?.SetTargetMonitorHandle(_targetMonitor?.Handle ?? nint.Zero);
+        _systemStatusService?.UpdateSettings(settings);
+        _privacyIndicatorService?.UpdateSettings(settings);
     }
 
     private void UpdateExcludedHandles()
@@ -378,6 +416,7 @@ public partial class App : WpfApplication
             _targetMonitor = MonitorHelper.SelectTargetMonitor(monitors, _currentSettings.TargetMonitorId);
             _islandWindow?.ApplyMonitorPlacement(_targetMonitor, _currentSettings.ScalePercent);
             _fullscreenDetector?.SetTargetMonitor(_targetMonitor);
+            _audioBrightnessService?.SetTargetMonitorHandle(_targetMonitor?.Handle ?? nint.Zero);
 
             if (_coordinator is not null)
             {
@@ -455,6 +494,22 @@ public partial class App : WpfApplication
 
                 break;
         }
+    }
+
+    private void PostToIslandSafely(string type, object payload)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(() => PostToIslandSafely(type, payload));
+            return;
+        }
+
+        _islandWindow?.PostPushMessage(type, payload);
     }
 
     private void RunGuardedAsync(Func<Task> asyncAction)

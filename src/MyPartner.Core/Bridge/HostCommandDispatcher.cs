@@ -283,7 +283,8 @@ public sealed class HostCommandDispatcher
         }
 
         await _displayBrightnessService.SetBrightnessAsync(brightness, cancellationToken).ConfigureAwait(false);
-        return BridgeResponse.Success(envelope.Id, envelope.Type, new { brightness });
+        bool supported = _displayBrightnessService is not IDisplayBrightnessCapabilities caps || caps.IsBrightnessSupported;
+        return BridgeResponse.Success(envelope.Id, envelope.Type, new { brightness, supported });
     }
 
     private async Task<BridgeResponse> HandleShelfCommandAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)

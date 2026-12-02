@@ -1,0 +1,1067 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+using MyPartner.Host.Interop;
+using Windows.Devices.Enumeration;
+using FormsBatteryChargeStatus = System.Windows.Forms.BatteryChargeStatus;
+using FormsPowerLineStatus = System.Windows.Forms.PowerLineStatus;
+using FormsPowerStatus = System.Windows.Forms.PowerStatus;
+using FormsSystemInformation = System.Windows.Forms.SystemInformation;
+
+namespace MyPartner.Host.Services;
+
+/// <summary>
+/// Monitors battery/AC power status, Bluetooth device connect/disconnect events, Caps Lock &amp; microphone
+/// mute key-state changes (<c>hud:transient</c>), and lightweight 2-second CPU/RAM/Battery/Network telemetry
+/// (<c>system:pulse</c>).
+/// </summary>
+internal sealed class SystemStatusService : IDisposable
+{
+    private const string BluetoothBatteryPropertyKey = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
+    private const string IsConnectedPropertyKey = "System.Devices.Aep.IsConnected";
+    private const string ContainerIdPropertyKey = "System.Devices.Aep.ContainerId";
+    private const string BluetoothAqsFilter =
+        "(System.Devices.Aep.ProtocolId:=\"{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}\" OR " +
+        "System.Devices.Aep.ProtocolId:=\"{bb7bb05e-5972-42b5-94fc-76eaa7084d49}\") AND " +
+        "System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#True";
+
+    private readonly Action<string, object> _pushToIsland;
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly CancellationToken _lifeToken;
+    private readonly object _stateLock = new();
+    private readonly BatteryMonitorState _batteryState = new();
+    private readonly Dictionary<string, BluetoothDeviceState> _bluetoothDevices = new(StringComparer.OrdinalIgnoreCase);
+
+    private CoreAudioEndpointClient? _captureAudioClient;
+    private DeviceWatcher? _bluetoothWatcher;
+    private bool _bluetoothInitialEnumerationDone;
+    private bool _powerEventsSubscribed;
+
+    private bool _systemHudEnabled = true;
+    private bool _started;
+    private bool _disposed;
+
+    private bool _lastCapsLock;
+    private bool _hasCapsBaseline;
+    private bool _lastMicMuted;
+    private bool _hasMicBaseline;
+
+    private bool _hasCpuBaseline;
+    private ulong _prevIdleTicks;
+    private ulong _prevKernelTicks;
+    private ulong _prevUserTicks;
+
+    private bool _hasNetBaseline;
+    private long _prevRxBytes;
+    private long _prevTxBytes;
+    private long _prevNetTimestamp;
+
+    private SystemPulsePayload? _latestPulse;
+    private Task? _pulseLoopTask;
+    private Task? _keyPollTask;
+
+    public SystemStatusService(Action<string, object> pushToIsland)
+    {
+        _pushToIsland = pushToIsland ?? throw new ArgumentNullException(nameof(pushToIsland));
+        _lifeToken = _disposeCts.Token;
+    }
+
+    public void Start()
+    {
+        lock (_stateLock)
+        {
+            if (_disposed || _started)
+            {
+                return;
+            }
+
+            _started = true;
+        }
+
+        // Baseline Caps Lock without emitting a startup toast.
+        _lastCapsLock = IsCapsLockOn();
+        _hasCapsBaseline = true;
+
+        // Baseline Battery without emitting a startup toast.
+        BatterySnapshot initialBattery = ReadCurrentBatterySnapshot();
+        _ = _batteryState.ProcessSample(initialBattery);
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        _powerEventsSubscribed = true;
+
+        // Baseline CPU & Network counters so first pulse sample is accurate.
+        if (TryReadSystemTimes(out ulong idle, out ulong kernel, out ulong user))
+        {
+            _prevIdleTicks = idle;
+            _prevKernelTicks = kernel;
+            _prevUserTicks = user;
+            _hasCpuBaseline = true;
+        }
+
+        (long rx, long tx) = ReadTotalNetworkBytes();
+        _prevRxBytes = rx;
+        _prevTxBytes = tx;
+        _prevNetTimestamp = Stopwatch.GetTimestamp();
+        _hasNetBaseline = true;
+
+        StartMicMuteMonitor();
+        StartBluetoothWatcher();
+
+        _keyPollTask = RunCapsLockLoopAsync(_lifeToken);
+        _pulseLoopTask = RunSystemPulseLoopAsync(_lifeToken);
+    }
+
+    public void UpdateSettings(HostSettingsSnapshot settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _systemHudEnabled = settings.SystemHudEnabled;
+        }
+    }
+
+    public void PublishCurrentState()
+    {
+        SystemPulsePayload? snapshot;
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            snapshot = _latestPulse;
+        }
+
+        snapshot ??= SampleSystemPulse();
+        SafePush("system:pulse", snapshot);
+    }
+
+    internal static double ComputeCpuPercent(
+        ulong prevIdle,
+        ulong prevKernel,
+        ulong prevUser,
+        ulong curIdle,
+        ulong curKernel,
+        ulong curUser)
+    {
+        if (curIdle < prevIdle || curKernel < prevKernel || curUser < prevUser)
+        {
+            return 0.0;
+        }
+
+        ulong idleDelta = curIdle - prevIdle;
+        ulong kernelDelta = curKernel - prevKernel;
+        ulong userDelta = curUser - prevUser;
+        ulong totalDelta = kernelDelta + userDelta;
+
+        if (totalDelta == 0)
+        {
+            return 0.0;
+        }
+
+        // Windows GetSystemTimes lpKernelTime includes lpIdleTime.
+        ulong busyDelta = totalDelta > idleDelta ? totalDelta - idleDelta : 0;
+        double pct = (busyDelta * 100.0) / totalDelta;
+        return Math.Round(Math.Clamp(pct, 0.0, 100.0), 1);
+    }
+
+    internal static (double UsedGb, double TotalGb) ComputeMemoryGb(ulong totalPhysBytes, ulong availPhysBytes)
+    {
+        const double bytesPerGb = 1024.0 * 1024.0 * 1024.0;
+        double totalGb = Math.Round(totalPhysBytes / bytesPerGb, 2);
+        ulong usedBytes = totalPhysBytes >= availPhysBytes ? totalPhysBytes - availPhysBytes : 0;
+        double usedGb = Math.Round(usedBytes / bytesPerGb, 2);
+        return (usedGb, totalGb);
+    }
+
+    internal static (double UpKbps, double DownKbps) ComputeNetworkThroughputKbps(
+        long prevRxBytes,
+        long prevTxBytes,
+        long curRxBytes,
+        long curTxBytes,
+        double elapsedSeconds)
+    {
+        if (elapsedSeconds <= 0)
+        {
+            return (0.0, 0.0);
+        }
+
+        double upKbps = curTxBytes >= prevTxBytes
+            ? (curTxBytes - prevTxBytes) / 1024.0 / elapsedSeconds
+            : 0.0;
+        double downKbps = curRxBytes >= prevRxBytes
+            ? (curRxBytes - prevRxBytes) / 1024.0 / elapsedSeconds
+            : 0.0;
+
+        return (Math.Round(Math.Max(0.0, upKbps), 1), Math.Round(Math.Max(0.0, downKbps), 1));
+    }
+
+    internal static BatterySnapshot EvaluateBatterySnapshot(
+        FormsPowerLineStatus powerLineStatus,
+        float batteryLifePercent,
+        FormsBatteryChargeStatus chargeStatus)
+    {
+        bool hasBattery = chargeStatus != FormsBatteryChargeStatus.Unknown &&
+                          (chargeStatus & FormsBatteryChargeStatus.NoSystemBattery) == 0;
+
+        bool isCharging = powerLineStatus == FormsPowerLineStatus.Online ||
+                          (chargeStatus & FormsBatteryChargeStatus.Charging) != 0;
+
+        if (!hasBattery)
+        {
+            return new BatterySnapshot(HasBattery: false, IsCharging: true, BatteryPercent: 100);
+        }
+
+        double safePct = double.IsFinite(batteryLifePercent) ? batteryLifePercent * 100.0 : 100.0;
+        int batteryPercent = Math.Clamp((int)Math.Round(safePct), 0, 100);
+        return new BatterySnapshot(HasBattery: true, IsCharging: isCharging, BatteryPercent: batteryPercent);
+    }
+
+    internal static TransientHudPayload FormatBluetoothHudItem(string deviceName, bool isConnected, int? batteryPercent)
+    {
+        string safeName = string.IsNullOrWhiteSpace(deviceName) ? "Bluetooth Device" : deviceName.Trim();
+        if (!isConnected)
+        {
+            return new TransientHudPayload(
+                Kind: "bluetooth",
+                Label: "Disconnected",
+                DeviceName: safeName);
+        }
+
+        if (batteryPercent is >= 0 and <= 100)
+        {
+            return new TransientHudPayload(
+                Kind: "bluetooth",
+                Label: $"Connected · {batteryPercent.Value}%",
+                Value: Math.Round(batteryPercent.Value / 100.0, 2),
+                DeviceName: safeName);
+        }
+
+        return new TransientHudPayload(
+            Kind: "bluetooth",
+            Label: "Connected",
+            DeviceName: safeName);
+    }
+
+    private void StartMicMuteMonitor()
+    {
+        try
+        {
+            var client = new CoreAudioEndpointClient(EDataFlow.Capture, ERole.Multimedia);
+            client.VolumeChanged += OnCaptureVolumeChanged;
+            client.DefaultDeviceChanged += OnDefaultCaptureDeviceChanged;
+
+            if (client.Initialize() && client.TryGetVolumeState(out _, out bool muted))
+            {
+                lock (_stateLock)
+                {
+                    _lastMicMuted = muted;
+                    _hasMicBaseline = true;
+                }
+            }
+
+            lock (_stateLock)
+            {
+                if (_disposed)
+                {
+                    client.Dispose();
+                    return;
+                }
+
+                _captureAudioClient = client;
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"SystemStatusService mic monitor init failed: {ex.Message}");
+        }
+    }
+
+    private void StartBluetoothWatcher()
+    {
+        try
+        {
+            string[] requestedProps =
+            [
+                IsConnectedPropertyKey,
+                ContainerIdPropertyKey,
+                BluetoothBatteryPropertyKey,
+            ];
+
+            DeviceWatcher watcher = DeviceInformation.CreateWatcher(
+                BluetoothAqsFilter,
+                requestedProps,
+                DeviceInformationKind.AssociationEndpoint);
+
+            watcher.Added += OnBluetoothDeviceAdded;
+            watcher.Updated += OnBluetoothDeviceUpdated;
+            watcher.Removed += OnBluetoothDeviceRemoved;
+            watcher.EnumerationCompleted += OnBluetoothEnumerationCompleted;
+
+            lock (_stateLock)
+            {
+                if (_disposed)
+                {
+                    UnhookBluetoothWatcher(watcher);
+                    return;
+                }
+
+                _bluetoothWatcher = watcher;
+            }
+
+            watcher.Start();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Bluetooth DeviceWatcher unavailable: {ex.Message}");
+        }
+    }
+
+    private void OnBluetoothEnumerationCompleted(DeviceWatcher sender, object args)
+    {
+        lock (_stateLock)
+        {
+            _bluetoothInitialEnumerationDone = true;
+        }
+    }
+
+    private void OnBluetoothDeviceAdded(DeviceWatcher sender, DeviceInformation deviceInfo)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            bool isConnected = TryGetPropertyBool(deviceInfo.Properties, IsConnectedPropertyKey) ?? false;
+            Guid? containerId = TryGetPropertyGuid(deviceInfo.Properties, ContainerIdPropertyKey);
+            int? batteryPct = TryGetPropertyByteInt(deviceInfo.Properties, BluetoothBatteryPropertyKey);
+            string name = string.IsNullOrWhiteSpace(deviceInfo.Name) ? "Bluetooth Device" : deviceInfo.Name.Trim();
+
+            bool shouldNotify;
+            lock (_stateLock)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _bluetoothDevices[deviceInfo.Id] = new BluetoothDeviceState(name, isConnected, containerId);
+                shouldNotify = _bluetoothInitialEnumerationDone && isConnected && _systemHudEnabled;
+            }
+
+            if (shouldNotify)
+            {
+                _ = EmitBluetoothHudWithBatteryLookupAsync(name, isConnected: true, batteryPct, containerId, _lifeToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Bluetooth Added handler failed: {ex.Message}");
+        }
+    }
+
+    private void OnBluetoothDeviceUpdated(DeviceWatcher sender, DeviceInformationUpdate deviceUpdate)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            bool? nextConnected = TryGetPropertyBool(deviceUpdate.Properties, IsConnectedPropertyKey);
+            int? batteryPct = TryGetPropertyByteInt(deviceUpdate.Properties, BluetoothBatteryPropertyKey);
+            Guid? updatedContainer = TryGetPropertyGuid(deviceUpdate.Properties, ContainerIdPropertyKey);
+
+            string? notifyName = null;
+            bool notifyConnected = false;
+            Guid? containerId = null;
+
+            lock (_stateLock)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                if (!_bluetoothDevices.TryGetValue(deviceUpdate.Id, out BluetoothDeviceState? existing))
+                {
+                    return;
+                }
+
+                Guid? effectiveContainer = updatedContainer ?? existing.ContainerId;
+                if (nextConnected.HasValue && nextConnected.Value != existing.IsConnected)
+                {
+                    _bluetoothDevices[deviceUpdate.Id] = existing with
+                    {
+                        IsConnected = nextConnected.Value,
+                        ContainerId = effectiveContainer,
+                    };
+
+                    if (_bluetoothInitialEnumerationDone && _systemHudEnabled)
+                    {
+                        notifyName = existing.Name;
+                        notifyConnected = nextConnected.Value;
+                        containerId = effectiveContainer;
+                    }
+                }
+                else if (effectiveContainer != existing.ContainerId)
+                {
+                    _bluetoothDevices[deviceUpdate.Id] = existing with { ContainerId = effectiveContainer };
+                }
+            }
+
+            if (notifyName is not null)
+            {
+                _ = EmitBluetoothHudWithBatteryLookupAsync(notifyName, notifyConnected, batteryPct, containerId, _lifeToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Bluetooth Updated handler failed: {ex.Message}");
+        }
+    }
+
+    private void OnBluetoothDeviceRemoved(DeviceWatcher sender, DeviceInformationUpdate deviceUpdate)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            string? notifyName = null;
+            lock (_stateLock)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                if (_bluetoothDevices.Remove(deviceUpdate.Id, out BluetoothDeviceState? existing) &&
+                    existing.IsConnected &&
+                    _bluetoothInitialEnumerationDone &&
+                    _systemHudEnabled)
+                {
+                    notifyName = existing.Name;
+                }
+            }
+
+            if (notifyName is not null)
+            {
+                SafePush("hud:transient", FormatBluetoothHudItem(notifyName, isConnected: false, batteryPercent: null));
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Bluetooth Removed handler failed: {ex.Message}");
+        }
+    }
+
+    private async Task EmitBluetoothHudWithBatteryLookupAsync(
+        string deviceName,
+        bool isConnected,
+        int? inlineBatteryPct,
+        Guid? containerId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            int? batteryPct = inlineBatteryPct;
+            if (isConnected && !batteryPct.HasValue && containerId.HasValue)
+            {
+                batteryPct = await TryLookupContainerBatteryPercentAsync(containerId.Value, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (_disposed || cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            bool hudEnabled;
+            lock (_stateLock)
+            {
+                hudEnabled = _systemHudEnabled;
+            }
+
+            if (hudEnabled)
+            {
+                SafePush("hud:transient", FormatBluetoothHudItem(deviceName, isConnected, batteryPct));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown.
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Bluetooth battery lookup failed: {ex.Message}");
+        }
+    }
+
+    private static async Task<int?> TryLookupContainerBatteryPercentAsync(Guid containerId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            string selector = $"System.Devices.ContainerId:=\"{containerId:B}\"";
+            DeviceInformationCollection devices = await DeviceInformation
+                .FindAllAsync(selector, [BluetoothBatteryPropertyKey], DeviceInformationKind.Device)
+                .AsTask(cancellationToken)
+                .ConfigureAwait(false);
+
+            foreach (DeviceInformation dev in devices)
+            {
+                int? pct = TryGetPropertyByteInt(dev.Properties, BluetoothBatteryPropertyKey);
+                if (pct.HasValue)
+                {
+                    return pct.Value;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException or InvalidOperationException)
+        {
+            // Best-effort battery lookup only.
+        }
+
+        return null;
+    }
+
+    private void OnCaptureVolumeChanged(CoreAudioVolumeNotification notification)
+    {
+        TransientHudPayload? hudToEmit = null;
+
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (_hasMicBaseline && _lastMicMuted != notification.IsMuted && _systemHudEnabled)
+            {
+                hudToEmit = new TransientHudPayload(
+                    Kind: "keyState",
+                    Label: notification.IsMuted ? "Mic Muted" : "Mic Unmuted",
+                    Muted: notification.IsMuted);
+            }
+
+            _lastMicMuted = notification.IsMuted;
+            _hasMicBaseline = true;
+        }
+
+        if (hudToEmit is not null)
+        {
+            SafePush("hud:transient", hudToEmit);
+        }
+    }
+
+    private void OnDefaultCaptureDeviceChanged()
+    {
+        CoreAudioEndpointClient? client;
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            client = _captureAudioClient;
+        }
+
+        if (client is not null && client.TryGetVolumeState(out _, out bool muted))
+        {
+            lock (_stateLock)
+            {
+                _lastMicMuted = muted;
+                _hasMicBaseline = true;
+            }
+        }
+    }
+
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (_disposed || e.Mode != PowerModes.StatusChange)
+        {
+            return;
+        }
+
+        CheckBatteryAndEmitTransient();
+    }
+
+    private void CheckBatteryAndEmitTransient()
+    {
+        try
+        {
+            BatterySnapshot snapshot = ReadCurrentBatterySnapshot();
+            TransientHudPayload? hud;
+            bool hudEnabled;
+
+            lock (_stateLock)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                hud = _batteryState.ProcessSample(snapshot);
+                hudEnabled = _systemHudEnabled;
+            }
+
+            if (hud is not null && hudEnabled)
+            {
+                SafePush("hud:transient", hud);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Battery check failed: {ex.Message}");
+        }
+    }
+
+    private async Task RunCapsLockLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(125));
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                bool current = IsCapsLockOn();
+                TransientHudPayload? hud = null;
+
+                lock (_stateLock)
+                {
+                    if (_disposed)
+                    {
+                        break;
+                    }
+
+                    if (_hasCapsBaseline && current != _lastCapsLock && _systemHudEnabled)
+                    {
+                        hud = new TransientHudPayload(
+                            Kind: "keyState",
+                            Label: current ? "Caps Lock On" : "Caps Lock Off");
+                    }
+
+                    _lastCapsLock = current;
+                    _hasCapsBaseline = true;
+                }
+
+                if (hud is not null)
+                {
+                    SafePush("hud:transient", hud);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown.
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"CapsLock monitor failed: {ex.Message}");
+        }
+    }
+
+    private async Task RunSystemPulseLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            // Short initial settle so first emitted pulse has non-zero CPU/network delta immediately.
+            await Task.Delay(TimeSpan.FromMilliseconds(350), cancellationToken).ConfigureAwait(false);
+            EmitPulseAndCheckBattery();
+
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                EmitPulseAndCheckBattery();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown.
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"SystemPulse loop failed: {ex.Message}");
+        }
+    }
+
+    private void EmitPulseAndCheckBattery()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        CheckBatteryAndEmitTransient();
+        SystemPulsePayload pulse = SampleSystemPulse();
+        SafePush("system:pulse", pulse);
+    }
+
+    private SystemPulsePayload SampleSystemPulse()
+    {
+        double cpuPercent = 0.0;
+        if (TryReadSystemTimes(out ulong curIdle, out ulong curKernel, out ulong curUser))
+        {
+            lock (_stateLock)
+            {
+                if (_hasCpuBaseline)
+                {
+                    cpuPercent = ComputeCpuPercent(
+                        _prevIdleTicks,
+                        _prevKernelTicks,
+                        _prevUserTicks,
+                        curIdle,
+                        curKernel,
+                        curUser);
+                }
+
+                _prevIdleTicks = curIdle;
+                _prevKernelTicks = curKernel;
+                _prevUserTicks = curUser;
+                _hasCpuBaseline = true;
+            }
+        }
+
+        (double ramUsedGb, double ramTotalGb) = ReadMemoryUsageGb();
+        BatterySnapshot battery = ReadCurrentBatterySnapshot();
+
+        (long curRx, long curTx) = ReadTotalNetworkBytes();
+        long nowTimestamp = Stopwatch.GetTimestamp();
+        double netUpKbps = 0.0;
+        double netDownKbps = 0.0;
+
+        lock (_stateLock)
+        {
+            if (_hasNetBaseline)
+            {
+                double elapsedSec = (double)(nowTimestamp - _prevNetTimestamp) / Stopwatch.Frequency;
+                (netUpKbps, netDownKbps) = ComputeNetworkThroughputKbps(
+                    _prevRxBytes,
+                    _prevTxBytes,
+                    curRx,
+                    curTx,
+                    elapsedSec);
+            }
+
+            _prevRxBytes = curRx;
+            _prevTxBytes = curTx;
+            _prevNetTimestamp = nowTimestamp;
+            _hasNetBaseline = true;
+        }
+
+        var payload = new SystemPulsePayload(
+            CpuPercent: cpuPercent,
+            RamUsedGb: ramUsedGb,
+            RamTotalGb: ramTotalGb,
+            BatteryPercent: battery.BatteryPercent,
+            IsCharging: battery.IsCharging,
+            NetUpKbps: netUpKbps,
+            NetDownKbps: netDownKbps);
+
+        lock (_stateLock)
+        {
+            _latestPulse = payload;
+        }
+
+        return payload;
+    }
+
+    private static bool IsCapsLockOn() =>
+        (Win32Interop.GetKeyState(Win32Interop.VK_CAPITAL) & 0x0001) != 0;
+
+    private static BatterySnapshot ReadCurrentBatterySnapshot()
+    {
+        try
+        {
+            FormsPowerStatus status = FormsSystemInformation.PowerStatus;
+            return EvaluateBatterySnapshot(status.PowerLineStatus, status.BatteryLifePercent, status.BatteryChargeStatus);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"PowerStatus read failed: {ex.Message}");
+            return new BatterySnapshot(HasBattery: false, IsCharging: true, BatteryPercent: 100);
+        }
+    }
+
+    private static bool TryReadSystemTimes(out ulong idle, out ulong kernel, out ulong user)
+    {
+        if (Win32Interop.GetSystemTimes(out Win32Interop.FILETIME ftIdle, out Win32Interop.FILETIME ftKernel, out Win32Interop.FILETIME ftUser))
+        {
+            idle = ftIdle.ToUInt64();
+            kernel = ftKernel.ToUInt64();
+            user = ftUser.ToUInt64();
+            return true;
+        }
+
+        idle = 0;
+        kernel = 0;
+        user = 0;
+        return false;
+    }
+
+    private static (double UsedGb, double TotalGb) ReadMemoryUsageGb()
+    {
+        var mem = new Win32Interop.MEMORYSTATUSEX
+        {
+            dwLength = (uint)Marshal.SizeOf<Win32Interop.MEMORYSTATUSEX>(),
+        };
+
+        return Win32Interop.GlobalMemoryStatusEx(ref mem)
+            ? ComputeMemoryGb(mem.ullTotalPhys, mem.ullAvailPhys)
+            : (0.0, 0.0);
+    }
+
+    private static (long RxBytes, long TxBytes) ReadTotalNetworkBytes()
+    {
+        long totalRx = 0;
+        long totalTx = 0;
+
+        try
+        {
+            NetworkInterface[] interfaces = NetworkInterface.GetAllNetworkInterfaces();
+            for (int i = 0; i < interfaces.Length; i++)
+            {
+                NetworkInterface ni = interfaces[i];
+                if (ni.OperationalStatus != OperationalStatus.Up ||
+                    ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
+                    ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    IPInterfaceStatistics stats = ni.GetIPStatistics();
+                    totalRx += Math.Max(0L, stats.BytesReceived);
+                    totalTx += Math.Max(0L, stats.BytesSent);
+                }
+                catch (NetworkInformationException)
+                {
+                    // Adapter state changed during iteration.
+                }
+            }
+        }
+        catch (NetworkInformationException)
+        {
+            // Ignore transient network query errors.
+        }
+
+        return (totalRx, totalTx);
+    }
+
+    private static bool? TryGetPropertyBool(IReadOnlyDictionary<string, object> props, string key)
+    {
+        if (props.TryGetValue(key, out object? raw) && raw is bool b)
+        {
+            return b;
+        }
+
+        return null;
+    }
+
+    private static Guid? TryGetPropertyGuid(IReadOnlyDictionary<string, object> props, string key)
+    {
+        if (props.TryGetValue(key, out object? raw))
+        {
+            if (raw is Guid g)
+            {
+                return g;
+            }
+
+            if (raw is string s && Guid.TryParse(s, out Guid parsed))
+            {
+                return parsed;
+            }
+        }
+
+        return null;
+    }
+
+    private static int? TryGetPropertyByteInt(IReadOnlyDictionary<string, object> props, string key)
+    {
+        if (!props.TryGetValue(key, out object? raw) || raw is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            int val = Convert.ToInt32(raw, CultureInfo.InvariantCulture);
+            return val is >= 0 and <= 100 ? val : null;
+        }
+        catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException)
+        {
+            return null;
+        }
+    }
+
+    private void UnhookBluetoothWatcher(DeviceWatcher watcher)
+    {
+        try
+        {
+            watcher.Added -= OnBluetoothDeviceAdded;
+            watcher.Updated -= OnBluetoothDeviceUpdated;
+            watcher.Removed -= OnBluetoothDeviceRemoved;
+            watcher.EnumerationCompleted -= OnBluetoothEnumerationCompleted;
+
+            if (watcher.Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted)
+            {
+                watcher.Stop();
+            }
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException)
+        {
+            // Ignore watcher teardown exceptions.
+        }
+    }
+
+    private void SafePush(string eventType, object payload)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            _pushToIsland(eventType, payload);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"SystemStatusService push '{eventType}' failed: {ex.Message}");
+        }
+    }
+
+    public void Dispose()
+    {
+        CoreAudioEndpointClient? captureClient;
+        DeviceWatcher? watcher;
+
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            captureClient = _captureAudioClient;
+            _captureAudioClient = null;
+            watcher = _bluetoothWatcher;
+            _bluetoothWatcher = null;
+        }
+
+        if (_powerEventsSubscribed)
+        {
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            _powerEventsSubscribed = false;
+        }
+
+        _disposeCts.Cancel();
+
+        if (watcher is not null)
+        {
+            UnhookBluetoothWatcher(watcher);
+        }
+
+        if (captureClient is not null)
+        {
+            captureClient.VolumeChanged -= OnCaptureVolumeChanged;
+            captureClient.DefaultDeviceChanged -= OnDefaultCaptureDeviceChanged;
+            captureClient.Dispose();
+        }
+
+        WaitTaskSafely(_keyPollTask);
+        WaitTaskSafely(_pulseLoopTask);
+        _disposeCts.Dispose();
+    }
+
+    private static void WaitTaskSafely(Task? task)
+    {
+        if (task is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _ = task.Wait(TimeSpan.FromMilliseconds(250));
+        }
+        catch (Exception ex) when (ex is AggregateException or OperationCanceledException or ObjectDisposedException)
+        {
+        }
+    }
+
+    internal readonly record struct BatterySnapshot(bool HasBattery, bool IsCharging, int BatteryPercent);
+
+    internal sealed class BatteryMonitorState
+    {
+        private bool _hasBaseline;
+        private bool _lastIsCharging;
+        private bool _lowBatteryAlertSentForDrop;
+
+        public TransientHudPayload? ProcessSample(BatterySnapshot sample)
+        {
+            if (!sample.HasBattery)
+            {
+                return null;
+            }
+
+            if (!_hasBaseline)
+            {
+                _hasBaseline = true;
+                _lastIsCharging = sample.IsCharging;
+                _lowBatteryAlertSentForDrop = !sample.IsCharging && sample.BatteryPercent <= 20;
+                return null;
+            }
+
+            if (sample.IsCharging != _lastIsCharging)
+            {
+                _lastIsCharging = sample.IsCharging;
+                if (sample.IsCharging)
+                {
+                    _lowBatteryAlertSentForDrop = false;
+                }
+
+                return new TransientHudPayload(
+                    Kind: "battery",
+                    Label: $"{sample.BatteryPercent}%",
+                    Value: Math.Round(sample.BatteryPercent / 100.0, 2),
+                    Charging: sample.IsCharging);
+            }
+
+            if (sample.IsCharging || sample.BatteryPercent > 25)
+            {
+                _lowBatteryAlertSentForDrop = false;
+            }
+            else if (sample.BatteryPercent <= 20 && !_lowBatteryAlertSentForDrop)
+            {
+                _lowBatteryAlertSentForDrop = true;
+                return new TransientHudPayload(
+                    Kind: "battery",
+                    Label: $"Low · {sample.BatteryPercent}%",
+                    Value: Math.Round(sample.BatteryPercent / 100.0, 2),
+                    Charging: false);
+            }
+
+            return null;
+        }
+    }
+
+    private sealed record BluetoothDeviceState(string Name, bool IsConnected, Guid? ContainerId);
+}

@@ -1,0 +1,979 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using MyPartner.Core.Bridge;
+using MyPartner.Core.Security;
+using Windows.Media.Control;
+using Windows.Storage.Streams;
+
+namespace MyPartner.Host.Services;
+
+/// <summary>
+/// Monitors Windows SMTC media playback sessions, sanitizes album art strictly via <see cref="ImageSanitizer"/>,
+/// extracts vibrant dominant accent colors, pushes <c>media:state</c> updates, and implements <see cref="IMediaControlService"/>.
+/// </summary>
+internal sealed class MediaSessionService : IMediaControlService, IDisposable
+{
+    internal const string DefaultAccentColor = "#38bdf8";
+    private const int MaxThumbnailReadBytes = 5_242_880;
+    private const int SanitizedArtMaxDimension = 256;
+
+    private static readonly MediaStatePayload StoppedPayload = new(
+        Status: "stopped",
+        Title: string.Empty,
+        Artist: string.Empty,
+        AlbumTitle: string.Empty,
+        AlbumArtDataUrl: null,
+        AccentColor: null,
+        PositionSec: 0,
+        DurationSec: 0);
+
+    private readonly Action<string, object> _pushToIsland;
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly CancellationToken _lifeToken;
+    private readonly object _stateLock = new();
+
+    private GlobalSystemMediaTransportControlsSessionManager? _sessionManager;
+    private GlobalSystemMediaTransportControlsSession? _currentSession;
+
+    private bool _moduleEnabled = true;
+    private bool _disposed;
+    private bool _started;
+    private Task? _progressLoopTask;
+
+    private string _cachedArtKey = string.Empty;
+    private string? _cachedArtHash;
+    private string? _cachedArtDataUrl;
+    private string? _cachedAccentColor;
+
+    private MediaStatePayload _latestState = StoppedPayload;
+    private TimeSpan _latestStartTime;
+    private TimeSpan _latestEndTime;
+    private TimeSpan _latestPosition;
+    private DateTimeOffset _latestUpdatedTime;
+
+    public MediaSessionService(Action<string, object> pushToIsland)
+    {
+        _pushToIsland = pushToIsland ?? throw new ArgumentNullException(nameof(pushToIsland));
+        _lifeToken = _disposeCts.Token;
+    }
+
+    public void Start()
+    {
+        lock (_stateLock)
+        {
+            if (_disposed || _started)
+            {
+                return;
+            }
+
+            _started = true;
+        }
+
+        _ = InitializeAndRunAsync(_lifeToken);
+    }
+
+    public void UpdateSettings(HostSettingsSnapshot settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        bool shouldEmitStopped = false;
+        bool shouldRefresh = false;
+
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            bool prev = _moduleEnabled;
+            _moduleEnabled = settings.ModuleMediaEnabled;
+            if (prev && !_moduleEnabled)
+            {
+                _latestState = StoppedPayload;
+                shouldEmitStopped = true;
+            }
+            else if (!prev && _moduleEnabled)
+            {
+                shouldRefresh = true;
+            }
+        }
+
+        if (shouldEmitStopped)
+        {
+            SafePushMediaState(StoppedPayload);
+        }
+        else if (shouldRefresh && _started)
+        {
+            _ = RefreshCurrentSessionAsync(forceReloadArtwork: true, _lifeToken);
+        }
+    }
+
+    public void PublishCurrentState()
+    {
+        MediaStatePayload snapshot;
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            snapshot = _moduleEnabled ? BuildLiveSnapshotLocked(DateTimeOffset.UtcNow) : StoppedPayload;
+        }
+
+        SafePushMediaState(snapshot);
+    }
+
+    public async Task PlayPauseAsync(CancellationToken cancellationToken = default)
+    {
+        GlobalSystemMediaTransportControlsSession? session = GetActiveSessionSnapshot();
+        if (session is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _ = await session.TryTogglePlayPauseAsync().AsTask(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsExpectedWinRtException(ex))
+        {
+            System.Diagnostics.Debug.WriteLine($"SMTC PlayPause failed: {ex.Message}");
+        }
+    }
+
+    public async Task NextAsync(CancellationToken cancellationToken = default)
+    {
+        GlobalSystemMediaTransportControlsSession? session = GetActiveSessionSnapshot();
+        if (session is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _ = await session.TrySkipNextAsync().AsTask(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsExpectedWinRtException(ex))
+        {
+            System.Diagnostics.Debug.WriteLine($"SMTC Next failed: {ex.Message}");
+        }
+    }
+
+    public async Task PreviousAsync(CancellationToken cancellationToken = default)
+    {
+        GlobalSystemMediaTransportControlsSession? session = GetActiveSessionSnapshot();
+        if (session is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _ = await session.TrySkipPreviousAsync().AsTask(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsExpectedWinRtException(ex))
+        {
+            System.Diagnostics.Debug.WriteLine($"SMTC Previous failed: {ex.Message}");
+        }
+    }
+
+    public async Task SeekAsync(double positionSeconds, CancellationToken cancellationToken = default)
+    {
+        if (!double.IsFinite(positionSeconds) || positionSeconds < 0)
+        {
+            return;
+        }
+
+        GlobalSystemMediaTransportControlsSession? session = GetActiveSessionSnapshot();
+        if (session is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            GlobalSystemMediaTransportControlsSessionTimelineProperties timeline = session.GetTimelineProperties();
+            TimeSpan start = timeline.StartTime;
+            TimeSpan end = timeline.EndTime;
+            TimeSpan target = start + TimeSpan.FromSeconds(positionSeconds);
+            if (end > start && target > end)
+            {
+                target = end;
+            }
+
+            _ = await session.TryChangePlaybackPositionAsync(target.Ticks).AsTask(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsExpectedWinRtException(ex))
+        {
+            System.Diagnostics.Debug.WriteLine($"SMTC Seek failed: {ex.Message}");
+        }
+    }
+
+    internal static string MapPlaybackStatus(GlobalSystemMediaTransportControlsSessionPlaybackStatus status) =>
+        status switch
+        {
+            GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing => "playing",
+            GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused => "paused",
+            _ => "stopped",
+        };
+
+    internal static (double PositionSec, double DurationSec) ComputeTimelineSeconds(
+        TimeSpan startTime,
+        TimeSpan endTime,
+        TimeSpan position,
+        DateTimeOffset lastUpdatedTime,
+        string status,
+        DateTimeOffset now)
+    {
+        if (endTime <= startTime)
+        {
+            return (0.0, 0.0);
+        }
+
+        double durationSec = Math.Max(0.0, (endTime - startTime).TotalSeconds);
+        double rawPositionSec = Math.Max(0.0, (position - startTime).TotalSeconds);
+
+        if (string.Equals(status, "playing", StringComparison.Ordinal) &&
+            lastUpdatedTime != default &&
+            now > lastUpdatedTime)
+        {
+            rawPositionSec += (now - lastUpdatedTime).TotalSeconds;
+        }
+
+        double clampedPosition = durationSec > 0
+            ? Math.Clamp(rawPositionSec, 0.0, durationSec)
+            : Math.Max(0.0, rawPositionSec);
+
+        return (Math.Round(clampedPosition, 2), Math.Round(durationSec, 2));
+    }
+
+    internal static (string? AlbumArtDataUrl, string AccentColor) BuildAlbumArtResult(byte[]? rawImageBytes)
+    {
+        byte[]? sanitizedPng = ImageSanitizer.SanitizeToPng(
+            rawImageBytes,
+            maxWidth: SanitizedArtMaxDimension,
+            maxHeight: SanitizedArtMaxDimension);
+
+        if (sanitizedPng is null || sanitizedPng.Length == 0)
+        {
+            return (null, DefaultAccentColor);
+        }
+
+        string dataUrl = $"data:image/png;base64,{Convert.ToBase64String(sanitizedPng)}";
+        string accent = ExtractDominantAccentHex(sanitizedPng, DefaultAccentColor);
+        return (dataUrl, accent);
+    }
+
+    internal static string ExtractDominantAccentHex(byte[]? pngBytes, string fallback = DefaultAccentColor)
+    {
+        if (pngBytes is null || pngBytes.Length == 0)
+        {
+            return fallback;
+        }
+
+        try
+        {
+            using var ms = new MemoryStream(pngBytes, writable: false);
+            BitmapDecoder decoder = BitmapDecoder.Create(
+                ms,
+                BitmapCreateOptions.IgnoreColorProfile,
+                BitmapCacheOption.OnLoad);
+
+            if (decoder.Frames.Count == 0)
+            {
+                return fallback;
+            }
+
+            BitmapSource frame = decoder.Frames[0];
+            int width = frame.PixelWidth;
+            int height = frame.PixelHeight;
+            if (width <= 0 || height <= 0)
+            {
+                return fallback;
+            }
+
+            BitmapSource bgra = frame.Format == PixelFormats.Bgra32
+                ? frame
+                : new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+
+            int stepX = Math.Max(1, width / 32);
+            int stepY = Math.Max(1, height / 32);
+            int stride = width * 4;
+            byte[] rowBuffer = new byte[stride];
+
+            var vibrantBuckets = new Dictionary<int, ColorBucket>();
+            var neutralBuckets = new Dictionary<int, ColorBucket>();
+
+            for (int y = 0; y < height; y += stepY)
+            {
+                bgra.CopyPixels(new System.Windows.Int32Rect(0, y, width, 1), rowBuffer, stride, 0);
+                for (int x = 0; x < width; x += stepX)
+                {
+                    int offset = x * 4;
+                    byte b = rowBuffer[offset];
+                    byte g = rowBuffer[offset + 1];
+                    byte r = rowBuffer[offset + 2];
+                    byte a = rowBuffer[offset + 3];
+
+                    if (a < 128)
+                    {
+                        continue;
+                    }
+
+                    byte max = Math.Max(r, Math.Max(g, b));
+                    byte min = Math.Min(r, Math.Min(g, b));
+                    if (max < 35 || min > 230)
+                    {
+                        continue;
+                    }
+
+                    int chroma = max - min;
+                    int key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+                    double weight = 1.0 + ((chroma / 255.0) * 3.0);
+
+                    Dictionary<int, ColorBucket> targetDict = chroma >= 18 ? vibrantBuckets : neutralBuckets;
+                    if (!targetDict.TryGetValue(key, out ColorBucket bucket))
+                    {
+                        bucket = new ColorBucket();
+                    }
+
+                    bucket.WeightSum += weight;
+                    bucket.RSum += r * weight;
+                    bucket.GSum += g * weight;
+                    bucket.BSum += b * weight;
+                    targetDict[key] = bucket;
+                }
+            }
+
+            Dictionary<int, ColorBucket> chosenPool = vibrantBuckets.Count > 0 ? vibrantBuckets : neutralBuckets;
+            if (chosenPool.Count == 0)
+            {
+                return fallback;
+            }
+
+            ColorBucket best = default;
+            double bestScore = -1;
+            foreach (ColorBucket bucket in chosenPool.Values)
+            {
+                if (bucket.WeightSum > bestScore)
+                {
+                    bestScore = bucket.WeightSum;
+                    best = bucket;
+                }
+            }
+
+            if (bestScore <= 0)
+            {
+                return fallback;
+            }
+
+            byte outR = (byte)Math.Clamp((int)Math.Round(best.RSum / best.WeightSum), 0, 255);
+            byte outG = (byte)Math.Clamp((int)Math.Round(best.GSum / best.WeightSum), 0, 255);
+            byte outB = (byte)Math.Clamp((int)Math.Round(best.BSum / best.WeightSum), 0, 255);
+            return $"#{outR:x2}{outG:x2}{outB:x2}";
+        }
+        catch (Exception ex) when (ex is NotSupportedException
+                                      or FileFormatException
+                                      or InvalidOperationException
+                                      or IOException
+                                      or COMException
+                                      or NullReferenceException
+                                      or ArgumentException)
+        {
+            return fallback;
+        }
+    }
+
+    private async Task InitializeAndRunAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            GlobalSystemMediaTransportControlsSessionManager manager =
+                await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask(cancellationToken).ConfigureAwait(false);
+
+            if (_disposed || cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            lock (_stateLock)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _sessionManager = manager;
+            }
+
+            manager.CurrentSessionChanged += OnCurrentSessionChanged;
+            manager.SessionsChanged += OnSessionsChanged;
+
+            AttachCurrentSession(ResolveActiveSession(manager));
+            await RefreshCurrentSessionAsync(forceReloadArtwork: true, cancellationToken).ConfigureAwait(false);
+
+            _progressLoopTask = RunProgressLoopAsync(cancellationToken);
+            await _progressLoopTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown.
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"MediaSessionService initialization failed: {ex.Message}");
+        }
+    }
+
+    private async Task RunProgressLoopAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+        {
+            MediaStatePayload? tickPayload = null;
+            lock (_stateLock)
+            {
+                if (_disposed)
+                {
+                    break;
+                }
+
+                if (_moduleEnabled &&
+                    string.Equals(_latestState.Status, "playing", StringComparison.Ordinal) &&
+                    _latestState.DurationSec > 0)
+                {
+                    MediaStatePayload updated = BuildLiveSnapshotLocked(DateTimeOffset.UtcNow);
+                    if (Math.Abs(updated.PositionSec - _latestState.PositionSec) >= 0.45)
+                    {
+                        _latestState = updated;
+                        tickPayload = updated;
+                    }
+                }
+            }
+
+            if (tickPayload is not null)
+            {
+                SafePushMediaState(tickPayload);
+            }
+        }
+    }
+
+    private void OnCurrentSessionChanged(GlobalSystemMediaTransportControlsSessionManager sender, CurrentSessionChangedEventArgs args)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            AttachCurrentSession(ResolveActiveSession(sender));
+            _ = RefreshCurrentSessionAsync(forceReloadArtwork: true, _lifeToken);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"SMTC CurrentSessionChanged failed: {ex.Message}");
+        }
+    }
+
+    private void OnSessionsChanged(GlobalSystemMediaTransportControlsSessionManager sender, SessionsChangedEventArgs args)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            GlobalSystemMediaTransportControlsSession? resolved = ResolveActiveSession(sender);
+            bool switched;
+            lock (_stateLock)
+            {
+                switched = !ReferenceEquals(_currentSession, resolved) &&
+                           !string.Equals(_currentSession?.SourceAppUserModelId, resolved?.SourceAppUserModelId, StringComparison.Ordinal);
+            }
+
+            if (switched)
+            {
+                AttachCurrentSession(resolved);
+            }
+
+            _ = RefreshCurrentSessionAsync(forceReloadArtwork: switched, _lifeToken);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"SMTC SessionsChanged failed: {ex.Message}");
+        }
+    }
+
+    private void OnSessionMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = RefreshCurrentSessionAsync(forceReloadArtwork: true, _lifeToken);
+    }
+
+    private void OnSessionPlaybackInfoChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = RefreshCurrentSessionAsync(forceReloadArtwork: false, _lifeToken);
+    }
+
+    private void OnSessionTimelinePropertiesChanged(GlobalSystemMediaTransportControlsSession sender, TimelinePropertiesChangedEventArgs args)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = RefreshCurrentSessionAsync(forceReloadArtwork: false, _lifeToken);
+    }
+
+    private async Task RefreshCurrentSessionAsync(bool forceReloadArtwork, CancellationToken cancellationToken)
+    {
+        bool gateAcquired = false;
+        try
+        {
+            await _refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            gateAcquired = true;
+
+            if (_disposed || cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            GlobalSystemMediaTransportControlsSession? session = GetActiveSessionSnapshot();
+            bool enabled;
+            lock (_stateLock)
+            {
+                enabled = _moduleEnabled;
+            }
+
+            if (!enabled || session is null)
+            {
+                MediaStatePayload? emitStopped = null;
+                lock (_stateLock)
+                {
+                    if (_latestState != StoppedPayload)
+                    {
+                        _latestState = StoppedPayload;
+                        _latestStartTime = TimeSpan.Zero;
+                        _latestEndTime = TimeSpan.Zero;
+                        _latestPosition = TimeSpan.Zero;
+                        _latestUpdatedTime = default;
+                        emitStopped = StoppedPayload;
+                    }
+                }
+
+                if (emitStopped is not null)
+                {
+                    SafePushMediaState(emitStopped);
+                }
+
+                return;
+            }
+
+            GlobalSystemMediaTransportControlsSessionPlaybackInfo playbackInfo = session.GetPlaybackInfo();
+            string status = MapPlaybackStatus(playbackInfo.PlaybackStatus);
+
+            GlobalSystemMediaTransportControlsSessionMediaProperties? props = null;
+            try
+            {
+                props = await session.TryGetMediaPropertiesAsync().AsTask(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsExpectedWinRtException(ex))
+            {
+                // Some apps briefly reject TryGetMediaPropertiesAsync during track transitions.
+            }
+
+            GlobalSystemMediaTransportControlsSessionTimelineProperties timeline = session.GetTimelineProperties();
+
+            string title = props?.Title?.Trim() ?? string.Empty;
+            string artist = props?.Artist?.Trim() ?? string.Empty;
+            string albumTitle = props?.AlbumTitle?.Trim() ?? string.Empty;
+            string trackKey = $"{session.SourceAppUserModelId}|{title}|{artist}|{albumTitle}";
+
+            string? artDataUrl;
+            string? accentColor;
+            bool needsThumbnailRead;
+            lock (_stateLock)
+            {
+                needsThumbnailRead = forceReloadArtwork || !string.Equals(_cachedArtKey, trackKey, StringComparison.Ordinal);
+                artDataUrl = _cachedArtDataUrl;
+                accentColor = _cachedAccentColor;
+            }
+
+            if (needsThumbnailRead)
+            {
+                byte[]? rawThumb = await ReadThumbnailBytesAsync(props?.Thumbnail, cancellationToken).ConfigureAwait(false);
+                if (rawThumb is null)
+                {
+                    artDataUrl = null;
+                    accentColor = DefaultAccentColor;
+                    lock (_stateLock)
+                    {
+                        _cachedArtKey = trackKey;
+                        _cachedArtHash = null;
+                        _cachedArtDataUrl = null;
+                        _cachedAccentColor = DefaultAccentColor;
+                    }
+                }
+                else
+                {
+                    string hash = Convert.ToHexString(SHA256.HashData(rawThumb));
+                    bool sameArtwork;
+                    lock (_stateLock)
+                    {
+                        sameArtwork = string.Equals(_cachedArtHash, hash, StringComparison.Ordinal) && _cachedArtDataUrl is not null;
+                        if (sameArtwork)
+                        {
+                            artDataUrl = _cachedArtDataUrl;
+                            accentColor = _cachedAccentColor;
+                            _cachedArtKey = trackKey;
+                        }
+                    }
+
+                    if (!sameArtwork)
+                    {
+                        (artDataUrl, accentColor) = BuildAlbumArtResult(rawThumb);
+                        lock (_stateLock)
+                        {
+                            _cachedArtKey = trackKey;
+                            _cachedArtHash = hash;
+                            _cachedArtDataUrl = artDataUrl;
+                            _cachedAccentColor = accentColor;
+                        }
+                    }
+                }
+            }
+
+            (double posSec, double durSec) = ComputeTimelineSeconds(
+                timeline.StartTime,
+                timeline.EndTime,
+                timeline.Position,
+                timeline.LastUpdatedTime,
+                status,
+                DateTimeOffset.UtcNow);
+
+            var nextPayload = new MediaStatePayload(
+                Status: status,
+                Title: title,
+                Artist: artist,
+                AlbumTitle: albumTitle,
+                AlbumArtDataUrl: artDataUrl,
+                AccentColor: accentColor ?? DefaultAccentColor,
+                PositionSec: posSec,
+                DurationSec: durSec);
+
+            bool shouldEmit;
+            lock (_stateLock)
+            {
+                _latestStartTime = timeline.StartTime;
+                _latestEndTime = timeline.EndTime;
+                _latestPosition = timeline.Position;
+                _latestUpdatedTime = timeline.LastUpdatedTime;
+
+                shouldEmit = _moduleEnabled && nextPayload != _latestState;
+                if (shouldEmit)
+                {
+                    _latestState = nextPayload;
+                }
+            }
+
+            if (shouldEmit)
+            {
+                SafePushMediaState(nextPayload);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown or cancellation.
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"MediaSessionService refresh failed: {ex.Message}");
+        }
+        finally
+        {
+            if (gateAcquired)
+            {
+                _refreshGate.Release();
+            }
+        }
+    }
+
+    private MediaStatePayload BuildLiveSnapshotLocked(DateTimeOffset now)
+    {
+        if (_latestState == StoppedPayload)
+        {
+            return StoppedPayload;
+        }
+
+        if (!string.Equals(_latestState.Status, "playing", StringComparison.Ordinal))
+        {
+            return _latestState;
+        }
+
+        (double posSec, double durSec) = ComputeTimelineSeconds(
+            _latestStartTime,
+            _latestEndTime,
+            _latestPosition,
+            _latestUpdatedTime,
+            _latestState.Status,
+            now);
+
+        return _latestState with { PositionSec = posSec, DurationSec = durSec };
+    }
+
+    private void AttachCurrentSession(GlobalSystemMediaTransportControlsSession? nextSession)
+    {
+        GlobalSystemMediaTransportControlsSession? previous;
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            previous = _currentSession;
+            if (ReferenceEquals(previous, nextSession))
+            {
+                return;
+            }
+
+            _currentSession = nextSession;
+        }
+
+        DetachSessionHandlers(previous);
+
+        if (nextSession is not null && !_disposed)
+        {
+            try
+            {
+                nextSession.MediaPropertiesChanged += OnSessionMediaPropertiesChanged;
+                nextSession.PlaybackInfoChanged += OnSessionPlaybackInfoChanged;
+                nextSession.TimelinePropertiesChanged += OnSessionTimelinePropertiesChanged;
+            }
+            catch (Exception ex) when (IsExpectedWinRtException(ex))
+            {
+                System.Diagnostics.Debug.WriteLine($"SMTC session subscribe failed: {ex.Message}");
+            }
+        }
+    }
+
+    private void DetachSessionHandlers(GlobalSystemMediaTransportControlsSession? session)
+    {
+        if (session is null)
+        {
+            return;
+        }
+
+        try
+        {
+            session.MediaPropertiesChanged -= OnSessionMediaPropertiesChanged;
+            session.PlaybackInfoChanged -= OnSessionPlaybackInfoChanged;
+            session.TimelinePropertiesChanged -= OnSessionTimelinePropertiesChanged;
+        }
+        catch (Exception ex) when (IsExpectedWinRtException(ex))
+        {
+            // Session may have already closed.
+        }
+    }
+
+    private GlobalSystemMediaTransportControlsSession? GetActiveSessionSnapshot()
+    {
+        lock (_stateLock)
+        {
+            return _disposed ? null : _currentSession;
+        }
+    }
+
+    private static GlobalSystemMediaTransportControlsSession? ResolveActiveSession(
+        GlobalSystemMediaTransportControlsSessionManager manager)
+    {
+        GlobalSystemMediaTransportControlsSession? current = manager.GetCurrentSession();
+        if (current is not null)
+        {
+            return current;
+        }
+
+        IReadOnlyList<GlobalSystemMediaTransportControlsSession>? sessions = manager.GetSessions();
+        if (sessions is null || sessions.Count == 0)
+        {
+            return null;
+        }
+
+        for (int i = 0; i < sessions.Count; i++)
+        {
+            if (sessions[i].GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+            {
+                return sessions[i];
+            }
+        }
+
+        return sessions[0];
+    }
+
+    private static async Task<byte[]?> ReadThumbnailBytesAsync(
+        IRandomAccessStreamReference? thumbnailRef,
+        CancellationToken cancellationToken)
+    {
+        if (thumbnailRef is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using IRandomAccessStreamWithContentType stream =
+                await thumbnailRef.OpenReadAsync().AsTask(cancellationToken).ConfigureAwait(false);
+            if (stream.Size == 0 || stream.Size > MaxThumbnailReadBytes)
+            {
+                return null;
+            }
+
+            using Stream netStream = stream.AsStreamForRead();
+            using var ms = new MemoryStream((int)Math.Min(stream.Size, MaxThumbnailReadBytes));
+            byte[] buffer = new byte[16_384];
+            int totalRead = 0;
+
+            while (true)
+            {
+                int read = await netStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                totalRead += read;
+                if (totalRead > MaxThumbnailReadBytes)
+                {
+                    return null;
+                }
+
+                ms.Write(buffer, 0, read);
+            }
+
+            return ms.ToArray();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsExpectedWinRtException(ex) || ex is IOException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private void SafePushMediaState(MediaStatePayload payload)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            _pushToIsland("media:state", payload);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"MediaSessionService push failed: {ex.Message}");
+        }
+    }
+
+    private static bool IsExpectedWinRtException(Exception ex) =>
+        ex is COMException or InvalidOperationException or UnauthorizedAccessException or ObjectDisposedException or ArgumentException;
+
+    public void Dispose()
+    {
+        GlobalSystemMediaTransportControlsSessionManager? manager;
+        GlobalSystemMediaTransportControlsSession? session;
+
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            manager = _sessionManager;
+            _sessionManager = null;
+            session = _currentSession;
+            _currentSession = null;
+        }
+
+        _disposeCts.Cancel();
+        DetachSessionHandlers(session);
+
+        if (manager is not null)
+        {
+            try
+            {
+                manager.CurrentSessionChanged -= OnCurrentSessionChanged;
+                manager.SessionsChanged -= OnSessionsChanged;
+            }
+            catch (Exception ex) when (IsExpectedWinRtException(ex))
+            {
+                // Ignore manager teardown exceptions.
+            }
+        }
+
+        if (_progressLoopTask is not null)
+        {
+            try
+            {
+                _ = _progressLoopTask.Wait(TimeSpan.FromMilliseconds(250));
+            }
+            catch (Exception ex) when (ex is AggregateException or OperationCanceledException or ObjectDisposedException)
+            {
+            }
+        }
+
+        _disposeCts.Dispose();
+        _refreshGate.Dispose();
+    }
+
+    private struct ColorBucket
+    {
+        public double WeightSum;
+        public double RSum;
+        public double GSum;
+        public double BSum;
+    }
+}
