@@ -8,6 +8,8 @@ All notable changes, fixes, and releases for **MyPartner** are recorded in this 
   - Prevented the Dynamic Island from auto-collapsing and unmounting `AgendaTab` while the native OS file picker (`isModalDialogOpen`) or scanned-schedule review panel (`agendaScanReview`) is active, and preserved scan busy/status/review state in `islandStore` with a 5-minute interactive dialog bridge timeout.
   - Added multi-language offline Windows `OcrEngine` fallback (trying installed language recognizers such as `ja` / `en-US` when the primary profile language yields fewer than 3 schedule items) and increased PDF rasterization width to 2400 px.
   - Added 2D weekly timetable grid parsing (`ExtractFromLayout`) using OCR word bounding boxes (weekday column headers in English, Indonesian, and Japanese `月曜日`–`日曜日` × period/time rows, excluding footer tables), NFKC full-width normalization, OCR CJK/spaced-letter cleanup (`JavaScript`, `PHP`, `09:30~11:00`), and Japanese `YYYY年M月D日` / `YYYY/MM/DD` date parsing while preserving full HTML/XSS/bidi/dangerous-URI sanitization.
+### Changed
+- **Repository & Solution Organization (`docs/`, `tests/`, `MyPartner.sln`, `.gitignore`, `.gitattributes`, `.editorconfig`):** Moved design specs and plans to `docs/specs/` and `docs/plans/`, aligned test folders/namespaces 1-to-1 with `src/` (`Security/ClipboardFormatFilterTests.cs`, `Services/HostCoordinatorTests.cs`, `Packaging/AppxManifestTests.cs`), nested all projects consistently in `MyPartner.sln`, added `.gitattributes` and `.editorconfig`, ignored packaging registration metadata in `.gitignore`, and documented the folder layout in `README.md`.
 
 ## [1.1.1.0] - 2026-12-02
 ### Fixed

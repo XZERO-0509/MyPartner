@@ -14,13 +14,16 @@ node_modules/
 dist/
 src/MyPartner.Host/ui-dist/
 
-# Certificates & local private keys
+# Packaging & certificates
+packaging/microsoft.system.package.metadata/
 *.pfx
 *.cer
 *.pvk
 *.key
 
-# Logs & OS files
+# Logs, coverage & temporary OS files
+coverage/
+*.tmp
 *.log
 Thumbs.db
 .DS_Store

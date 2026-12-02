@@ -1,7 +1,7 @@
 using MyPartner.Core.Security;
 using Xunit;
 
-namespace MyPartner.Core.Tests.Services;
+namespace MyPartner.Core.Tests.Security;
 
 public sealed class ClipboardFormatFilterTests
 {

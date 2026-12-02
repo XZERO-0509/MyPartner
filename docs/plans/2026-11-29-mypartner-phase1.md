@@ -8,7 +8,7 @@
 
 **Tech Stack:** `.NET 9.0.100` (`net9.0-windows10.0.19041.0`, `Microsoft.Web.WebView2`, `Microsoft.Data.Sqlite`, `System.Security.Cryptography.ProtectedData`, `xUnit`), `Node.js v24.18.0`, `React 19`, `TypeScript`, `Vite`, `Tailwind CSS`, `Framer Motion`, `lucide-react`, `Vitest`.
 
-**Spec:** `docs/superpowers/specs/2026-11-29-mypartner-dynamic-island-design.md`
+**Spec:** `docs/specs/2026-11-29-mypartner-dynamic-island-design.md`
 
 ---
 

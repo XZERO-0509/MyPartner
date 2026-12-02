@@ -29,8 +29,8 @@ Built with **.NET 9 (WPF + Win32 + WebView2)** and **React + TypeScript + Tailwi
 - **Focus, Pomodoro, Timers & Wellness (`Focus`)**
   - Configurable Pomodoro focus/break timers with session stats and optional auto-pause media.
   - Concurrent countdown timers, stopwatch with laps, recurring alarms (`Snooze` / `Dismiss`), and wellness reminders (Water, Eye Break, Stretch).
-- **Offline Agenda & `.ics` Calendar (`Agenda`)**
-  - Local event management plus offline `.ics` calendar import (including `RRULE` recurrences).
+- **Offline Agenda, `.ics` Calendar & PDF/Photo Schedule Scan (`Agenda`)**
+  - Local event management, offline `.ics` calendar import (including `RRULE` recurrences), and 100% offline PDF/Photo schedule scanning (English, Indonesian, and Japanese 2D weekly timetables via Windows OCR with strict input sanitization and a confirmation checklist).
 - **Quick Notes (`Notes`) & Checklist**
   - Encrypted local markdown scratchpad notes with pinning and a daily checklist.
 - **File Shelf & Clipboard History (`Shelf`)**
@@ -42,6 +42,32 @@ Built with **.NET 9 (WPF + Win32 + WebView2)** and **React + TypeScript + Tailwi
 - **Global Hotkeys, System Tray & Backup**
   - Default shortcuts: `Ctrl+Alt+Space` (Expand), `Ctrl+Alt+H` (Show/Hide), `Ctrl+Alt+F` (Focus), `Ctrl+Alt+N` (Quick Note), `Ctrl+Alt+P` (Privacy Mode).
   - Full local JSON export/import backup in **Settings → Data & Backup**.
+
+### Project Structure
+
+```text
+MyPartner/
+├── docs/
+│   ├── plans/                 # Implementation plans
+│   └── specs/                 # Architecture & design specifications
+├── packaging/
+│   ├── Assets/                # Packaged Store/Start Menu PNG icons
+│   ├── AppxManifest.xml       # Windows Sparse Package manifest
+│   ├── New-DevCert.ps1        # Local development certificate helper
+│   └── Register-SparsePackage.ps1
+├── src/
+│   ├── MyPartner.Core/        # Domain logic, SQLite repositories, security guards, OCR schedule parser
+│   ├── MyPartner.Host/        # .NET 9 WPF + Win32 + WebView2 native desktop host
+│   └── MyPartner.UI/          # React + TypeScript + Tailwind Dynamic Island & Settings UI
+├── tests/
+│   ├── MyPartner.Core.Tests/  # Core unit & security tests (xUnit)
+│   └── MyPartner.Host.Tests/  # Host interop, service & packaging tests (xUnit)
+├── .editorconfig
+├── .gitattributes
+├── .gitignore
+├── CHANGELOG.md
+└── MyPartner.sln
+```
 
 ### System Requirements
 

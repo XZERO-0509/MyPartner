@@ -2,7 +2,7 @@ using System.IO;
 using System.Xml.Linq;
 using Xunit;
 
-namespace MyPartner.Host.Tests.Services;
+namespace MyPartner.Host.Tests.Packaging;
 
 public sealed class AppxManifestTests
 {
