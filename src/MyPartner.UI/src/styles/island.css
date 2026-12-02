@@ -68,6 +68,45 @@ body,
   background: rgba(255, 255, 255, 0.3);
 }
 
+.lyrics-fade-mask {
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 16%,
+    black 80%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 16%,
+    black 80%,
+    transparent 100%
+  );
+}
+
+.lyrics-fade-mask::-webkit-scrollbar {
+  display: none;
+}
+
+.lyric-active-glow {
+  text-shadow: 0 0 18px rgba(255, 255, 255, 0.28);
+}
+
+.lyric-sweep-text {
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 1) 0%,
+    rgba(255, 255, 255, 1) var(--lyric-progress, 100%),
+    rgba(255, 255, 255, 0.45) calc(var(--lyric-progress, 100%) + 14%),
+    rgba(255, 255, 255, 0.45) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 input[type='range'].island-slider {
   -webkit-appearance: none;
   appearance: none;

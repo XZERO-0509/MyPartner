@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlarmClock,
   CalendarClock,
@@ -15,12 +15,12 @@ import { hostBridge } from '../../bridge/hostBridge';
 import { islandStore, useIslandStore } from '../../state/islandStore';
 import { hexToRgba } from '../../utils/colorExtract';
 import { formatClockSeconds, formatCountdownShort } from '../../utils/formatters';
-import { findActiveLyricIndex } from '../../utils/lyrics';
 import {
   AlbumArtThumb,
   MediaWaveform,
   useResolvedMediaAccent,
 } from '../shared/IslandPrimitives';
+import { SyncedLyricsView } from './SyncedLyricsView';
 
 function parseAlarmIdFromActivity(activityId: string): number | null {
   const match = /^(?:host-)?alarm-(\d+)$/.exec(activityId);
@@ -42,7 +42,6 @@ export function LiveTab() {
 
   const [showLyrics, setShowLyrics] = useState(true);
   const [livePositionSec, setLivePositionSec] = useState(() => Math.max(0, media?.positionSec ?? 0));
-  const activeLineRef = useRef<HTMLDivElement | null>(null);
 
   const accent = useResolvedMediaAccent(media);
   const isPlaying = media?.status === 'playing';
@@ -61,27 +60,12 @@ export function LiveTab() {
       const elapsedSec = (Date.now() - startedAt) / 1000;
       const next = basePositionSec + elapsedSec;
       setLivePositionSec(durationSec > 0 ? Math.min(durationSec, next) : next);
-    }, 250);
+    }, 100);
 
     return () => clearInterval(timer);
   }, [basePositionSec, durationSec, isPlaying, media?.title, media?.artist]);
 
   const positionSec = isPlaying ? livePositionSec : basePositionSec;
-  const activeLyricIndex =
-    mediaLyrics?.status === 'ready' && mediaLyrics.isSynced
-      ? findActiveLyricIndex(mediaLyrics.lines, positionSec)
-      : -1;
-
-  useEffect(() => {
-    if (!showLyrics || activeLyricIndex < 0) {
-      return;
-    }
-
-    const el = activeLineRef.current;
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }
-  }, [activeLyricIndex, showLyrics]);
 
   const alarmActivities = activities.filter((a) => a.isActive && a.kind === 'Alarm');
   const timeActivities = activities.filter(
@@ -209,60 +193,20 @@ export function LiveTab() {
             </div>
 
             {showLyricsFeature && showLyrics && (
-              <div
-                data-testid="live-lyrics-pane"
-                className="rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 max-h-[144px] overflow-y-auto island-scroll"
-              >
-                {mediaLyrics?.status === 'loading' && (
-                  <p className="text-[11.5px] text-white/55 text-center py-2">
-                    Searching synced lyrics…
-                  </p>
-                )}
-
-                {(!mediaLyrics || mediaLyrics.status === 'none' || mediaLyrics.status === 'notFound') && (
-                  <p className="text-[11px] text-white/45 text-center py-1.5">
-                    No lyrics found for this track
-                  </p>
-                )}
-
-                {mediaLyrics?.status === 'ready' && (
-                  <div className="space-y-1.5">
-                    {mediaLyrics.isSynced && activeLyricIndex === -1 && (
-                      <div
-                        data-testid="lyrics-intro-dots"
-                        className="flex items-center gap-1.5 py-0.5"
-                        aria-label="Instrumental intro"
-                      >
-                        <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
-                        <span className="h-2 w-2 rounded-full bg-white/80 animate-pulse" />
-                        <span className="h-1.5 w-1.5 rounded-full bg-white/45 animate-pulse" />
-                      </div>
-                    )}
-
-                    {mediaLyrics.lines.map((line, index) => {
-                      const isActive = mediaLyrics.isSynced && index === activeLyricIndex;
-                      const isPast = mediaLyrics.isSynced && activeLyricIndex >= 0 && index < activeLyricIndex;
-                      return (
-                        <div
-                          key={`${line.timeSec}-${index}`}
-                          ref={isActive ? activeLineRef : undefined}
-                          className={`text-[13px] leading-snug transition-all duration-300 ${
-                            isActive
-                              ? 'text-white font-semibold'
-                              : isPast
-                                ? 'text-white/35'
-                                : mediaLyrics.isSynced
-                                  ? 'text-white/50'
-                                  : 'text-white/80'
-                          }`}
-                        >
-                          {line.text}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+              <SyncedLyricsView
+                mediaLyrics={mediaLyrics}
+                positionSec={positionSec}
+                durationSec={durationSec}
+                onCollapse={() => setShowLyrics(false)}
+                onSeek={(targetSec) => {
+                  void hostBridge
+                    .send('media:control', {
+                      action: 'seek',
+                      positionSec: targetSec,
+                    })
+                    .catch(() => {});
+                }}
+              />
             )}
           </div>
         ) : (

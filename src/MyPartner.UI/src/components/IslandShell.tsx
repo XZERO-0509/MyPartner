@@ -285,13 +285,13 @@ export function IslandShell() {
                 <img
                   src={media.albumArtDataUrl}
                   alt=""
-                  className="h-full w-full object-cover scale-125 blur-2xl opacity-55 transition-opacity duration-500"
+                  className="h-full w-full object-cover scale-125 blur-2xl saturate-150 opacity-65 transition-opacity duration-500"
                 />
               )}
               <div
                 className="absolute inset-0"
                 style={{
-                  background: `radial-gradient(circle at 22% 24%, ${hexToRgba(accent, 0.44)}, rgba(6, 6, 10, 0.84) 76%)`,
+                  background: `radial-gradient(circle at 22% 24%, ${hexToRgba(accent, 0.48)}, rgba(6, 6, 12, 0.78) 78%)`,
                 }}
               />
             </div>

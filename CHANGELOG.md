@@ -2,6 +2,15 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [1.0.6.0] - 2026-12-02
+### Improved
+- **Apple Music / Spotify-Style Synced Lyrics Experience (`SyncedLyricsView`, `LiveTab`, `IslandShell`, `island.css`):**
+  - Redesigned the lyrics container into a clean, borderless glass viewport resting directly over the enriched vibrant album-art blur backdrop.
+  - Added top & bottom soft alpha gradient fade (`lyrics-fade-mask`) with hidden scrollbar (still smoothly scrollable via wheel/trackpad).
+  - Added left-to-right active vocal sweep illumination (`--lyric-progress` + subtle glow) and smooth scale transitions.
+  - Added soft depth-of-field blur (`0.55px`–`1.1px`) on inactive lines that sharpens on hover and supports clicking any line to seek directly to that timestamp.
+  - Added sequential 3-dot interlude animation for both song intros and long mid-song instrumental breaks.
+
 ## [1.0.5.0] - 2026-12-02
 ### Fixed
 - **Start Menu & Taskbar Icon Visibility (`Register-SparsePackage.ps1` & `Assets`):** Granted read access for Windows AppContainer (`*S-1-15-2-1` / `ALL APPLICATION PACKAGES`) on `packaging\` and `Assets\` during package registration, removed un-indexed loose `targetsize-*` PNGs, and re-cropped icons edge-to-edge without outer dark padding.

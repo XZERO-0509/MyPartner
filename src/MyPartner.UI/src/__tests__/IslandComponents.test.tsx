@@ -1325,7 +1325,43 @@ describe('Dynamic Island UI Components', () => {
 
     const activeLine = screen.getByText('Your eyes was blue');
     expect(activeLine.className).toContain('font-semibold');
+    expect(activeLine.className).toContain('lyric-sweep-text');
     expect(screen.queryByTestId('lyrics-intro-dots')).toBeNull();
+    unmount();
+  });
+
+  it('shows animated mid-song interlude dots during long gaps between lyric lines', () => {
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'media:state',
+        payload: {
+          status: 'playing',
+          title: 'I Would Do Anything',
+          artist: 'Artist',
+          positionSec: 14,
+          durationSec: 210,
+          isMusic: true,
+        },
+      });
+      islandStore.getState().applyHostMessage({
+        type: 'media:lyrics',
+        payload: {
+          trackKey: 'spotify|I Would Do Anything|Artist|',
+          status: 'ready',
+          isSynced: true,
+          source: 'lrclib',
+          lines: [
+            { timeSec: 10, text: "I'll do anything for you" },
+            { timeSec: 20, text: 'You know the house I grew up in' },
+          ],
+        },
+      });
+      islandStore.getState().expand('live');
+    });
+
+    const { unmount } = render(<IslandShell />);
+    expect(screen.getByTestId('lyrics-intro-dots')).toBeTruthy();
+    expect(screen.getByText("I'll do anything for you").className).toContain('lyric-active-glow');
     unmount();
   });
 
