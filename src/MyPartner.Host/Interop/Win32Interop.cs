@@ -11,6 +11,9 @@ internal static class Win32Interop
     internal const int GWL_EXSTYLE = -20;
 
     internal const uint WS_CAPTION = 0x00C00000;
+    internal const uint WS_MAXIMIZE = 0x01000000;
+
+    internal const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
     internal const uint WS_EX_TRANSPARENT = 0x00000020;
     internal const uint WS_EX_TOOLWINDOW = 0x00000080;
@@ -67,6 +70,10 @@ internal static class Win32Interop
     internal const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
     internal const uint MONITORINFOF_PRIMARY = 0x00000001;
 
+    internal const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+    internal const int DWMWA_DISALLOW_PEEK = 11;
+    internal const int DWMWA_EXCLUDED_FROM_PEEK = 12;
+    internal const int DWMWA_CLOAKED = 14;
     internal const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     internal const int DWMWCP_DONOTROUND = 1;
     internal const int DWMWA_BORDER_COLOR = 34;
@@ -204,6 +211,12 @@ internal static class Win32Interop
     [DllImport("dwmapi.dll", ExactSpelling = true)]
     internal static extern int DwmSetWindowAttribute(nint hwnd, int dwAttribute, ref uint pvAttribute, int cbAttribute);
 
+    [DllImport("dwmapi.dll", ExactSpelling = true)]
+    internal static extern int DwmGetWindowAttribute(nint hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+    [DllImport("dwmapi.dll", ExactSpelling = true)]
+    internal static extern int DwmGetWindowAttribute(nint hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+
     [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool SetWindowPos(
@@ -241,6 +254,17 @@ internal static class Win32Interop
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     internal static extern nint GetModuleHandleW(string? lpModuleName);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    internal static extern nint OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool QueryFullProcessImageNameW(nint hProcess, uint dwFlags, char[] lpExeName, ref uint lpdwSize);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool CloseHandle(nint hObject);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     internal static extern nint GetForegroundWindow();
@@ -464,5 +488,60 @@ internal static class Win32Interop
         char[] buffer = new char[256];
         int len = GetClassNameW(hWnd, buffer, buffer.Length);
         return len > 0 ? new string(buffer, 0, len) : string.Empty;
+    }
+
+    internal static bool IsWindowCloaked(nint hWnd)
+    {
+        if (hWnd == 0)
+        {
+            return false;
+        }
+
+        return DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+    }
+
+    internal static bool TryGetVisibleWindowRect(nint hWnd, out RECT rect)
+    {
+        if (hWnd != 0 &&
+            DwmGetWindowAttribute(hWnd, DWMWA_EXTENDED_FRAME_BOUNDS, out RECT extended, Marshal.SizeOf<RECT>()) == 0 &&
+            extended.Width > 0 &&
+            extended.Height > 0)
+        {
+            rect = extended;
+            return true;
+        }
+
+        return GetWindowRect(hWnd, out rect);
+    }
+
+    internal static string GetProcessName(uint processId)
+    {
+        if (processId == 0)
+        {
+            return string.Empty;
+        }
+
+        nint handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
+        if (handle == 0)
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            char[] buffer = new char[512];
+            uint size = (uint)buffer.Length;
+            if (!QueryFullProcessImageNameW(handle, 0, buffer, ref size) || size == 0)
+            {
+                return string.Empty;
+            }
+
+            string fullPath = new(buffer, 0, (int)size);
+            return System.IO.Path.GetFileNameWithoutExtension(fullPath);
+        }
+        finally
+        {
+            _ = CloseHandle(handle);
+        }
     }
 }

@@ -2,6 +2,13 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [1.1.1.0] - 2026-12-02
+### Fixed
+- **Prevent Taskbar Preview & Auto-Hide Taskbar Blanking (`FullscreenDetector`, `Win32Interop`, `IslandWindow`):**
+  - Added `DWMWA_EXCLUDED_FROM_PEEK` and `DWMWA_DISALLOW_PEEK` on `IslandWindow` (and its drop overlay) so hovering Windows 11 taskbar thumbnail previews or Aero Peek never hides/cloaks the Dynamic Island.
+  - Excluded Windows 11 taskbar thumbnail/flyout shell classes (`TaskListThumbnailWnd`, `XamlExplorerHostIslandWindow`, `TopLevelWindowForOverflowXamlIsland`, `Windows.UI.Core.CoreWindow`, etc.) and shell host processes (`explorer`, `ShellExperienceHost`, `StartMenuExperienceHost`, `SearchHost`, etc.) from fullscreen detection.
+  - Updated `FullscreenDetector` to use visible `DWMWA_EXTENDED_FRAME_BOUNDS` (filtering cloaked windows via `DWMWA_CLOAKED`) and ignore `WS_CAPTION | WS_MAXIMIZE` windows on auto-hide taskbar monitors (including 1–2 px auto-hide work-area strips and `QUNS_BUSY`), ensuring normal maximized apps and taskbar popups never make the Island disappear and reappear.
+
 ## [1.1.0.0] - 2026-12-02
 ### Added
 - **Hardened 100% Offline PDF & Photo Schedule Scanner (`DocumentScanValidator`, `ScheduleTextExtractor`, `DocumentScheduleScannerService`, `AgendaTab`):**

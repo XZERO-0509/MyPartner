@@ -221,6 +221,9 @@ internal partial class IslandWindow : Window
         _ = Win32Interop.DwmSetWindowAttribute(_hwnd, Win32Interop.DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
         uint borderNone = Win32Interop.DWMWA_COLOR_NONE;
         _ = Win32Interop.DwmSetWindowAttribute(_hwnd, Win32Interop.DWMWA_BORDER_COLOR, ref borderNone, sizeof(uint));
+        int excludeFromPeek = 1;
+        _ = Win32Interop.DwmSetWindowAttribute(_hwnd, Win32Interop.DWMWA_EXCLUDED_FROM_PEEK, ref excludeFromPeek, sizeof(int));
+        _ = Win32Interop.DwmSetWindowAttribute(_hwnd, Win32Interop.DWMWA_DISALLOW_PEEK, ref excludeFromPeek, sizeof(int));
 
         uint exStyle = Win32Interop.GetWindowExStyle(_hwnd);
         exStyle |= Win32Interop.WS_EX_TOOLWINDOW
@@ -753,6 +756,9 @@ internal partial class IslandWindow : Window
         {
             base.OnSourceInitialized(e);
             _hwnd = new WindowInteropHelper(this).Handle;
+            int excludeFromPeek = 1;
+            _ = Win32Interop.DwmSetWindowAttribute(_hwnd, Win32Interop.DWMWA_EXCLUDED_FROM_PEEK, ref excludeFromPeek, sizeof(int));
+            _ = Win32Interop.DwmSetWindowAttribute(_hwnd, Win32Interop.DWMWA_DISALLOW_PEEK, ref excludeFromPeek, sizeof(int));
             uint exStyle = Win32Interop.GetWindowExStyle(_hwnd);
             exStyle |= Win32Interop.WS_EX_TOOLWINDOW | Win32Interop.WS_EX_NOACTIVATE | Win32Interop.WS_EX_TRANSPARENT | Win32Interop.WS_EX_TOPMOST;
             Win32Interop.SetWindowExStyle(_hwnd, exStyle);

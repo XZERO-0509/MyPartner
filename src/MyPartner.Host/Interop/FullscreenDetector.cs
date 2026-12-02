@@ -13,7 +13,8 @@ internal sealed record ForegroundWindowSnapshot(
     uint Style,
     bool IsVisible,
     bool IsMinimized,
-    nint MonitorHandle);
+    nint MonitorHandle,
+    string ProcessName = "");
 
 /// <summary>
 /// Detects fullscreen apps, D3D games, video players, and presentations on the Island's target monitor.
@@ -26,6 +27,34 @@ internal sealed class FullscreenDetector : IDisposable
         "WorkerW",
         "Shell_TrayWnd",
         "Shell_SecondaryTrayWnd",
+        "TaskListThumbnailWnd",
+        "XamlExplorerHostIslandWindow",
+        "TopLevelWindowForOverflowXamlIsland",
+        "Windows.UI.Core.CoreWindow",
+        "NotifyIconOverflowWindow",
+        "TrayNotifyWnd",
+        "MSTaskSwWClass",
+        "MSTaskListWClass",
+        "Shell_InputSwitchTopLevelWindow",
+        "MultitaskingViewFrame",
+        "ForegroundStaging",
+        "ApplicationManager_DesktopShellWindow",
+        "TaskSwitcherWnd",
+        "TaskSwitcherOverlayWnd",
+        "Windows.UI.Input.InputSite.WindowClass",
+    };
+
+    private static readonly HashSet<string> ExcludedShellProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "explorer",
+        "ShellExperienceHost",
+        "StartMenuExperienceHost",
+        "SearchHost",
+        "SearchApp",
+        "LockApp",
+        "TextInputHost",
+        "Widgets",
+        "CrossDeviceResume",
     };
 
     private readonly DispatcherTimer _timer;
@@ -122,6 +151,11 @@ internal sealed class FullscreenDetector : IDisposable
             return false;
         }
 
+        if (!string.IsNullOrEmpty(fg.ProcessName) && ExcludedShellProcesses.Contains(fg.ProcessName))
+        {
+            return false;
+        }
+
         Win32Interop.RECT mon = targetMonitor.PhysicalBounds;
         bool coversTargetMonitor =
             fg.Bounds.Left <= mon.Left &&
@@ -133,30 +167,43 @@ internal sealed class FullscreenDetector : IDisposable
             fg.MonitorHandle == targetMonitor.Handle ||
             RectsIntersect(fg.Bounds, mon);
 
+        bool hasCaption = (fg.Style & Win32Interop.WS_CAPTION) == Win32Interop.WS_CAPTION;
+        bool isMaximizedWithCaption = hasCaption && (fg.Style & Win32Interop.WS_MAXIMIZE) == Win32Interop.WS_MAXIMIZE;
+
         bool exclusiveQuns = quns is
             Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN or
             Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_PRESENTATION_MODE;
 
-        if (exclusiveQuns && onTargetMonitor && (coversTargetMonitor || fg.MonitorHandle == targetMonitor.Handle))
+        if (exclusiveQuns &&
+            onTargetMonitor &&
+            !isMaximizedWithCaption &&
+            (coversTargetMonitor || fg.MonitorHandle == targetMonitor.Handle))
         {
             return true;
         }
 
-        if (quns == Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_BUSY && coversTargetMonitor)
-        {
-            return true;
-        }
-
-        if (!coversTargetMonitor)
+        if (!coversTargetMonitor || isMaximizedWithCaption)
         {
             return false;
         }
 
-        // If the monitor has a visible taskbar (workArea != monitorBounds), any normal maximized window
-        // stops short of the taskbar edge. On taskbarless/auto-hide monitors, require no WS_CAPTION.
-        bool monitorHasTaskbarBand = targetMonitor.PhysicalWorkArea != targetMonitor.PhysicalBounds;
-        bool hasCaption = (fg.Style & Win32Interop.WS_CAPTION) == Win32Interop.WS_CAPTION;
-        return monitorHasTaskbarBand || !hasCaption;
+        if (quns == Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_BUSY && !hasCaption)
+        {
+            return true;
+        }
+
+        // If the monitor has a non-auto-hide taskbar band (>= 20px), any normal maximized window
+        // stops short of the taskbar edge. Ignore 1-2px auto-hide taskbar strips so maximized
+        // windows with WS_CAPTION are never misclassified as fullscreen.
+        int taskbarThickness = Math.Max(
+            Math.Max(
+                Math.Max(0, targetMonitor.PhysicalWorkArea.Left - mon.Left),
+                Math.Max(0, targetMonitor.PhysicalWorkArea.Top - mon.Top)),
+            Math.Max(
+                Math.Max(0, mon.Right - targetMonitor.PhysicalWorkArea.Right),
+                Math.Max(0, mon.Bottom - targetMonitor.PhysicalWorkArea.Bottom)));
+        bool hasVisibleTaskbarBand = taskbarThickness >= 20;
+        return !hasCaption || hasVisibleTaskbarBand;
     }
 
     private static ForegroundWindowSnapshot? CaptureForegroundSnapshot()
@@ -167,19 +214,20 @@ internal sealed class FullscreenDetector : IDisposable
             return null;
         }
 
-        if (!Win32Interop.GetWindowRect(hwnd, out Win32Interop.RECT rect))
+        if (!Win32Interop.TryGetVisibleWindowRect(hwnd, out Win32Interop.RECT rect))
         {
             return null;
         }
 
         _ = Win32Interop.GetWindowThreadProcessId(hwnd, out uint pid);
         string className = Win32Interop.GetWindowClassName(hwnd);
+        string processName = Win32Interop.GetProcessName(pid);
         uint style = Win32Interop.GetWindowStyle(hwnd);
-        bool visible = Win32Interop.IsWindowVisible(hwnd);
+        bool visible = Win32Interop.IsWindowVisible(hwnd) && !Win32Interop.IsWindowCloaked(hwnd);
         bool minimized = Win32Interop.IsIconic(hwnd);
         nint monitor = Win32Interop.MonitorFromWindow(hwnd, Win32Interop.MONITOR_DEFAULTTONEAREST);
 
-        return new ForegroundWindowSnapshot(hwnd, pid, className, rect, style, visible, minimized, monitor);
+        return new ForegroundWindowSnapshot(hwnd, pid, className, rect, style, visible, minimized, monitor, processName);
     }
 
     private static bool RectsIntersect(Win32Interop.RECT a, Win32Interop.RECT b) =>

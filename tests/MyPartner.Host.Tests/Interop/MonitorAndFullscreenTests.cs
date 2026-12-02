@@ -155,4 +155,138 @@ public sealed class MonitorAndFullscreenTests
             ownProcessId: 1234,
             excludedHwnds: new HashSet<nint>()));
     }
+
+    [Fact]
+    public void FullscreenDetector_ExcludesWindows11TaskbarPreviewsAndShellFlyouts()
+    {
+        string[] shellClasses =
+        [
+            "TaskListThumbnailWnd",
+            "XamlExplorerHostIslandWindow",
+            "TopLevelWindowForOverflowXamlIsland",
+            "Windows.UI.Core.CoreWindow",
+        ];
+
+        foreach (string cls in shellClasses)
+        {
+            var flyout = new ForegroundWindowSnapshot(
+                Hwnd: new nint(400),
+                ProcessId: 5555,
+                ClassName: cls,
+                Bounds: PrimaryMonitor.PhysicalBounds,
+                Style: 0,
+                IsVisible: true,
+                IsMinimized: false,
+                MonitorHandle: PrimaryMonitor.Handle);
+
+            Assert.False(FullscreenDetector.EvaluateFullscreen(
+                flyout,
+                PrimaryMonitor,
+                Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_BUSY,
+                ownProcessId: 1234,
+                excludedHwnds: new HashSet<nint>()));
+
+            Assert.False(FullscreenDetector.EvaluateFullscreen(
+                flyout,
+                PrimaryMonitor,
+                Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN,
+                ownProcessId: 1234,
+                excludedHwnds: new HashSet<nint>()));
+        }
+    }
+
+    [Fact]
+    public void FullscreenDetector_ExcludesShellHostProcesses()
+    {
+        string[] shellProcesses =
+        [
+            "explorer",
+            "ShellExperienceHost",
+            "StartMenuExperienceHost",
+            "SearchHost",
+        ];
+
+        foreach (string procName in shellProcesses)
+        {
+            var shellWindow = new ForegroundWindowSnapshot(
+                Hwnd: new nint(401),
+                ProcessId: 5556,
+                ClassName: "CustomShellWindowClass",
+                Bounds: PrimaryMonitor.PhysicalBounds,
+                Style: 0,
+                IsVisible: true,
+                IsMinimized: false,
+                MonitorHandle: PrimaryMonitor.Handle,
+                ProcessName: procName);
+
+            Assert.False(FullscreenDetector.EvaluateFullscreen(
+                shellWindow,
+                PrimaryMonitor,
+                Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_BUSY,
+                ownProcessId: 1234,
+                excludedHwnds: new HashSet<nint>()));
+
+            Assert.False(FullscreenDetector.EvaluateFullscreen(
+                shellWindow,
+                PrimaryMonitor,
+                Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN,
+                ownProcessId: 1234,
+                excludedHwnds: new HashSet<nint>()));
+        }
+    }
+
+    [Fact]
+    public void FullscreenDetector_AllowsMaximizedCaptionWindowsOnAutoHideTaskbarAndHidesBorderlessFullscreen()
+    {
+        DisplayMonitorInfo autoHideEqualBounds = PrimaryMonitor with
+        {
+            PhysicalWorkArea = new Win32Interop.RECT(0, 0, 1920, 1080),
+        };
+        DisplayMonitorInfo autoHide2PxStrip = PrimaryMonitor with
+        {
+            PhysicalWorkArea = new Win32Interop.RECT(0, 0, 1920, 1078),
+        };
+
+        var maximizedWindow = new ForegroundWindowSnapshot(
+            Hwnd: new nint(402),
+            ProcessId: 6666,
+            ClassName: "Chrome_WidgetWin_1",
+            Bounds: new Win32Interop.RECT(0, 0, 1920, 1080),
+            Style: Win32Interop.WS_CAPTION | Win32Interop.WS_MAXIMIZE,
+            IsVisible: true,
+            IsMinimized: false,
+            MonitorHandle: PrimaryMonitor.Handle,
+            ProcessName: "chrome");
+
+        foreach (DisplayMonitorInfo mon in new[] { autoHideEqualBounds, autoHide2PxStrip })
+        {
+            Assert.False(FullscreenDetector.EvaluateFullscreen(
+                maximizedWindow,
+                mon,
+                Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_ACCEPTS_NOTIFICATIONS,
+                ownProcessId: 1234,
+                excludedHwnds: new HashSet<nint>()));
+
+            Assert.False(FullscreenDetector.EvaluateFullscreen(
+                maximizedWindow,
+                mon,
+                Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_BUSY,
+                ownProcessId: 1234,
+                excludedHwnds: new HashSet<nint>()));
+        }
+
+        var borderlessFullscreen = maximizedWindow with
+        {
+            ClassName = "UnityWndClass",
+            Style = 0,
+            ProcessName = "GameClient",
+        };
+
+        Assert.True(FullscreenDetector.EvaluateFullscreen(
+            borderlessFullscreen,
+            autoHide2PxStrip,
+            Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_ACCEPTS_NOTIFICATIONS,
+            ownProcessId: 1234,
+            excludedHwnds: new HashSet<nint>()));
+    }
 }
