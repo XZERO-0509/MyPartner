@@ -48,6 +48,14 @@ interface PendingRequest {
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+const INTERACTIVE_PICKER_TIMEOUT_MS = 300_000;
+const INTERACTIVE_PICKER_COMMANDS: ReadonlySet<BridgeCommandType> = new Set([
+  'calendar:scanDocument',
+  'calendar:importIcs',
+  'shelf:pickFiles',
+  'app:exportBackup',
+  'app:importBackup',
+]);
 
 function resolveDefaultWebView(): WebView2HostChannel | null {
   if (typeof window === 'undefined') {
@@ -86,7 +94,8 @@ function parseInboundMessage(rawData: unknown): Record<string, unknown> | null {
  */
 export function createHostBridge(options: HostBridgeOptions = {}): HostBridge {
   const webview = options.webview === undefined ? resolveDefaultWebView() : options.webview;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const hasExplicitTimeout = options.timeoutMs !== undefined;
+  const baseTimeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const subscribers = new Set<HostPushHandler>();
   const pending = new Map<string, PendingRequest>();
   let sequence = 0;
@@ -161,13 +170,18 @@ export function createHostBridge(options: HostBridgeOptions = {}): HostBridge {
       payload,
     };
 
+    const commandTimeoutMs =
+      !hasExplicitTimeout && INTERACTIVE_PICKER_COMMANDS.has(type)
+        ? INTERACTIVE_PICKER_TIMEOUT_MS
+        : baseTimeoutMs;
+
     return new Promise<BridgeResponse<BridgeCommandResponseMap[K]>>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (pending.has(id)) {
           pending.delete(id);
-          reject(new Error(`Bridge command '${type}' timed out after ${timeoutMs}ms.`));
+          reject(new Error(`Bridge command '${type}' timed out after ${commandTimeoutMs}ms.`));
         }
-      }, timeoutMs);
+      }, commandTimeoutMs);
 
       pending.set(id, {
         type,

@@ -9,11 +9,19 @@ import {
   Trash2,
 } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
-import type { CalendarOccurrence, ScannedScheduleCandidate } from '../../bridge/types';
+import type { CalendarOccurrence } from '../../bridge/types';
 import { islandStore, useIslandStore } from '../../state/islandStore';
 import { formatLocalDateKey, formatTimeShort } from '../../utils/formatters';
 
 const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+
+function formatShortWeekdayLabel(isoTimestamp: string): string {
+  const parsed = new Date(isoTimestamp);
+  if (Number.isNaN(parsed.getTime())) {
+    return '';
+  }
+  return parsed.toLocaleDateString('en-US', { weekday: 'short' });
+}
 
 function buildMonthCells(year: number, monthIndex: number): Array<Date | null> {
   const firstDay = new Date(year, monthIndex, 1);
@@ -35,6 +43,15 @@ function buildMonthCells(year: number, monthIndex: number): Array<Date | null> {
 
 export function AgendaTab() {
   const setTyping = useIslandStore((s) => s.setTyping);
+  const scanBusy = useIslandStore((s) => s.agendaScanBusy);
+  const statusMessage = useIslandStore((s) => s.agendaScanStatus);
+  const scanReview = useIslandStore((s) => s.agendaScanReview);
+  const setModalDialogOpen = useIslandStore((s) => s.setModalDialogOpen);
+  const setScanBusy = useIslandStore((s) => s.setAgendaScanBusy);
+  const setStatusMessage = useIslandStore((s) => s.setAgendaScanStatus);
+  const setScanReview = useIslandStore((s) => s.setAgendaScanReview);
+  const toggleScanSelection = useIslandStore((s) => s.toggleAgendaScanSelection);
+  const setAllScanSelection = useIslandStore((s) => s.setAllAgendaScanSelection);
   const today = useMemo(() => new Date(), []);
   const todayKey = formatLocalDateKey(today);
 
@@ -47,14 +64,6 @@ export function AgendaTab() {
   const [occurrences, setOccurrences] = useState<CalendarOccurrence[]>([]);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingEventId, setEditingEventId] = useState<number | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [scanBusy, setScanBusy] = useState(false);
-  const [scanReview, setScanReview] = useState<{
-    fileName?: string | null;
-    events: ScannedScheduleCandidate[];
-    selected: boolean[];
-    warnings: string[];
-  } | null>(null);
 
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
@@ -211,22 +220,31 @@ export function AgendaTab() {
   };
 
   const handleImportIcs = async () => {
-    const res = await hostBridge.send('calendar:importIcs', {});
-    if (res.ok && res.data && !res.data.cancelled) {
-      setStatusMessage(`Imported ${res.data.importedCount} event(s)`);
-      await loadOccurrences();
-    } else if (!res.ok) {
-      setStatusMessage(res.errorMessage ?? 'ICS import failed');
+    setModalDialogOpen(true);
+    try {
+      const res = await hostBridge.send('calendar:importIcs', {});
+      if (res.ok && res.data && !res.data.cancelled) {
+        setStatusMessage(`Imported ${res.data.importedCount} event(s)`);
+        await loadOccurrences();
+      } else if (!res.ok) {
+        setStatusMessage(res.errorMessage ?? 'ICS import failed');
+      }
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : 'ICS import failed');
+    } finally {
+      setModalDialogOpen(false);
     }
   };
 
   const handleScanDocument = async () => {
+    setModalDialogOpen(true);
     setScanBusy(true);
     setStatusMessage(null);
     try {
       const res = await hostBridge.send('calendar:scanDocument', {});
       if (!res.ok) {
         setStatusMessage(res.errorMessage ?? 'Document scan failed');
+        islandStore.getState().expand('agenda');
         return;
       }
 
@@ -238,6 +256,7 @@ export function AgendaTab() {
         setStatusMessage(
           res.data.warnings?.[0] ?? 'No date/time schedule entries found in document.',
         );
+        islandStore.getState().expand('agenda');
         return;
       }
 
@@ -247,23 +266,29 @@ export function AgendaTab() {
         selected: res.data.events.map(() => true),
         warnings: res.data.warnings ?? [],
       });
+      islandStore.getState().expand('agenda');
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : 'Document scan failed');
+      islandStore.getState().expand('agenda');
     } finally {
       setScanBusy(false);
+      setModalDialogOpen(false);
     }
   };
 
   const handleConfirmScannedImport = async () => {
-    if (!scanReview) {
+    const latestReview = islandStore.getState().agendaScanReview;
+    if (!latestReview) {
       return;
     }
 
     let imported = 0;
-    for (let i = 0; i < scanReview.events.length; i += 1) {
-      if (!scanReview.selected[i]) {
+    for (let i = 0; i < latestReview.events.length; i += 1) {
+      if (!latestReview.selected[i]) {
         continue;
       }
 
-      const ev = scanReview.events[i]!;
+      const ev = latestReview.events[i]!;
       const res = await hostBridge.send('data:crud', {
         entity: 'calendar',
         action: 'create',
@@ -297,6 +322,13 @@ export function AgendaTab() {
     month: 'long',
     year: 'numeric',
   });
+
+  const selectedScanCount = scanReview
+    ? scanReview.selected.filter(Boolean).length
+    : 0;
+  const allScanSelected = Boolean(
+    scanReview && scanReview.events.length > 0 && selectedScanCount === scanReview.events.length,
+  );
 
   return (
     <div className="space-y-2.5">
@@ -363,52 +395,54 @@ export function AgendaTab() {
         </div>
       </div>
 
-      {/* Monthly Mini-Grid */}
-      <div className="rounded-xl border border-white/10 bg-white/[0.03] p-2">
-        <div className="grid grid-cols-7 gap-1 text-center text-[10px] text-white/45 pb-1">
-          {WEEKDAYS.map((wd) => (
-            <span key={wd}>{wd}</span>
-          ))}
-        </div>
-        <div className="grid grid-cols-7 gap-1">
-          {monthCells.map((cell, idx) => {
-            if (!cell) {
-              return <span key={`empty-${idx}`} className="h-6" />;
-            }
-            const key = formatLocalDateKey(cell);
-            const isSelected = key === selectedDateKey;
-            const isToday = key === todayKey;
-            const hasEvent = eventDayKeys.has(key);
+      {/* Monthly Mini-Grid (hidden while reviewing scanned schedule so review list has room) */}
+      {!scanReview && (
+        <div className="rounded-xl border border-white/10 bg-white/[0.03] p-2">
+          <div className="grid grid-cols-7 gap-1 text-center text-[10px] text-white/45 pb-1">
+            {WEEKDAYS.map((wd) => (
+              <span key={wd}>{wd}</span>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-1">
+            {monthCells.map((cell, idx) => {
+              if (!cell) {
+                return <span key={`empty-${idx}`} className="h-6" />;
+              }
+              const key = formatLocalDateKey(cell);
+              const isSelected = key === selectedDateKey;
+              const isToday = key === todayKey;
+              const hasEvent = eventDayKeys.has(key);
 
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => {
-                  setSelectedDateKey(key);
-                  setListView('day');
-                }}
-                className={`relative flex flex-col items-center justify-center h-6 rounded-md text-[11px] tabular-nums transition-colors ${
-                  isSelected
-                    ? 'bg-[#0A84FF] text-white font-semibold'
-                    : isToday
-                      ? 'bg-white/15 text-white font-semibold'
-                      : 'text-white/80 hover:bg-white/10'
-                }`}
-              >
-                <span>{cell.getDate()}</span>
-                {hasEvent && (
-                  <span
-                    className={`absolute bottom-0.5 h-1 w-1 rounded-full ${
-                      isSelected ? 'bg-white' : 'bg-[#64D2FF]'
-                    }`}
-                  />
-                )}
-              </button>
-            );
-          })}
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setSelectedDateKey(key);
+                    setListView('day');
+                  }}
+                  className={`relative flex flex-col items-center justify-center h-6 rounded-md text-[11px] tabular-nums transition-colors ${
+                    isSelected
+                      ? 'bg-[#0A84FF] text-white font-semibold'
+                      : isToday
+                        ? 'bg-white/15 text-white font-semibold'
+                        : 'text-white/80 hover:bg-white/10'
+                  }`}
+                >
+                  <span>{cell.getDate()}</span>
+                  {hasEvent && (
+                    <span
+                      className={`absolute bottom-0.5 h-1 w-1 rounded-full ${
+                        isSelected ? 'bg-white' : 'bg-[#64D2FF]'
+                      }`}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Scanned PDF/Photo Schedule Review Panel */}
       {scanReview && (
@@ -416,46 +450,52 @@ export function AgendaTab() {
           data-testid="scanned-schedule-review"
           className="rounded-xl border border-[#0A84FF]/40 bg-[#0A84FF]/10 p-2.5 space-y-2"
         >
-          <div className="flex items-center justify-between text-[11px]">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold text-white truncate">
               Review Scanned Schedule{scanReview.fileName ? ` — ${scanReview.fileName}` : ''}
             </span>
-            <span className="text-[10px] text-white/60 shrink-0">
-              {scanReview.events.length} found
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setAllScanSelection(!allScanSelected)}
+                className="text-[10px] font-medium text-[#64D2FF] hover:text-white"
+              >
+                {allScanSelected ? 'Clear' : 'Select all'}
+              </button>
+              <span className="text-[10px] text-white/60 tabular-nums">
+                {selectedScanCount}/{scanReview.events.length}
+              </span>
+            </div>
           </div>
 
-          <div className="space-y-1 max-h-[116px] overflow-y-auto island-scroll">
-            {scanReview.events.map((ev, idx) => (
-              <label
-                key={`${ev.startAt}-${idx}`}
-                className="flex items-start gap-2 rounded-lg bg-black/35 px-2 py-1.5 text-[11px] cursor-pointer"
-              >
-                <input
-                  type="checkbox"
-                  checked={scanReview.selected[idx] ?? false}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setScanReview((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            selected: prev.selected.map((v, j) => (j === idx ? checked : v)),
-                          }
-                        : null,
-                    );
-                  }}
-                  className="mt-0.5 accent-[#0A84FF]"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="font-medium text-white truncate">{ev.title}</div>
-                  <div className="text-[10px] text-white/55 tabular-nums">
-                    {formatLocalDateKey(new Date(ev.startAt))} · {formatTimeShort(ev.startAt)} – {formatTimeShort(ev.endAt)}
-                    {ev.recurrence === 'weekly' ? ' · Weekly' : ''}
+          <div className="space-y-1 max-h-[240px] overflow-y-auto island-scroll">
+            {scanReview.events.map((ev, idx) => {
+              const weekdayLabel = formatShortWeekdayLabel(ev.startAt);
+              return (
+                <label
+                  key={`${ev.startAt}-${idx}`}
+                  className="flex items-start gap-2 rounded-lg bg-black/35 px-2 py-1.5 text-[11px] cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={scanReview.selected[idx] ?? false}
+                    onChange={(e) => toggleScanSelection(idx, e.target.checked)}
+                    className="mt-0.5 accent-[#0A84FF]"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium text-white truncate">{ev.title}</div>
+                    <div className="text-[10px] text-white/60 tabular-nums">
+                      {weekdayLabel ? `${weekdayLabel} · ` : ''}
+                      {formatLocalDateKey(new Date(ev.startAt))} · {formatTimeShort(ev.startAt)} – {formatTimeShort(ev.endAt)}
+                      {ev.recurrence === 'weekly' ? ' · Weekly' : ''}
+                    </div>
+                    {ev.notes && ev.notes !== ev.title && (
+                      <div className="text-[10px] text-white/45 truncate">{ev.notes}</div>
+                    )}
                   </div>
-                </div>
-              </label>
-            ))}
+                </label>
+              );
+            })}
           </div>
 
           <div className="flex items-center justify-end gap-1.5">
@@ -468,10 +508,11 @@ export function AgendaTab() {
             </button>
             <button
               type="button"
+              disabled={selectedScanCount === 0}
               onClick={() => void handleConfirmScannedImport()}
-              className="px-2.5 py-1 rounded-lg bg-[#0A84FF] hover:bg-[#1e90ff] text-[10.5px] font-semibold text-white"
+              className="px-2.5 py-1 rounded-lg bg-[#0A84FF] hover:bg-[#1e90ff] disabled:opacity-40 text-[10.5px] font-semibold text-white"
             >
-              Import Selected
+              {`Import Selected (${selectedScanCount})`}
             </button>
           </div>
         </div>

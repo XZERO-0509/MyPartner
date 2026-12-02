@@ -56,6 +56,10 @@ function resetStore() {
     isTyping: false,
     isDragging: false,
     isPinned: false,
+    isModalDialogOpen: false,
+    agendaScanBusy: false,
+    agendaScanStatus: null,
+    agendaScanReview: null,
     hasFocus: false,
     privacyMode: false,
     dndMode: false,
@@ -1527,6 +1531,52 @@ describe('Dynamic Island UI Components', () => {
       );
     });
     unmount();
+  });
+
+  it('preserves pending scanned schedule review across AgendaTab unmount and remount', async () => {
+    vi.spyOn(hostBridge, 'send').mockImplementation(async (type) => {
+      if (type === 'calendar:scanDocument') {
+        return {
+          id: 'scan-persist-1',
+          type,
+          ok: true,
+          data: {
+            cancelled: false,
+            fileName: 'E26C4827.pdf',
+            warnings: [],
+            truncated: false,
+            events: [
+              {
+                title: 'JavaScript実習(選択)',
+                notes: '対面 EW22 · 渡邉毅',
+                startAt: '2026-12-08T09:30:00+09:00',
+                endAt: '2026-12-08T11:00:00+09:00',
+                recurrence: 'weekly',
+              },
+            ],
+          },
+        };
+      }
+      return { id: 'ok', type, ok: true, data: [] };
+    });
+
+    islandStore.getState().expand('agenda');
+    const firstRender = render(<AgendaTab />);
+    fireEvent.click(screen.getByRole('button', { name: /scan pdf\/photo/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('scanned-schedule-review')).toBeTruthy();
+      expect(screen.getByText('JavaScript実習(選択)')).toBeTruthy();
+    });
+
+    firstRender.unmount();
+
+    const secondRender = render(<AgendaTab />);
+    await waitFor(() => {
+      expect(screen.getByTestId('scanned-schedule-review')).toBeTruthy();
+      expect(screen.getByText('JavaScript実習(選択)')).toBeTruthy();
+    });
+    secondRender.unmount();
   });
 
   it('contains zero unsafe DOM sinks across all UI source files', () => {

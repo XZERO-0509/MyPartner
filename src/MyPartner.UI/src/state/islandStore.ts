@@ -15,6 +15,7 @@ import {
   type MediaLyricsPayload,
   type MediaStatePayload,
   type PrivacyStatePayload,
+  type ScannedScheduleCandidate,
   type SettingsSnapshot,
   type SystemAudioBrightnessPayload,
   type SystemPulsePayload,
@@ -60,6 +61,13 @@ export interface IslandStoreDeps {
   transientDurationMs?: number;
 }
 
+export interface AgendaScanReviewState {
+  fileName?: string | null;
+  events: ScannedScheduleCandidate[];
+  selected: boolean[];
+  warnings: string[];
+}
+
 export interface IslandStoreState {
   mode: IslandMode;
   activeTab: IslandTabId;
@@ -84,6 +92,10 @@ export interface IslandStoreState {
   isTyping: boolean;
   isDragging: boolean;
   isPinned: boolean;
+  isModalDialogOpen: boolean;
+  agendaScanBusy: boolean;
+  agendaScanStatus: string | null;
+  agendaScanReview: AgendaScanReviewState | null;
   hasFocus: boolean;
   privacyMode: boolean;
   dndMode: boolean;
@@ -103,6 +115,12 @@ export interface IslandStoreState {
   setTyping: (typing: boolean) => void;
   setDragging: (dragging: boolean) => void;
   setPinned: (pinned: boolean) => void;
+  setModalDialogOpen: (open: boolean) => void;
+  setAgendaScanBusy: (busy: boolean) => void;
+  setAgendaScanStatus: (status: string | null) => void;
+  setAgendaScanReview: (review: AgendaScanReviewState | null) => void;
+  toggleAgendaScanSelection: (index: number, checked: boolean) => void;
+  setAllAgendaScanSelection: (checked: boolean) => void;
   requestFocus: () => void;
   releaseFocus: () => void;
   pushTransient: (item: TransientHudItem) => void;
@@ -348,7 +366,9 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
         s.isTyping ||
         s.isDragging ||
         s.isDraggingOverDesktopTop ||
-        s.isPinned
+        s.isPinned ||
+        s.isModalDialogOpen ||
+        s.agendaScanReview !== null
       ) {
         return;
       }
@@ -362,6 +382,8 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
           latest.isDragging ||
           latest.isDraggingOverDesktopTop ||
           latest.isPinned ||
+          latest.isModalDialogOpen ||
+          latest.agendaScanReview !== null ||
           latest.isPointerInside
         ) {
           return;
@@ -399,6 +421,10 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       isTyping: false,
       isDragging: false,
       isPinned: false,
+      isModalDialogOpen: false,
+      agendaScanBusy: false,
+      agendaScanStatus: null,
+      agendaScanReview: null,
       hasFocus: false,
       privacyMode: initialSettings.privacyMode,
       dndMode: initialSettings.dndMode,
@@ -526,6 +552,60 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
         } else {
           scheduleCollapseIfAllowed();
         }
+      },
+
+      setModalDialogOpen: (open) => {
+        set({ isModalDialogOpen: open });
+        if (open) {
+          clearLeaveTimer();
+        } else {
+          scheduleCollapseIfAllowed();
+        }
+      },
+
+      setAgendaScanBusy: (busy) => {
+        set({ agendaScanBusy: busy });
+      },
+
+      setAgendaScanStatus: (status) => {
+        set({ agendaScanStatus: status });
+      },
+
+      setAgendaScanReview: (review) => {
+        set({ agendaScanReview: review });
+        if (review !== null) {
+          clearLeaveTimer();
+        } else {
+          scheduleCollapseIfAllowed();
+        }
+      },
+
+      toggleAgendaScanSelection: (index, checked) => {
+        set((s) => {
+          if (!s.agendaScanReview || index < 0 || index >= s.agendaScanReview.selected.length) {
+            return {};
+          }
+          return {
+            agendaScanReview: {
+              ...s.agendaScanReview,
+              selected: s.agendaScanReview.selected.map((v, i) => (i === index ? checked : v)),
+            },
+          };
+        });
+      },
+
+      setAllAgendaScanSelection: (checked) => {
+        set((s) => {
+          if (!s.agendaScanReview) {
+            return {};
+          }
+          return {
+            agendaScanReview: {
+              ...s.agendaScanReview,
+              selected: s.agendaScanReview.selected.map(() => checked),
+            },
+          };
+        });
       },
 
       requestFocus: () => emitFocus(true),

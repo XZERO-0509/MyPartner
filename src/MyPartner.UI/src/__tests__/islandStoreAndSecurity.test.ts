@@ -455,6 +455,40 @@ describe('islandStore state machine', () => {
     expect(store.getState().mode).toBe('idle');
     expect(store.getState().activeTab).toBe('live');
   });
+
+  it('prevents auto-collapse while isModalDialogOpen or agendaScanReview is active', () => {
+    vi.useFakeTimers();
+    const store = createIslandStore({ leaveCollapseDelayMs: 250 });
+
+    store.getState().expand('agenda');
+    store.getState().setModalDialogOpen(true);
+    store.getState().onMouseLeavePill();
+    vi.advanceTimersByTime(500);
+    expect(store.getState().mode).toBe('expanded');
+
+    store.getState().setAgendaScanReview({
+      fileName: 'E26C4827.pdf',
+      events: [
+        {
+          title: 'PHP実習(選択)',
+          notes: '対面 E306',
+          startAt: '2026-12-07T13:30:00+09:00',
+          endAt: '2026-12-07T15:00:00+09:00',
+          recurrence: 'weekly',
+        },
+      ],
+      selected: [true],
+      warnings: [],
+    });
+    store.getState().setModalDialogOpen(false);
+    vi.advanceTimersByTime(500);
+    expect(store.getState().mode).toBe('expanded');
+
+    store.getState().setAgendaScanReview(null);
+    vi.advanceTimersByTime(300);
+    expect(store.getState().mode).toBe('idle');
+    vi.useRealTimers();
+  });
 });
 
 describe('hitRectReporter', () => {

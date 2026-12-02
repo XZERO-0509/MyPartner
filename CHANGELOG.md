@@ -2,6 +2,13 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [1.1.2.0] - 2026-12-02
+### Fixed
+- **PDF & Photo Schedule Scanner — Persist State Across File Picker & Support Japanese/2D Weekly Timetables (`AgendaTab`, `islandStore`, `hostBridge`, `DocumentScheduleScannerService`, `ScheduleTextExtractor`):**
+  - Prevented the Dynamic Island from auto-collapsing and unmounting `AgendaTab` while the native OS file picker (`isModalDialogOpen`) or scanned-schedule review panel (`agendaScanReview`) is active, and preserved scan busy/status/review state in `islandStore` with a 5-minute interactive dialog bridge timeout.
+  - Added multi-language offline Windows `OcrEngine` fallback (trying installed language recognizers such as `ja` / `en-US` when the primary profile language yields fewer than 3 schedule items) and increased PDF rasterization width to 2400 px.
+  - Added 2D weekly timetable grid parsing (`ExtractFromLayout`) using OCR word bounding boxes (weekday column headers in English, Indonesian, and Japanese `月曜日`–`日曜日` × period/time rows, excluding footer tables), NFKC full-width normalization, OCR CJK/spaced-letter cleanup (`JavaScript`, `PHP`, `09:30~11:00`), and Japanese `YYYY年M月D日` / `YYYY/MM/DD` date parsing while preserving full HTML/XSS/bidi/dangerous-URI sanitization.
+
 ## [1.1.1.0] - 2026-12-02
 ### Fixed
 - **Prevent Taskbar Preview & Auto-Hide Taskbar Blanking (`FullscreenDetector`, `Win32Interop`, `IslandWindow`):**
