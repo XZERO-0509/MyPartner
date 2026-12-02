@@ -732,6 +732,63 @@ public sealed class CoreLogicTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Dispatcher_RoutesAndValidatesAlarmSnoozeAndDismissAndGuardsDisposedDbGate()
+    {
+        (SqliteConnection conn, AppStoragePaths paths) = await CreateInitializedDbAsync();
+        await using (conn)
+        {
+            var alarmActions = new FakeAlarmActions();
+            HostCommandDispatcher dispatcher = CreateDispatcher(conn, paths, alarmActions: alarmActions);
+
+            // Missing or non-positive alarmId rejected.
+            Assert.Equal("invalid_payload", (await dispatcher.DispatchAsync(
+                Envelope("a0", "alarm:snooze", """{"alarmId":0}"""),
+                CommandSource.WebViewUi)).ErrorCode);
+            Assert.Equal("invalid_payload", (await dispatcher.DispatchAsync(
+                Envelope("a1", "alarm:dismiss", """{"alarmId":-3}"""),
+                CommandSource.WebViewUi)).ErrorCode);
+
+            // Out-of-range snoozeMinutes rejected.
+            Assert.Equal("invalid_payload", (await dispatcher.DispatchAsync(
+                Envelope("a2", "alarm:snooze", """{"alarmId":5,"snoozeMinutes":0}"""),
+                CommandSource.WebViewUi)).ErrorCode);
+            Assert.Equal("invalid_payload", (await dispatcher.DispatchAsync(
+                Envelope("a3", "alarm:snooze", """{"alarmId":5,"snoozeMinutes":61}"""),
+                CommandSource.WebViewUi)).ErrorCode);
+            Assert.Equal("invalid_payload", (await dispatcher.DispatchAsync(
+                Envelope("a4", "alarm:snooze", """{"alarmId":5,"snoozeMinutes":"10"}"""),
+                CommandSource.WebViewUi)).ErrorCode);
+
+            // Valid snooze defaults snoozeMinutes to 5 when omitted and accepts 1..60.
+            BridgeResponse snoozeDefault = await dispatcher.DispatchAsync(
+                Envelope("a5", "alarm:snooze", """{"alarmId":11}"""),
+                CommandSource.WebViewUi);
+            Assert.True(snoozeDefault.Ok);
+
+            BridgeResponse snoozeCustom = await dispatcher.DispatchAsync(
+                Envelope("a6", "alarm:snooze", """{"alarmId":12,"snoozeMinutes":15}"""),
+                CommandSource.WebViewUi);
+            Assert.True(snoozeCustom.Ok);
+
+            BridgeResponse dismiss = await dispatcher.DispatchAsync(
+                Envelope("a7", "alarm:dismiss", """{"alarmId":11}"""),
+                CommandSource.WebViewUi);
+            Assert.True(dismiss.Ok);
+
+            Assert.Equal([(11L, 5), (12L, 15)], alarmActions.Snoozed);
+            Assert.Equal([11L], alarmActions.Dismissed);
+
+            // Disposed dbGate converts ObjectDisposedException to OperationCanceledException without SemaphoreFullException.
+            var disposedGate = new SemaphoreSlim(1, 1);
+            disposedGate.Dispose();
+            HostCommandDispatcher gatedDispatcher = CreateDispatcher(conn, paths, dbGate: disposedGate);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => gatedDispatcher.DispatchAsync(
+                Envelope("g1", "data:crud", """{"entity":"settings","action":"getAll"}"""),
+                CommandSource.WebViewUi));
+        }
+    }
+
     private static BridgeEnvelope Envelope(string id, string type, string payloadJson)
     {
         using JsonDocument doc = JsonDocument.Parse(payloadJson);
@@ -745,7 +802,9 @@ public sealed class CoreLogicTests : IDisposable
         IAudioControlService? audioControlService = null,
         IDisplayBrightnessService? displayBrightnessService = null,
         IFileShelfActions? fileShelfActions = null,
-        ISystemWindowActions? systemWindowActions = null) =>
+        ISystemWindowActions? systemWindowActions = null,
+        SemaphoreSlim? dbGate = null,
+        IAlarmActions? alarmActions = null) =>
         new(
             new SettingsRepository(conn),
             new ProductivityRepository(conn),
@@ -757,7 +816,27 @@ public sealed class CoreLogicTests : IDisposable
             displayBrightnessService,
             fileShelfActions,
             systemWindowActions,
-            paths.ClipboardImagesDir);
+            paths.ClipboardImagesDir,
+            dbGate,
+            alarmActions);
+
+    private sealed class FakeAlarmActions : IAlarmActions
+    {
+        public List<(long AlarmId, int Minutes)> Snoozed { get; } = [];
+        public List<long> Dismissed { get; } = [];
+
+        public Task SnoozeAlarmAsync(long alarmId, int snoozeMinutes, CancellationToken cancellationToken = default)
+        {
+            Snoozed.Add((alarmId, snoozeMinutes));
+            return Task.CompletedTask;
+        }
+
+        public Task DismissAlarmAsync(long alarmId, CancellationToken cancellationToken = default)
+        {
+            Dismissed.Add(alarmId);
+            return Task.CompletedTask;
+        }
+    }
 
     private sealed class FakeMediaControlService : IMediaControlService
     {

@@ -799,14 +799,29 @@ internal sealed class ClipboardWatcherService : IDisposable
             return await operation().ConfigureAwait(false);
         }
 
-        await _dbGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        bool acquired = false;
         try
         {
+            await _dbGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            acquired = true;
             return await operation().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException ex)
+        {
+            throw new OperationCanceledException("Database gate has been disposed.", ex, cancellationToken);
         }
         finally
         {
-            _dbGate.Release();
+            if (acquired)
+            {
+                try
+                {
+                    _dbGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
         }
     }
 

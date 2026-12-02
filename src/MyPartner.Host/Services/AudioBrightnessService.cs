@@ -61,7 +61,41 @@ internal sealed class AudioBrightnessService :
         _lifeToken = _disposeCts.Token;
     }
 
+    public event Action<SystemAudioBrightnessPayload>? StateUpdated;
+
     public bool IsBrightnessSupported => _isBrightnessSupported;
+
+    public SystemAudioBrightnessPayload GetCurrentSnapshot()
+    {
+        lock (_stateLock)
+        {
+            int? volumePercent = _lastVolume >= 0
+                ? (int)Math.Round(ClampNormalized(_lastVolume) * 100.0)
+                : null;
+            bool? isMuted = _lastVolume >= 0 ? _lastMuted : null;
+            bool supported = _isBrightnessSupported;
+            int? brightnessPercent = supported && _lastBrightness >= 0
+                ? (int)Math.Round(ClampNormalized(_lastBrightness) * 100.0)
+                : null;
+
+            return new SystemAudioBrightnessPayload(
+                VolumePercent: volumePercent,
+                IsMuted: isMuted,
+                BrightnessPercent: brightnessPercent,
+                BrightnessSupported: supported);
+        }
+    }
+
+    public void PublishCurrentState()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        SystemAudioBrightnessPayload snapshot = GetCurrentSnapshot();
+        SafePushMessage("system:audioBrightness", snapshot);
+    }
 
     public void Start()
     {
@@ -522,13 +556,18 @@ internal sealed class AudioBrightnessService :
                     return;
                 }
 
-                _isBrightnessSupported = supported;
-                if (supported)
+                lock (_stateLock)
                 {
-                    lock (_stateLock)
+                    _isBrightnessSupported = supported;
+                    if (supported)
                     {
                         _lastBrightness = current;
                     }
+                }
+
+                if (!_disposed && !_lifeToken.IsCancellationRequested)
+                {
+                    NotifyStateUpdated();
                 }
             }
             catch (OperationCanceledException)
@@ -620,6 +659,11 @@ internal sealed class AudioBrightnessService :
                 _lastVolume = vol;
                 _lastMuted = muted;
             }
+
+            if (!_disposed)
+            {
+                NotifyStateUpdated();
+            }
         }
     }
 
@@ -663,7 +707,10 @@ internal sealed class AudioBrightnessService :
         }
     }
 
-    private void SafePushTransientHud(TransientHudPayload payload)
+    private void SafePushTransientHud(TransientHudPayload payload) =>
+        SafePushMessage("hud:transient", payload);
+
+    private void NotifyStateUpdated()
     {
         if (_disposed)
         {
@@ -672,7 +719,24 @@ internal sealed class AudioBrightnessService :
 
         try
         {
-            _pushToIsland("hud:transient", payload);
+            StateUpdated?.Invoke(GetCurrentSnapshot());
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"AudioBrightnessService StateUpdated listener failed: {ex.Message}");
+        }
+    }
+
+    private void SafePushMessage(string type, object payload)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            _pushToIsland(type, payload);
         }
         catch (Exception ex)
         {

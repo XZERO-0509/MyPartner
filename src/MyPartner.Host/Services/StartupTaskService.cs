@@ -25,7 +25,16 @@ internal sealed record StartupTaskStatus(
     bool IsAvailable,
     bool IsEnabled,
     StartupTaskOutcome Outcome,
-    string? Message);
+    string? Message)
+{
+    public bool IsPackaged =>
+        IsAvailable &&
+        Outcome is StartupTaskOutcome.Enabled
+            or StartupTaskOutcome.EnabledByPolicy
+            or StartupTaskOutcome.Disabled
+            or StartupTaskOutcome.DisabledByUser
+            or StartupTaskOutcome.DisabledByPolicy;
+}
 
 internal interface IStartupTaskBackend
 {

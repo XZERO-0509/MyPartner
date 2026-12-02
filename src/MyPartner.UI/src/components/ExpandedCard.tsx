@@ -1,3 +1,4 @@
+import { useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ChevronUp,
@@ -9,7 +10,11 @@ import {
 } from 'lucide-react';
 import { hostBridge } from '../bridge/hostBridge';
 import type { IslandTabId } from '../bridge/types';
-import { useIslandStore } from '../state/islandStore';
+import {
+  isIslandTabEnabled,
+  resolveEnabledIslandTab,
+  useIslandStore,
+} from '../state/islandStore';
 import { PrivacyDots } from './shared/IslandPrimitives';
 import { AgendaTab } from './tabs/AgendaTab';
 import { FocusTab } from './tabs/FocusTab';
@@ -30,15 +35,41 @@ const TABS: ReadonlyArray<{ id: IslandTabId; label: string }> = [
 export function ExpandedCard() {
   const activeTab = useIslandStore((s) => s.activeTab);
   const setActiveTab = useIslandStore((s) => s.setActiveTab);
+  const settings = useIslandStore((s) => s.settings);
   const isPinned = useIslandStore((s) => s.isPinned);
   const setPinned = useIslandStore((s) => s.setPinned);
   const privacyMode = useIslandStore((s) => s.privacyMode);
-  const togglePrivacyMode = useIslandStore((s) => s.togglePrivacyMode);
+  const setPrivacyMode = useIslandStore((s) => s.setPrivacyMode);
   const privacy = useIslandStore((s) => s.privacy);
   const collapse = useIslandStore((s) => s.collapse);
 
+  const visibleTabs = useMemo(
+    () => TABS.filter((tab) => isIslandTabEnabled(tab.id, settings)),
+    [settings],
+  );
+  const effectiveTab: IslandTabId = resolveEnabledIslandTab(activeTab, settings);
+
+  useEffect(() => {
+    if (activeTab !== effectiveTab) {
+      setActiveTab(effectiveTab);
+    }
+  }, [activeTab, effectiveTab, setActiveTab]);
+
+  const handleTogglePrivacyMode = () => {
+    const next = !privacyMode;
+    setPrivacyMode(next);
+    void hostBridge
+      .send('data:crud', {
+        entity: 'settings',
+        action: 'set',
+        key: 'privacyMode',
+        value: next,
+      })
+      .catch(() => {});
+  };
+
   const renderTabPanel = () => {
-    switch (activeTab) {
+    switch (effectiveTab) {
       case 'live':
         return <LiveTab />;
       case 'focus':
@@ -63,8 +94,8 @@ export function ExpandedCard() {
           aria-label="Dynamic Island sections"
           className="flex items-center gap-0.5 rounded-full bg-white/[0.06] p-0.5 border border-white/10"
         >
-          {TABS.map((tab) => {
-            const selected = activeTab === tab.id;
+          {visibleTabs.map((tab) => {
+            const selected = effectiveTab === tab.id;
             return (
               <button
                 key={tab.id}
@@ -90,7 +121,7 @@ export function ExpandedCard() {
             type="button"
             aria-label={privacyMode ? 'Disable privacy mode' : 'Enable privacy mode'}
             title={privacyMode ? 'Privacy Mode On' : 'Privacy Mode Off'}
-            onClick={() => togglePrivacyMode()}
+            onClick={handleTogglePrivacyMode}
             className={`p-1.5 rounded-full transition-colors ${
               privacyMode
                 ? 'bg-amber-500/20 text-amber-300'
@@ -116,7 +147,7 @@ export function ExpandedCard() {
             type="button"
             aria-label="Open Settings"
             title="Settings"
-            onClick={() => void hostBridge.send('app:openSettingsWindow', {})}
+            onClick={() => void hostBridge.send('app:openSettingsWindow', {}).catch(() => {})}
             className="p-1.5 rounded-full text-white/65 hover:text-white hover:bg-white/10 transition-colors"
           >
             <Settings className="h-3.5 w-3.5" />
@@ -137,7 +168,7 @@ export function ExpandedCard() {
       <div className="pt-2.5 max-h-[345px] overflow-y-auto island-scroll pr-0.5">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
-            key={activeTab}
+            key={effectiveTab}
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}

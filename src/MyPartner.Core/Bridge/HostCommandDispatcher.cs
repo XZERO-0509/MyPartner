@@ -29,6 +29,7 @@ public sealed class HostCommandDispatcher
     private IDisplayBrightnessService? _displayBrightnessService;
     private IFileShelfActions? _fileShelfActions;
     private ISystemWindowActions? _systemWindowActions;
+    private IAlarmActions? _alarmActions;
 
     public HostCommandDispatcher(
         SettingsRepository settingsRepository,
@@ -42,7 +43,8 @@ public sealed class HostCommandDispatcher
         IFileShelfActions? fileShelfActions = null,
         ISystemWindowActions? systemWindowActions = null,
         string? clipboardImagesDir = null,
-        SemaphoreSlim? dbGate = null)
+        SemaphoreSlim? dbGate = null,
+        IAlarmActions? alarmActions = null)
     {
         _settingsRepository = settingsRepository ?? throw new ArgumentNullException(nameof(settingsRepository));
         _productivityRepository = productivityRepository ?? throw new ArgumentNullException(nameof(productivityRepository));
@@ -56,6 +58,7 @@ public sealed class HostCommandDispatcher
         _systemWindowActions = systemWindowActions;
         _clipboardImagesDir = string.IsNullOrWhiteSpace(clipboardImagesDir) ? null : Path.GetFullPath(clipboardImagesDir);
         _dbGate = dbGate;
+        _alarmActions = alarmActions;
     }
 
     public void BindMediaControlService(IMediaControlService service) =>
@@ -72,6 +75,9 @@ public sealed class HostCommandDispatcher
 
     public void BindSystemWindowActions(ISystemWindowActions actions) =>
         _systemWindowActions = actions ?? throw new ArgumentNullException(nameof(actions));
+
+    public void BindAlarmActions(IAlarmActions actions) =>
+        _alarmActions = actions ?? throw new ArgumentNullException(nameof(actions));
 
     /// <summary>
     /// Validates and routes <paramref name="envelope"/> against <see cref="BridgeSecurityGuard"/>,
@@ -123,6 +129,7 @@ public sealed class HostCommandDispatcher
                     => await HandleClipboardCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "data:crud" => await RunWithDbGateAsync(() => HandleDataCrudAsync(envelope, source, cancellationToken), cancellationToken).ConfigureAwait(false),
                 "calendar:importIcs" => await HandleImportIcsAsync(envelope, source, cancellationToken).ConfigureAwait(false),
+                "alarm:snooze" or "alarm:dismiss" => await HandleAlarmCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "app:openSettingsWindow" or "app:setStartup" or "app:exportBackup" or "app:importBackup" or "app:openExternalLink"
                     => await HandleAppCommandAsync(envelope, source, cancellationToken).ConfigureAwait(false),
                 _ => BridgeResponse.Failure(envelope.Id, envelope.Type, "forbidden_command", "Unsupported command."),
@@ -1423,6 +1430,46 @@ public sealed class HostCommandDispatcher
         return true;
     }
 
+    private async Task<BridgeResponse> HandleAlarmCommandAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)
+    {
+        if (_alarmActions is null)
+        {
+            return ServiceUnavailable(envelope, nameof(IAlarmActions));
+        }
+
+        if (!TryGetPositiveInt64(envelope.Payload, "alarmId", out long alarmId))
+        {
+            return InvalidPayload(envelope, "Missing valid positive 'alarmId'.");
+        }
+
+        switch (envelope.Type)
+        {
+            case "alarm:snooze":
+            {
+                if (!TryGetOptionalInt32Strict(envelope.Payload, "snoozeMinutes", out int? snoozeMinutesOpt))
+                {
+                    return InvalidPayload(envelope, "Alarm snooze 'snoozeMinutes' must be an integer between 1 and 60.");
+                }
+
+                int snoozeMinutes = snoozeMinutesOpt ?? 5;
+                if (snoozeMinutes is < 1 or > 60)
+                {
+                    return InvalidPayload(envelope, "Alarm snooze 'snoozeMinutes' must be between 1 and 60.");
+                }
+
+                await _alarmActions.SnoozeAlarmAsync(alarmId, snoozeMinutes, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, new { alarmId, snoozeMinutes });
+            }
+            case "alarm:dismiss":
+            {
+                await _alarmActions.DismissAlarmAsync(alarmId, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, new { alarmId });
+            }
+            default:
+                return InvalidPayload(envelope, "Unsupported alarm command.");
+        }
+    }
+
     private async Task<T> RunWithDbGateAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken)
     {
         if (_dbGate is null)
@@ -1430,14 +1477,30 @@ public sealed class HostCommandDispatcher
             return await operation().ConfigureAwait(false);
         }
 
-        await _dbGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        bool acquired = false;
         try
         {
+            await _dbGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            acquired = true;
             return await operation().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException ex)
+        {
+            throw new OperationCanceledException("Database gate has been disposed.", ex, cancellationToken);
         }
         finally
         {
-            _dbGate.Release();
+            if (acquired)
+            {
+                try
+                {
+                    _dbGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Gate was disposed concurrently during shutdown.
+                }
+            }
         }
     }
 }

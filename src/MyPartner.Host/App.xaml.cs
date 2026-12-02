@@ -32,6 +32,7 @@ public partial class App : WpfApplication
 
     private SqliteConnection? _dbConnection;
     private readonly SemaphoreSlim _dbGate = new(1, 1);
+    private readonly CancellationTokenSource _shutdownCts = new();
     private CoreWebView2Environment? _webViewEnvironment;
     private HostSessionCoordinator? _coordinator;
     private IslandWindow? _islandWindow;
@@ -99,6 +100,7 @@ public partial class App : WpfApplication
     protected override void OnExit(ExitEventArgs e)
     {
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        _shutdownCts.Cancel();
 
         _hotkeyManager?.Dispose();
         _hotkeyManager = null;
@@ -106,8 +108,12 @@ public partial class App : WpfApplication
         _mediaSessionService?.Dispose();
         _mediaSessionService = null;
 
-        _audioBrightnessService?.Dispose();
-        _audioBrightnessService = null;
+        if (_audioBrightnessService is not null)
+        {
+            _audioBrightnessService.StateUpdated -= OnAudioBrightnessStateUpdated;
+            _audioBrightnessService.Dispose();
+            _audioBrightnessService = null;
+        }
 
         _systemStatusService?.Dispose();
         _systemStatusService = null;
@@ -136,10 +142,16 @@ public partial class App : WpfApplication
         _islandWindow?.Close();
         _islandWindow = null;
 
+        bool drained = _coordinator?.Drain(TimeSpan.FromMilliseconds(1500)) ?? true;
+
         _dbConnection?.Dispose();
         _dbConnection = null;
 
-        _dbGate.Dispose();
+        if (drained)
+        {
+            _dbGate.Dispose();
+            _shutdownCts.Dispose();
+        }
 
         if (_singleInstanceMutex is not null)
         {
@@ -235,12 +247,14 @@ public partial class App : WpfApplication
 
         _mediaSessionService = new MediaSessionService(PostToIslandSafely);
         _audioBrightnessService = new AudioBrightnessService(PostToIslandSafely);
+        _audioBrightnessService.StateUpdated += OnAudioBrightnessStateUpdated;
         _systemStatusService = new SystemStatusService(PostToIslandSafely, Dispatcher);
         _privacyIndicatorService = new PrivacyIndicatorService(PostToIslandSafely);
 
         dispatcher.BindMediaControlService(_mediaSessionService);
         dispatcher.BindAudioControlService(_audioBrightnessService);
         dispatcher.BindDisplayBrightnessService(_audioBrightnessService);
+        dispatcher.BindAlarmActions(_schedulerService);
 
         Volatile.Write(ref _monitors, MonitorHelper.EnumerateMonitors());
         _coordinator = new HostSessionCoordinator(
@@ -254,9 +268,13 @@ public partial class App : WpfApplication
             dbGate: _dbGate,
             onPomodoroLogged: (phase, completed) => _schedulerService?.NotifyPomodoroLogged(phase, completed),
             onScheduleDataChanged: () => _schedulerService?.TriggerImmediateRefresh(),
-            getHostActivities: () => _schedulerService?.GetCurrentActivitiesSnapshot() ?? []);
+            getHostActivities: () => _schedulerService?.GetCurrentActivitiesSnapshot() ?? [],
+            productivityRepository: productivityRepo,
+            startupTaskService: _startupTaskService,
+            getAudioBrightnessState: () => _audioBrightnessService?.GetCurrentSnapshot(),
+            shutdownToken: _shutdownCts.Token);
 
-        _currentSettings = await _coordinator.LoadSettingsAsync();
+        _currentSettings = await _coordinator.ReconcileAndLoadSettingsAsync();
         _targetMonitor = MonitorHelper.SelectTargetMonitor(Volatile.Read(ref _monitors), _currentSettings.TargetMonitorId);
 
         _webViewEnvironment = await CoreWebView2Environment.CreateAsync(
@@ -312,6 +330,7 @@ public partial class App : WpfApplication
                 object bootstrap = await _coordinator.BuildBootstrapPayloadAsync();
                 _islandWindow?.PostPushMessage("app:bootstrap", bootstrap);
                 _mediaSessionService?.PublishCurrentState();
+                _audioBrightnessService?.PublishCurrentState();
                 _privacyIndicatorService?.PublishCurrentState();
                 _systemStatusService?.PublishCurrentState();
                 if (_fullscreenDetector?.IsFullscreen == true)
@@ -319,7 +338,8 @@ public partial class App : WpfApplication
                     _islandWindow?.PostPushMessage("fullscreen:state", new { isFullscreen = true });
                 }
             },
-            onFilesDroppedAsync: files => _coordinator.HandleDroppedFilesAsync(files));
+            onFilesDroppedAsync: files => _coordinator.HandleDroppedFilesAsync(files),
+            shutdownToken: _shutdownCts.Token);
     }
 
     private void HandleSetHitRects(IReadOnlyList<HitRectDip> rects)
@@ -376,7 +396,8 @@ public partial class App : WpfApplication
             {
                 object bootstrap = await _coordinator.BuildBootstrapPayloadAsync();
                 settingsWindow.PostPushMessage("app:bootstrap", bootstrap);
-            });
+            },
+            shutdownToken: _shutdownCts.Token);
     }
 
     private void ApplySettingsToHost(HostSettingsSnapshot settings)
@@ -398,6 +419,7 @@ public partial class App : WpfApplication
         _targetMonitor = MonitorHelper.SelectTargetMonitor(monitors, settings.TargetMonitorId);
 
         _islandWindow?.ApplyMonitorPlacement(_targetMonitor, settings.ScalePercent);
+        _islandWindow?.SetShelfModuleEnabled(settings.ModuleShelfClipboardEnabled);
 
         if (_fullscreenDetector is not null)
         {
@@ -547,6 +569,9 @@ public partial class App : WpfApplication
                 break;
         }
     }
+
+    private void OnAudioBrightnessStateUpdated(SystemAudioBrightnessPayload payload) =>
+        PostToIslandSafely("system:audioBrightness", payload);
 
     private void PostToIslandSafely(string type, object payload)
     {

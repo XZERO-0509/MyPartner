@@ -10,6 +10,7 @@ using MyPartner.Host.Interop;
 using MyPartner.Host.Services;
 using MyPartner.Host.WebView;
 using Xunit;
+using WpfWebView2 = Microsoft.Web.WebView2.Wpf.WebView2;
 
 namespace MyPartner.Host.Tests.Services;
 
@@ -400,6 +401,269 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
         blockingActions.DragRelease.SetResult();
         BridgeResponse dragResult = await dragTask.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.True(dragResult.Ok);
+    }
+
+    [Fact]
+    public async Task BuildBootstrap_IncludesTimersAlarmsAndAudioBrightness_AndRoutesAlarmSnoozeDismiss()
+    {
+        var prodRepo = new ProductivityRepository(_connection);
+        var calRepo = new CalendarRepository(_connection);
+        var backupService = new BackupService(_connection);
+
+        DateTimeOffset now = new(2026, 12, 2, 10, 0, 0, TimeSpan.Zero);
+        TimerAlarmItem alarm = await prodRepo.CreateTimerAlarmAsync(
+            kind: "alarm",
+            label: "Morning Alarm",
+            durationSec: null,
+            targetTime: now.AddSeconds(-5),
+            enabled: true);
+
+        List<(string Type, object Payload)> pushes = [];
+        using var scheduler = new SchedulerService(
+            prodRepo,
+            calRepo,
+            (t, p) => pushes.Add((t, p)),
+            chimePlayer: _ => { },
+            utcNowProvider: () => now);
+        await scheduler.EvaluateTickAsync(now);
+
+        var dispatcher = new HostCommandDispatcher(
+            _settingsRepo,
+            prodRepo,
+            calRepo,
+            _shelfRepo,
+            backupService,
+            alarmActions: scheduler);
+
+        var coordinator = new HostSessionCoordinator(
+            dispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (t, p) => pushes.Add((t, p)),
+            pushToSettings: (_, _) => { },
+            getMonitors: () => [],
+            onSettingsChanged: _ => { },
+            getHostActivities: () => scheduler.GetCurrentActivitiesSnapshot(),
+            productivityRepository: prodRepo,
+            getAudioBrightnessState: () => new SystemAudioBrightnessPayload(42, true, null, BrightnessSupported: false));
+
+        object bootstrapObj = await coordinator.BuildBootstrapPayloadAsync();
+        JsonElement bootstrapJson = JsonSerializer.SerializeToElement(bootstrapObj, CamelCaseJson);
+        Assert.Single(bootstrapJson.GetProperty("timersAlarms").EnumerateArray());
+        Assert.Equal("Morning Alarm", bootstrapJson.GetProperty("timersAlarms")[0].GetProperty("label").GetString());
+        Assert.Equal(42, bootstrapJson.GetProperty("audioBrightness").GetProperty("volumePercent").GetInt32());
+        Assert.True(bootstrapJson.GetProperty("audioBrightness").GetProperty("isMuted").GetBoolean());
+        Assert.False(bootstrapJson.GetProperty("audioBrightness").GetProperty("brightnessSupported").GetBoolean());
+
+        // Snooze via bridge
+        string snoozeMsg = JsonSerializer.Serialize(new { id = "snz-1", type = "alarm:snooze", payload = new { alarmId = alarm.Id, snoozeMinutes = 10 } });
+        BridgeResponse snoozeResp = await coordinator.HandleWebMessageAsync(snoozeMsg, HostOriginWindow.Island);
+        Assert.True(snoozeResp.Ok);
+        TimerAlarmItem? snoozed = await prodRepo.GetTimerAlarmAsync(alarm.Id);
+        Assert.NotNull(snoozed);
+        Assert.Equal(now.AddMinutes(10), snoozed!.TargetTime);
+        Assert.Contains(pushes, p => p.Type == "app:bootstrap" && JsonSerializer.Serialize(p.Payload, CamelCaseJson).Contains("timersAlarms"));
+
+        // Dismiss via bridge
+        string dismissMsg = JsonSerializer.Serialize(new { id = "dsm-1", type = "alarm:dismiss", payload = new { alarmId = alarm.Id } });
+        BridgeResponse dismissResp = await coordinator.HandleWebMessageAsync(dismissMsg, HostOriginWindow.Island);
+        Assert.True(dismissResp.Ok);
+        TimerAlarmItem? dismissed = await prodRepo.GetTimerAlarmAsync(alarm.Id);
+        Assert.NotNull(dismissed);
+        Assert.False(dismissed!.Enabled);
+    }
+
+    [Fact]
+    public async Task ReconcileStartupSetting_SyncsPackagedMismatchAndPreservesUnpackagedSetting()
+    {
+        using JsonDocument falseDoc = JsonDocument.Parse("false");
+        await _settingsRepo.SetAsync("startupEnabled", falseDoc.RootElement.Clone());
+
+        // 1. Packaged OS reports Enabled while SQLite has false -> reconciles SQLite to true.
+        var packagedEnabledBackend = new StubStartupBackend(isAvailable: true, StartupTaskOutcome.Enabled);
+        var packagedEnabledCoordinator = new HostSessionCoordinator(
+            _dispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (_, _) => { },
+            pushToSettings: (_, _) => { },
+            getMonitors: () => [],
+            onSettingsChanged: _ => { },
+            startupTaskService: new StartupTaskService(packagedEnabledBackend));
+
+        HostSettingsSnapshot reconciledBoot = await packagedEnabledCoordinator.ReconcileAndLoadSettingsAsync();
+        Assert.True(reconciledBoot.StartupEnabled);
+        Assert.True((await packagedEnabledCoordinator.LoadSettingsAsync()).StartupEnabled);
+
+        // 2. Packaged OS reports DisabledByUser while SQLite has true -> BuildBootstrap reconciles SQLite to false.
+        var packagedDisabledBackend = new StubStartupBackend(isAvailable: true, StartupTaskOutcome.DisabledByUser);
+        var packagedDisabledCoordinator = new HostSessionCoordinator(
+            _dispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (_, _) => { },
+            pushToSettings: (_, _) => { },
+            getMonitors: () => [],
+            onSettingsChanged: _ => { },
+            startupTaskService: new StartupTaskService(packagedDisabledBackend));
+
+        object bootstrapObj = await packagedDisabledCoordinator.BuildBootstrapPayloadAsync();
+        JsonElement bootstrapJson = JsonSerializer.SerializeToElement(bootstrapObj, CamelCaseJson);
+        Assert.False(bootstrapJson.GetProperty("settings").GetProperty("startupEnabled").GetBoolean());
+        Assert.False((await packagedDisabledCoordinator.LoadSettingsAsync()).StartupEnabled);
+
+        // 3. Unpackaged keeps SQLite value gracefully without throwing or overwriting.
+        using JsonDocument trueDoc = JsonDocument.Parse("true");
+        await _settingsRepo.SetAsync("startupEnabled", trueDoc.RootElement.Clone());
+        var unpackagedBackend = new StubStartupBackend(isAvailable: false, StartupTaskOutcome.UnpackagedOrUnavailable);
+        var unpackagedCoordinator = new HostSessionCoordinator(
+            _dispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (_, _) => { },
+            pushToSettings: (_, _) => { },
+            getMonitors: () => [],
+            onSettingsChanged: _ => { },
+            startupTaskService: new StartupTaskService(unpackagedBackend));
+
+        HostSettingsSnapshot unpackagedLoaded = await unpackagedCoordinator.ReconcileAndLoadSettingsAsync();
+        Assert.True(unpackagedLoaded.StartupEnabled);
+    }
+
+    [Fact]
+    public async Task HandleDroppedFilesAsync_IgnoresFilesWhenShelfModuleIsDisabled()
+    {
+        using JsonDocument falseDoc = JsonDocument.Parse("false");
+        await _settingsRepo.SetAsync("moduleShelfClipboardEnabled", falseDoc.RootElement.Clone());
+
+        List<string> pushedTypes = [];
+        var coordinator = new HostSessionCoordinator(
+            _dispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (t, _) => pushedTypes.Add(t),
+            pushToSettings: (_, _) => { },
+            getMonitors: () => [],
+            onSettingsChanged: _ => { });
+
+        string validFile = Path.Combine(_tempDir, "blocked-drop.txt");
+        await File.WriteAllTextAsync(validFile, "hello");
+
+        int added = await coordinator.HandleDroppedFilesAsync([validFile]);
+        Assert.Equal(0, added);
+        Assert.Empty(await _shelfRepo.ListShelfItemsAsync());
+        Assert.Empty(pushedTypes);
+    }
+
+    [Fact]
+    public async Task ShutdownDrainAndDisposedDbGate_CompleteCleanlyWithoutObjectDisposedException()
+    {
+        using var shutdownCts = new CancellationTokenSource();
+        var blockingActions = new BlockingFileShelfActions();
+        var gatedDispatcher = new HostCommandDispatcher(
+            _settingsRepo,
+            new ProductivityRepository(_connection),
+            new CalendarRepository(_connection),
+            _shelfRepo,
+            new BackupService(_connection),
+            fileShelfActions: blockingActions);
+
+        var coordinator = new HostSessionCoordinator(
+            gatedDispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (_, _) => { },
+            pushToSettings: (_, _) => { },
+            getMonitors: () => [],
+            onSettingsChanged: _ => { },
+            shutdownToken: shutdownCts.Token);
+
+        Task<BridgeResponse> inFlight = coordinator.HandleWebMessageAsync(
+            """{"id":"p1","type":"shelf:pickFiles","payload":{}}""",
+            HostOriginWindow.Island);
+        await blockingActions.PickEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        // Cancelling shared shutdown token cancels the in-flight operation and Drain completes cleanly.
+        shutdownCts.Cancel();
+        Assert.True(coordinator.Drain(TimeSpan.FromMilliseconds(1500)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => inFlight);
+
+        // Disposed _dbGate never throws ObjectDisposedException or SemaphoreFullException across Coordinator & FileShelfService.
+        var disposedGate = new SemaphoreSlim(1, 1);
+        disposedGate.Dispose();
+        var disposedCoordinator = new HostSessionCoordinator(
+            _dispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (_, _) => { },
+            pushToSettings: (_, _) => { },
+            getMonitors: () => [],
+            onSettingsChanged: _ => { },
+            dbGate: disposedGate);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => disposedCoordinator.LoadSettingsAsync());
+
+        var shelfService = new FileShelfService(
+            _shelfRepo,
+            Dispatcher.CurrentDispatcher,
+            () => null,
+            () => null,
+            dbGate: disposedGate);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => shelfService.RemoveItemAsync(1));
+
+        // WebViewBridgeHost drains active message tasks before disposing _disposeCts on STA UI thread.
+        Exception? staException = null;
+        using var staDone = new ManualResetEventSlim(false);
+        var staThread = new Thread(() =>
+        {
+            try
+            {
+                var enteredMsg = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var releaseMsg = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var wv = new WpfWebView2();
+                var bridgeHost = new WebViewBridgeHost(
+                    wv,
+                    _tempDir,
+                    "island.html",
+                    transparentBackground: true,
+                    handleWebMessageAsync: async (_, ct) =>
+                    {
+                        enteredMsg.TrySetResult();
+                        await releaseMsg.Task.WaitAsync(ct);
+                        return BridgeResponse.Success("1", "data:crud");
+                    });
+
+                Task trackedTask = bridgeHost.TrackAndHandleWebMessageAsync("""{"id":"1","type":"data:crud","payload":{}}""");
+                Assert.True(enteredMsg.Task.Wait(TimeSpan.FromSeconds(2)));
+
+                bridgeHost.Dispose();
+                Assert.True(trackedTask.Wait(TimeSpan.FromSeconds(2)));
+            }
+            catch (Exception ex)
+            {
+                staException = ex;
+            }
+            finally
+            {
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+                staDone.Set();
+            }
+        });
+        staThread.SetApartmentState(ApartmentState.STA);
+        staThread.Start();
+        Assert.True(staDone.Wait(TimeSpan.FromSeconds(5)));
+        Assert.Null(staException);
+    }
+
+    private sealed class StubStartupBackend(bool isAvailable, StartupTaskOutcome outcome) : IStartupTaskBackend
+    {
+        public Task<StartupTaskStatus> GetStatusAsync(string taskId, CancellationToken cancellationToken)
+        {
+            bool enabled = outcome is StartupTaskOutcome.Enabled or StartupTaskOutcome.EnabledByPolicy;
+            return Task.FromResult(new StartupTaskStatus(isAvailable, enabled, outcome, null));
+        }
+
+        public Task<StartupToggleResult> SetEnabledAsync(string taskId, bool enabled, CancellationToken cancellationToken) =>
+            Task.FromResult(new StartupToggleResult(isAvailable, enabled, outcome, null));
     }
 
     private sealed class BlockingFileShelfActions : IFileShelfActions

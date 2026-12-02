@@ -116,50 +116,56 @@ export function ShelfTab() {
     islandStore.setState({
       shelfItems: shelfItems.filter((i) => i.id !== itemId),
     });
-    await hostBridge.send('shelf:removeItem', { itemId });
+    await hostBridge.send('shelf:removeItem', { itemId }).catch(() => {});
   };
 
   const handleOpenShelfItem = async (itemId: number, displayName: string) => {
-    const res = await hostBridge.send('shelf:openFile', { itemId });
-    const action = res.ok ? res.data?.action : undefined;
-    if (action === 'Missing' || (!res.ok && res.errorCode === 'not_found')) {
-      setMissingItemIds((prev) => ({ ...prev, [itemId]: true }));
-      setStatusNotice(`Missing on disk: ${displayName}`);
-      return;
-    }
-
-    setMissingItemIds((prev) => {
-      if (!prev[itemId]) {
-        return prev;
+    try {
+      const res = await hostBridge.send('shelf:openFile', { itemId });
+      const action = res.ok ? res.data?.action : undefined;
+      if (action === 'Missing' || (!res.ok && res.errorCode === 'not_found')) {
+        setMissingItemIds((prev) => ({ ...prev, [itemId]: true }));
+        setStatusNotice(`Missing on disk: ${displayName}`);
+        return;
       }
-      const next = { ...prev };
-      delete next[itemId];
-      return next;
-    });
 
-    if (action === 'RevealInExplorer') {
-      setStatusNotice(`Revealed executable in Explorer: ${displayName}`);
-    } else {
-      setStatusNotice(null);
+      setMissingItemIds((prev) => {
+        if (!prev[itemId]) {
+          return prev;
+        }
+        const next = { ...prev };
+        delete next[itemId];
+        return next;
+      });
+
+      if (action === 'RevealInExplorer') {
+        setStatusNotice(`Revealed executable in Explorer: ${displayName}`);
+      } else {
+        setStatusNotice(null);
+      }
+    } catch {
+      // Ignore bridge disposal errors.
     }
   };
 
   const handleTogglePauseCapture = async () => {
     const nextPaused = !clipboardCapturePaused;
     updateSettings({ clipboardCapturePaused: nextPaused });
-    await hostBridge.send('data:crud', {
-      entity: 'settings',
-      action: 'set',
-      key: 'clipboardCapturePaused',
-      value: nextPaused,
-    });
+    await hostBridge
+      .send('data:crud', {
+        entity: 'settings',
+        action: 'set',
+        key: 'clipboardCapturePaused',
+        value: nextPaused,
+      })
+      .catch(() => {});
   };
 
   const handleClearUnpinned = async () => {
     islandStore.setState({
       clipboardEntries: clipboardEntries.filter((c) => c.pinned),
     });
-    await hostBridge.send('clipboard:clearUnpinned', {});
+    await hostBridge.send('clipboard:clearUnpinned', {}).catch(() => {});
   };
 
   const handleTogglePinClip = async (itemId: number) => {
@@ -168,14 +174,14 @@ export function ShelfTab() {
         c.id === itemId ? { ...c, pinned: !c.pinned } : c,
       ),
     });
-    await hostBridge.send('clipboard:togglePin', { itemId });
+    await hostBridge.send('clipboard:togglePin', { itemId }).catch(() => {});
   };
 
   const handleDeleteClip = async (itemId: number) => {
     islandStore.setState({
       clipboardEntries: clipboardEntries.filter((c) => c.id !== itemId),
     });
-    await hostBridge.send('clipboard:deleteItem', { itemId });
+    await hostBridge.send('clipboard:deleteItem', { itemId }).catch(() => {});
   };
 
   return (
@@ -250,7 +256,7 @@ export function ShelfTab() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void hostBridge.send('shelf:revealFile', { itemId: item.id })}
+                    onClick={() => void hostBridge.send('shelf:revealFile', { itemId: item.id }).catch(() => {})}
                     className="rounded px-1.5 py-0.5 text-[10px] bg-white/10 hover:bg-white/20 text-white/85"
                     title="Reveal in Explorer"
                   >
@@ -358,7 +364,7 @@ export function ShelfTab() {
                   <button
                     type="button"
                     aria-label={`Copy clip ${entry.id}`}
-                    onClick={() => void hostBridge.send('clipboard:copyItem', { itemId: entry.id })}
+                    onClick={() => void hostBridge.send('clipboard:copyItem', { itemId: entry.id }).catch(() => {})}
                     className="p-1 rounded text-white/70 hover:text-white hover:bg-white/10"
                     title="Copy"
                   >

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Windows.Threading;
@@ -34,14 +36,16 @@ internal sealed class WebViewBridgeHost : IDisposable
     private readonly Func<string, CancellationToken, Task<BridgeResponse>> _handleWebMessageAsync;
     private readonly Func<Task>? _onInitialLoadCompletedAsync;
     private readonly Queue<string> _pendingOutboundJson = new();
-    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly ConcurrentDictionary<int, Task> _inFlightTasks = new();
+    private readonly CancellationTokenSource _disposeCts;
 
     private CoreWebView2? _core;
     private string _expectedOrigin = VirtualOrigin;
     private Uri _entryUri = new($"{VirtualOrigin}/island.html");
+    private int _nextTaskId;
     private bool _isDevServer;
     private bool _initialNavigationCompleted;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public WebViewBridgeHost(
         WpfWebView2 webView,
@@ -49,7 +53,8 @@ internal sealed class WebViewBridgeHost : IDisposable
         string entryHtmlFile,
         bool transparentBackground,
         Func<string, CancellationToken, Task<BridgeResponse>> handleWebMessageAsync,
-        Func<Task>? onInitialLoadCompletedAsync = null)
+        Func<Task>? onInitialLoadCompletedAsync = null,
+        CancellationToken shutdownToken = default)
     {
         _webView = webView ?? throw new ArgumentNullException(nameof(webView));
         _dispatcher = webView.Dispatcher;
@@ -60,6 +65,9 @@ internal sealed class WebViewBridgeHost : IDisposable
         _transparentBackground = transparentBackground;
         _handleWebMessageAsync = handleWebMessageAsync ?? throw new ArgumentNullException(nameof(handleWebMessageAsync));
         _onInitialLoadCompletedAsync = onInitialLoadCompletedAsync;
+        _disposeCts = shutdownToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(shutdownToken)
+            : new CancellationTokenSource();
     }
 
     public string ExpectedOrigin => _expectedOrigin;
@@ -181,24 +189,51 @@ internal sealed class WebViewBridgeHost : IDisposable
         e.State = CoreWebView2PermissionState.Deny;
     }
 
-    private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        string rawJson = string.Empty;
+        if (_disposed)
+        {
+            return;
+        }
+
+        // Strict origin verification BEFORE parsing or dispatching any IPC envelope.
+        if (!BridgeSecurityGuard.IsTrustedSource(e.Source, _expectedOrigin))
+        {
+            return;
+        }
+
+        string rawJson;
         try
         {
-            if (_disposed)
-            {
-                return;
-            }
-
-            // Strict origin verification BEFORE parsing or dispatching any IPC envelope.
-            if (!BridgeSecurityGuard.IsTrustedSource(e.Source, _expectedOrigin))
-            {
-                return;
-            }
-
             rawJson = e.WebMessageAsJson;
-            BridgeResponse response = await _handleWebMessageAsync(rawJson, _disposeCts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is ArgumentException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
+        {
+            // WebView2 message properties can throw if the host is tearing down or payload isn't JSON.
+            return;
+        }
+
+        _ = TrackAndHandleWebMessageAsync(rawJson);
+    }
+
+    internal Task TrackAndHandleWebMessageAsync(string rawJson) =>
+        TrackTask(token => ProcessWebMessageAsync(rawJson, token));
+
+    private async Task ProcessWebMessageAsync(string rawJson, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (_disposed || cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            BridgeResponse response = await _handleWebMessageAsync(rawJson, cancellationToken).ConfigureAwait(false);
+            if (_disposed || cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             string responseJson = JsonSerializer.Serialize(response, BridgeJsonOptions);
             PostRawJson(responseJson);
         }
@@ -206,13 +241,17 @@ internal sealed class WebViewBridgeHost : IDisposable
         {
             // Host is shutting down.
         }
-        catch (Exception ex) when (string.IsNullOrEmpty(rawJson) &&
-                                   (ex is ArgumentException or ObjectDisposedException or System.Runtime.InteropServices.COMException))
+        catch (ObjectDisposedException)
         {
-            // WebView2 message properties can throw if the host is tearing down or payload isn't JSON.
+            // Host or bridge disposed concurrently.
         }
         catch (Exception ex)
         {
+            if (_disposed || cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             try
             {
                 string? id = null;
@@ -235,7 +274,7 @@ internal sealed class WebViewBridgeHost : IDisposable
             }
             catch (Exception innerEx)
             {
-                System.Diagnostics.Debug.WriteLine($"WebView fallback error response failed: {innerEx.Message}");
+                Debug.WriteLine($"WebView fallback error response failed: {innerEx.Message}");
             }
         }
     }
@@ -252,32 +291,123 @@ internal sealed class WebViewBridgeHost : IDisposable
             return;
         }
 
-        _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Func<Task>(async () =>
+        _ = _dispatcher.BeginInvoke(DispatcherPriority.Background, new Func<Task>(() =>
+            TrackTask(async token =>
+            {
+                try
+                {
+                    if (_disposed || _core is null || token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    _initialNavigationCompleted = true;
+                    FlushPendingOutbound();
+
+                    if (_onInitialLoadCompletedAsync is not null)
+                    {
+                        await _onInitialLoadCompletedAsync();
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // Host is shutting down.
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"WebView initial load callback failed: {ex.Message}");
+                }
+            })));
+    }
+
+    private Task TrackTask(Func<CancellationToken, Task> operation)
+    {
+        if (_disposed)
         {
+            return Task.CompletedTask;
+        }
+
+        int id = Interlocked.Increment(ref _nextTaskId);
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _inFlightTasks[id] = tcs.Task;
+
+        CancellationToken token;
+        try
+        {
+            token = _disposeCts.Token;
+        }
+        catch (ObjectDisposedException)
+        {
+            _ = _inFlightTasks.TryRemove(id, out _);
+            tcs.TrySetResult();
+            return Task.CompletedTask;
+        }
+
+        return ExecuteTrackedAsync(id, tcs, operation, token);
+    }
+
+    private async Task ExecuteTrackedAsync(
+        int id,
+        TaskCompletionSource tcs,
+        Func<CancellationToken, Task> operation,
+        CancellationToken token)
+    {
+        try
+        {
+            if (_disposed || token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            await operation(token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Host is shutting down.
+        }
+        finally
+        {
+            _ = _inFlightTasks.TryRemove(id, out _);
+            tcs.TrySetResult();
+        }
+    }
+
+    internal bool WaitForInFlightDrain(TimeSpan timeout)
+    {
+        if (_inFlightTasks.IsEmpty)
+        {
+            return true;
+        }
+
+        var sw = Stopwatch.StartNew();
+        while (!_inFlightTasks.IsEmpty)
+        {
+            Task[] snapshot = [.. _inFlightTasks.Values];
+            if (snapshot.Length == 0)
+            {
+                return true;
+            }
+
+            TimeSpan remaining = timeout - sw.Elapsed;
+            if (remaining <= TimeSpan.Zero)
+            {
+                return false;
+            }
+
             try
             {
-                if (_disposed || _core is null)
+                if (!Task.WhenAll(snapshot).Wait(remaining))
                 {
-                    return;
-                }
-
-                _initialNavigationCompleted = true;
-                FlushPendingOutbound();
-
-                if (_onInitialLoadCompletedAsync is not null)
-                {
-                    await _onInitialLoadCompletedAsync();
+                    return false;
                 }
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is AggregateException or OperationCanceledException or ObjectDisposedException)
             {
-                // Host is shutting down.
+                // Completed with cancellation or disposal.
             }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"WebView initial load callback failed: {ex.Message}");
-            }
-        }));
+        }
+
+        return true;
     }
 
     private void PostRawJson(string json)
@@ -354,7 +484,6 @@ internal sealed class WebViewBridgeHost : IDisposable
 
         _disposed = true;
         _disposeCts.Cancel();
-        _disposeCts.Dispose();
         _pendingOutboundJson.Clear();
 
         if (_core is not null)
@@ -365,6 +494,12 @@ internal sealed class WebViewBridgeHost : IDisposable
             _core.WebMessageReceived -= OnWebMessageReceived;
             _core.NavigationCompleted -= OnNavigationCompleted;
             _core = null;
+        }
+
+        bool drained = WaitForInFlightDrain(TimeSpan.FromMilliseconds(1500));
+        if (drained)
+        {
+            _disposeCts.Dispose();
         }
 
         _webView.Dispose();

@@ -36,6 +36,7 @@ internal partial class IslandWindow : Window
     private bool _isNoActivate = true;
     private bool _isFullscreenHidden;
     private bool _isDraggingOverFiles;
+    private bool _shelfModuleEnabled = true;
 
     private bool _wasMouseButtonDown;
     private bool _pointerDownStartedInside;
@@ -75,7 +76,8 @@ internal partial class IslandWindow : Window
         string uiDistPath,
         Func<string, CancellationToken, Task<BridgeResponse>> handleWebMessageAsync,
         Func<Task> onInitialLoadCompletedAsync,
-        Func<IEnumerable<string>, Task> onFilesDroppedAsync)
+        Func<IEnumerable<string>, Task> onFilesDroppedAsync,
+        CancellationToken shutdownToken = default)
     {
         _onFilesDroppedAsync = onFilesDroppedAsync;
         _bridgeHost = new WebViewBridgeHost(
@@ -84,9 +86,26 @@ internal partial class IslandWindow : Window
             "island.html",
             transparentBackground: true,
             handleWebMessageAsync,
-            onInitialLoadCompletedAsync);
+            onInitialLoadCompletedAsync,
+            shutdownToken);
 
         await _bridgeHost.InitializeAsync(environment);
+    }
+
+    public void SetShelfModuleEnabled(bool enabled)
+    {
+        if (_shelfModuleEnabled == enabled)
+        {
+            return;
+        }
+
+        _shelfModuleEnabled = enabled;
+        if (!enabled)
+        {
+            _dropGraceDeadlineTick = 0;
+            SetDragOverState(false);
+            HideDropOverlay();
+        }
     }
 
     public void PostPushMessage(string type, object payload) =>
@@ -307,7 +326,8 @@ internal partial class IslandWindow : Window
         }
 
         _dropGraceDeadlineTick = 0;
-        if (_externalDragCandidate &&
+        if (_shelfModuleEnabled &&
+            _externalDragCandidate &&
             isOverPill &&
             !isHidden &&
             IslandWindowLayout.TryComputeBoundingRectPx(winRect.Left, winRect.Top, _currentDpiScale, _hitRects, out Win32Interop.RECT pillBoundsPx))
@@ -408,10 +428,11 @@ internal partial class IslandWindow : Window
 
     private void OnWindowDragEnterOrOver(object sender, WpfDragEventArgs e)
     {
-        if (_isFullscreenHidden || _hitRects.Count == 0)
+        if (!_shelfModuleEnabled || _isFullscreenHidden || _hitRects.Count == 0)
         {
             e.Effects = System.Windows.DragDropEffects.None;
             e.Handled = true;
+            SetDragOverState(false);
             return;
         }
 
@@ -424,7 +445,7 @@ internal partial class IslandWindow : Window
         {
             _dropGraceDeadlineTick = 0;
             SetDragOverState(false);
-            if (_isFullscreenHidden || _hitRects.Count == 0)
+            if (!_shelfModuleEnabled || _isFullscreenHidden || _hitRects.Count == 0)
             {
                 return;
             }
@@ -444,6 +465,14 @@ internal partial class IslandWindow : Window
 
     private void HandleExternalFileDragOver(WpfDragEventArgs e)
     {
+        if (!_shelfModuleEnabled)
+        {
+            e.Effects = System.Windows.DragDropEffects.None;
+            SetDragOverState(false);
+            e.Handled = true;
+            return;
+        }
+
         try
         {
             if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))

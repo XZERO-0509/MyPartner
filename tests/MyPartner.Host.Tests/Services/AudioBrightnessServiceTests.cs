@@ -435,6 +435,50 @@ public sealed class AudioBrightnessServiceTests
         Assert.True(tokenCancelledAfterTimeout);
     }
 
+    [Fact]
+    public async Task PublishCurrentStateAndStateUpdated_ReportBrightnessSupportedAndValuesOnProbeCompletion()
+    {
+        List<(string Type, object Payload)> pushes = [];
+        List<SystemAudioBrightnessPayload> stateEvents = [];
+        var supportedBackend = new FakeSupportedBrightnessBackend(initialBrightness: 0.62);
+
+        using var supportedService = new AudioBrightnessService(
+            pushToIsland: (t, p) => pushes.Add((t, p)),
+            brightnessBackend: supportedBackend,
+            enableAudioHardware: false);
+        supportedService.StateUpdated += s => stateEvents.Add(s);
+
+        supportedService.Start();
+        await supportedService.WaitForPendingProbeAsync();
+
+        SystemAudioBrightnessPayload probed = Assert.Single(stateEvents);
+        Assert.True(probed.BrightnessSupported);
+        Assert.Equal(62, probed.BrightnessPercent);
+        Assert.Null(probed.VolumePercent);
+
+        supportedService.PublishCurrentState();
+        Assert.Contains(pushes, p =>
+            p.Type == "system:audioBrightness" &&
+            p.Payload is SystemAudioBrightnessPayload snap &&
+            snap.BrightnessSupported &&
+            snap.BrightnessPercent == 62);
+
+        // Unsupported display emits BrightnessSupported = false cleanly.
+        List<SystemAudioBrightnessPayload> unsupportedEvents = [];
+        using var unsupportedService = new AudioBrightnessService(
+            pushToIsland: (_, _) => { },
+            brightnessBackend: new UnsupportedBrightnessBackend(),
+            enableAudioHardware: false);
+        unsupportedService.StateUpdated += s => unsupportedEvents.Add(s);
+
+        unsupportedService.Start();
+        await unsupportedService.WaitForPendingProbeAsync();
+
+        SystemAudioBrightnessPayload unsupportedSnap = Assert.Single(unsupportedEvents);
+        Assert.False(unsupportedSnap.BrightnessSupported);
+        Assert.Null(unsupportedSnap.BrightnessPercent);
+    }
+
     private sealed class UnsupportedBrightnessBackend : AudioBrightnessService.IBrightnessBackend
     {
         public bool TryReadBrightness(nint preferredMonitorHandle, out double normalizedBrightness)

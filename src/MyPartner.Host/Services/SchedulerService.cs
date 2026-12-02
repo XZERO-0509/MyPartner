@@ -1,6 +1,7 @@
 using System.IO;
 using System.Media;
 using System.Text.Json;
+using MyPartner.Core.Bridge;
 using MyPartner.Core.Calendar;
 using MyPartner.Core.Island;
 using MyPartner.Core.Repositories;
@@ -21,7 +22,7 @@ internal enum SchedulerChimeKind
 /// imminent calendar reminders via <see cref="RecurrenceEngine"/>, wellness nudges (with fullscreen/DND
 /// deferral), Pomodoro completion chimes, and audio-only fullscreen alert rules.
 /// </summary>
-internal sealed class SchedulerService : IDisposable
+internal sealed class SchedulerService : IAlarmActions, IDisposable
 {
     private static readonly TimeSpan AlarmCatchupWindow = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan WellnessStagger = TimeSpan.FromSeconds(5);
@@ -189,6 +190,15 @@ internal sealed class SchedulerService : IDisposable
         }
 
         PlayChimeSafely(SchedulerChimeKind.Pomodoro);
+    }
+
+    public Task SnoozeAlarmAsync(
+        long alarmId,
+        int snoozeMinutes,
+        CancellationToken cancellationToken = default)
+    {
+        int clamped = Math.Clamp(snoozeMinutes, 1, 60);
+        return SnoozeAlarmAsync(alarmId, TimeSpan.FromMinutes(clamped), cancellationToken);
     }
 
     public async Task SnoozeAlarmAsync(
@@ -878,14 +888,29 @@ internal sealed class SchedulerService : IDisposable
             return await operation().ConfigureAwait(false);
         }
 
-        await _dbGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        bool acquired = false;
         try
         {
+            await _dbGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            acquired = true;
             return await operation().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException ex)
+        {
+            throw new OperationCanceledException("Database gate has been disposed.", ex, cancellationToken);
         }
         finally
         {
-            _dbGate.Release();
+            if (acquired)
+            {
+                try
+                {
+                    _dbGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
         }
     }
 
@@ -897,14 +922,29 @@ internal sealed class SchedulerService : IDisposable
             return;
         }
 
-        await _dbGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        bool acquired = false;
         try
         {
+            await _dbGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            acquired = true;
             await operation().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException ex)
+        {
+            throw new OperationCanceledException("Database gate has been disposed.", ex, cancellationToken);
         }
         finally
         {
-            _dbGate.Release();
+            if (acquired)
+            {
+                try
+                {
+                    _dbGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
         }
     }
 

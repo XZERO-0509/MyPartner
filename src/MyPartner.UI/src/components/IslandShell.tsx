@@ -4,6 +4,7 @@ import type { AnimationFeel } from '../bridge/types';
 import { focusEngineStore } from '../state/focusEngine';
 import { useIslandStore } from '../state/islandStore';
 import { getIslandShadow } from '../utils/colorExtract';
+import { formatClockHHmm } from '../utils/formatters';
 import { CompactView } from './CompactView';
 import { ExpandedCard } from './ExpandedCard';
 import {
@@ -73,12 +74,8 @@ function NotchShoulderEars({ rimAlpha }: { rimAlpha: number }) {
   );
 }
 
-function formatIdleTime(date: Date): string {
-  return date.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+export function formatIdleTime(date: Date): string {
+  return formatClockHHmm(date);
 }
 
 export function IslandShell() {
@@ -222,7 +219,11 @@ export function IslandShell() {
           data-island-radius={cornerRadius}
           onClick={() => {
             if (mode !== 'expanded') {
-              expand();
+              if (primaryActivity?.kind === 'Alarm') {
+                expand('live');
+              } else {
+                expand();
+              }
             }
           }}
           className={`pointer-events-auto relative ${

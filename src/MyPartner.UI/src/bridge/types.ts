@@ -22,6 +22,8 @@ export const ALLOWED_BRIDGE_COMMANDS = [
   'clipboard:clearUnpinned',
   'data:crud',
   'calendar:importIcs',
+  'alarm:snooze',
+  'alarm:dismiss',
   'app:openSettingsWindow',
   'app:setStartup',
   'app:exportBackup',
@@ -192,7 +194,8 @@ export type TransientHudKind =
   | 'bluetooth'
   | 'keyState'
   | 'wellness'
-  | 'notification';
+  | 'notification'
+  | 'alarm';
 
 export interface TransientHudItem {
   kind: TransientHudKind;
@@ -205,6 +208,7 @@ export interface TransientHudItem {
   title?: string;
   body?: string;
   durationMs?: number;
+  alarmId?: number;
 }
 
 export interface MediaStatePayload {
@@ -440,6 +444,8 @@ export interface BridgeCommandPayloadMap {
   'clipboard:clearUnpinned': Record<string, never>;
   'data:crud': DataCrudPayload;
   'calendar:importIcs': { icsContent?: string };
+  'alarm:snooze': { alarmId: number; snoozeMinutes?: number };
+  'alarm:dismiss': { alarmId: number };
   'app:openSettingsWindow': Record<string, never>;
   'app:setStartup': { enabled: boolean };
   'app:exportBackup': Record<string, never>;
@@ -454,7 +460,7 @@ export interface BridgeCommandResponseMap {
   'media:control': undefined;
   'audio:setVolume': { volume: number };
   'audio:toggleMute': undefined;
-  'display:setBrightness': { brightness: number };
+  'display:setBrightness': { brightness: number; supported?: boolean };
   'shelf:startDragOut': undefined;
   'shelf:openFile': { action: string };
   'shelf:revealFile': undefined;
@@ -471,6 +477,8 @@ export interface BridgeCommandResponseMap {
     warnings?: string[];
     cancelled?: boolean;
   };
+  'alarm:snooze': { alarmId: number; snoozeMinutes: number };
+  'alarm:dismiss': { alarmId: number };
   'app:openSettingsWindow': undefined;
   'app:setStartup': { enabled: boolean };
   'app:exportBackup': { savedPath?: string | null; json: string };
@@ -486,6 +494,13 @@ export type IslandHostCommandName =
   | 'setPrivacyMode'
   | 'summonOverFullscreen';
 
+export interface SystemAudioBrightnessPayload {
+  volumePercent?: number | null;
+  isMuted?: boolean | null;
+  brightnessPercent?: number | null;
+  brightnessSupported: boolean;
+}
+
 export type HostPushMessage =
   | {
       type: 'app:bootstrap';
@@ -495,6 +510,8 @@ export type HostPushMessage =
         activities?: LiveActivity[];
         shelfItems?: FileShelfItem[];
         clipboardEntries?: ClipboardEntry[];
+        timersAlarms?: TimerAlarmItem[];
+        audioBrightness?: SystemAudioBrightnessPayload | null;
       };
     }
   | {
@@ -509,6 +526,7 @@ export type HostPushMessage =
   | { type: 'hud:transient'; payload: TransientHudItem }
   | { type: 'privacy:state'; payload: PrivacyStatePayload }
   | { type: 'system:pulse'; payload: SystemPulsePayload }
+  | { type: 'system:audioBrightness'; payload: SystemAudioBrightnessPayload }
   | { type: 'shelf:dragState'; payload: { isDraggingOverDesktopTop: boolean } }
   | { type: 'shelf:updated'; payload: { items: FileShelfItem[] } }
   | { type: 'clipboard:updated'; payload: { items: ClipboardEntry[] } }

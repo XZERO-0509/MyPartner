@@ -27,6 +27,8 @@ public static class BridgeSecurityGuard
             "clipboard:clearUnpinned",
             "data:crud",
             "calendar:importIcs",
+            "alarm:snooze",
+            "alarm:dismiss",
             "app:openSettingsWindow",
             "app:setStartup",
             "app:exportBackup",

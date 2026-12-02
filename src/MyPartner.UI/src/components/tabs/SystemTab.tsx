@@ -19,9 +19,11 @@ export function SystemTab() {
   const volumePct = useIslandStore((s) => s.volumePercent);
   const muted = useIslandStore((s) => s.isMuted);
   const brightnessPct = useIslandStore((s) => s.brightnessPercent);
+  const brightnessSupported = useIslandStore((s) => s.brightnessSupported);
   const setVolumeState = useIslandStore((s) => s.setVolumeState);
   const setMutedState = useIslandStore((s) => s.setMutedState);
   const setBrightnessState = useIslandStore((s) => s.setBrightnessState);
+  const setBrightnessSupported = useIslandStore((s) => s.setBrightnessSupported);
 
   const cpuPct = pulse ? Math.round(pulse.cpuPercent) : 0;
   const ramPct =
@@ -107,7 +109,7 @@ export function SystemTab() {
             aria-label={muted ? 'Unmute audio' : 'Mute audio'}
             onClick={() => {
               setMutedState(!muted);
-              void hostBridge.send('audio:toggleMute', {});
+              void hostBridge.send('audio:toggleMute', {}).catch(() => {});
             }}
             className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white shrink-0"
           >
@@ -122,7 +124,7 @@ export function SystemTab() {
             onChange={(e) => {
               const pct = Number(e.target.value);
               setVolumeState(pct, false);
-              void hostBridge.send('audio:setVolume', { volume: pct / 100 });
+              void hostBridge.send('audio:setVolume', { volume: pct / 100 }).catch(() => {});
             }}
             className="island-slider flex-1"
           />
@@ -131,27 +133,41 @@ export function SystemTab() {
           </span>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <span className="p-1.5 rounded-lg bg-white/10 text-[#FFD60A] shrink-0">
-            <Sun className="h-3.5 w-3.5" />
-          </span>
-          <input
-            type="range"
-            aria-label="Display brightness"
-            min={0}
-            max={100}
-            value={brightnessPct}
-            onChange={(e) => {
-              const pct = Number(e.target.value);
-              setBrightnessState(pct);
-              void hostBridge.send('display:setBrightness', { brightness: pct / 100 });
-            }}
-            className="island-slider flex-1"
-          />
-          <span className="text-[11px] font-semibold text-white/80 tabular-nums w-9 text-right">
-            {brightnessPct}%
-          </span>
-        </div>
+        {brightnessSupported ? (
+          <div className="flex items-center gap-2.5">
+            <span className="p-1.5 rounded-lg bg-white/10 text-[#FFD60A] shrink-0">
+              <Sun className="h-3.5 w-3.5" />
+            </span>
+            <input
+              type="range"
+              aria-label="Display brightness"
+              min={0}
+              max={100}
+              value={brightnessPct}
+              onChange={(e) => {
+                const pct = Number(e.target.value);
+                setBrightnessState(pct);
+                void hostBridge
+                  .send('display:setBrightness', { brightness: pct / 100 })
+                  .then((res) => {
+                    if (res.ok && res.data && typeof res.data.supported === 'boolean') {
+                      setBrightnessSupported(res.data.supported);
+                    }
+                  })
+                  .catch(() => {});
+              }}
+              className="island-slider flex-1"
+            />
+            <span className="text-[11px] font-semibold text-white/80 tabular-nums w-9 text-right">
+              {brightnessPct}%
+            </span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 text-[11px] text-white/45 pt-0.5">
+            <Sun className="h-3.5 w-3.5 text-white/35 shrink-0" />
+            <span>Brightness control unavailable for this display</span>
+          </div>
+        )}
       </div>
 
       {/* Active Camera & Microphone Privacy Detail */}

@@ -178,6 +178,15 @@ public interface IFileShelfActions
 }
 
 /// <summary>
+/// Native scheduler alarm snooze and dismiss actions.
+/// </summary>
+public interface IAlarmActions
+{
+    Task SnoozeAlarmAsync(long alarmId, int snoozeMinutes, CancellationToken cancellationToken = default);
+    Task DismissAlarmAsync(long alarmId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
 /// Native window, clipboard, dialog, startup, and external browser actions.
 /// </summary>
 public interface ISystemWindowActions

@@ -14,7 +14,7 @@ import { createIslandStore } from '../state/islandStore';
 import { parseSafeMarkdown } from '../utils/safeMarkdown';
 
 describe('bridge contract & hostBridge', () => {
-  it('defines the exact 23 allowlisted commands from BridgeSecurityGuard', () => {
+  it('defines the exact 25 allowlisted commands from BridgeSecurityGuard', () => {
     const expected = [
       'island:setHitRects',
       'island:requestFocus',
@@ -34,13 +34,15 @@ describe('bridge contract & hostBridge', () => {
       'clipboard:clearUnpinned',
       'data:crud',
       'calendar:importIcs',
+      'alarm:snooze',
+      'alarm:dismiss',
       'app:openSettingsWindow',
       'app:setStartup',
       'app:exportBackup',
       'app:importBackup',
       'app:openExternalLink',
     ];
-    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(23);
+    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(25);
     expect([...ALLOWED_BRIDGE_COMMANDS].sort()).toEqual([...expected].sort());
   });
 
@@ -382,6 +384,75 @@ describe('islandStore state machine', () => {
     expect(store.getState().mode).toBe('expanded');
     vi.advanceTimersByTime(1);
     expect(store.getState().mode).toBe('idle');
+  });
+
+  it('hydrates timersAlarms and audioBrightness from bootstrap without overriding recent user slider edits', () => {
+    const store = createIslandStore();
+
+    store.getState().applyHostMessage({
+      type: 'app:bootstrap',
+      payload: {
+        timersAlarms: [
+          {
+            id: 3,
+            kind: 'alarm',
+            label: 'Wake Up',
+            durationSec: null,
+            targetTime: '2026-12-02T07:30:00Z',
+            recurrenceJson: 'daily',
+            enabled: true,
+            createdAt: '2026-12-01T00:00:00Z',
+          },
+        ],
+        audioBrightness: {
+          volumePercent: 35,
+          isMuted: true,
+          brightnessPercent: 50,
+          brightnessSupported: false,
+        },
+      },
+    });
+
+    expect(store.getState().timersAlarms).toHaveLength(1);
+    expect(store.getState().volumePercent).toBe(35);
+    expect(store.getState().isMuted).toBe(true);
+    expect(store.getState().brightnessPercent).toBe(50);
+    expect(store.getState().brightnessSupported).toBe(false);
+
+    // Recent user volume edit must not be clobbered by stale host audioBrightness probe.
+    store.getState().setVolumeState(82, false);
+    store.getState().applyHostMessage({
+      type: 'system:audioBrightness',
+      payload: {
+        volumePercent: 20,
+        isMuted: true,
+        brightnessPercent: 90,
+        brightnessSupported: true,
+      },
+    });
+    expect(store.getState().volumePercent).toBe(82);
+    expect(store.getState().isMuted).toBe(false);
+    expect(store.getState().brightnessPercent).toBe(90);
+    expect(store.getState().brightnessSupported).toBe(true);
+  });
+
+  it('enforces disabled module tabs by resetting activeTab to live and ignoring shelf drag auto-expand', () => {
+    const store = createIslandStore();
+    store.getState().expand('shelf');
+    expect(store.getState().activeTab).toBe('shelf');
+
+    // Disabling shelf resets activeTab back to 'live'
+    store.getState().updateSettings({ moduleShelfClipboardEnabled: false });
+    expect(store.getState().activeTab).toBe('live');
+
+    // Drag-over must not expand shelf tab when disabled
+    store.getState().collapse();
+    store.getState().applyHostMessage({
+      type: 'shelf:dragState',
+      payload: { isDraggingOverDesktopTop: true },
+    });
+    expect(store.getState().mode).toBe('idle');
+    expect(store.getState().activeTab).toBe('live');
   });
 });
 

@@ -1,4 +1,5 @@
 import {
+  AlarmClock,
   Battery,
   BatteryCharging,
   Bell,
@@ -10,7 +11,9 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { hostBridge } from '../bridge/hostBridge';
 import type { TransientHudItem } from '../bridge/types';
+import { islandStore } from '../state/islandStore';
 
 export interface TransientToastProps {
   item: TransientHudItem;
@@ -120,6 +123,57 @@ export function TransientToast({ item, privacyMode = false }: TransientToastProp
             {item.label ?? item.title ?? 'Key State'}
           </span>
         </div>
+      </div>
+    );
+  }
+
+  if (item.kind === 'alarm') {
+    const alarmId = typeof item.alarmId === 'number' && item.alarmId > 0 ? item.alarmId : null;
+    return (
+      <div className="flex items-center justify-between gap-2.5 px-3.5 py-2 min-h-[48px] min-w-[280px] max-w-[360px]">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#FF453A]/20 text-[#FF453A] shrink-0">
+            <AlarmClock className="h-3.5 w-3.5 animate-pulse" />
+          </span>
+          <div className="min-w-0">
+            <div className="text-[12px] font-semibold text-white truncate">
+              {item.title ?? 'Alarm'}
+            </div>
+            {(item.label || item.body) && (
+              <div className="text-[10.5px] text-white/65 truncate">
+                {item.label ?? item.body}
+              </div>
+            )}
+          </div>
+        </div>
+        {alarmId !== null && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              aria-label={`Snooze alarm ${item.title ?? alarmId}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                void hostBridge.send('alarm:snooze', { alarmId, snoozeMinutes: 5 }).catch(() => {});
+                islandStore.getState().clearTransient();
+              }}
+              className="rounded-lg bg-white/15 hover:bg-white/25 px-2 py-1 text-[10.5px] font-medium text-white"
+            >
+              Snooze
+            </button>
+            <button
+              type="button"
+              aria-label={`Dismiss alarm ${item.title ?? alarmId}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                void hostBridge.send('alarm:dismiss', { alarmId }).catch(() => {});
+                islandStore.getState().clearTransient();
+              }}
+              className="rounded-lg bg-[#FF453A] hover:bg-[#ff5a50] px-2 py-1 text-[10.5px] font-semibold text-white"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
       </div>
     );
   }

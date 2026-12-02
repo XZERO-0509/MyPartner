@@ -1,5 +1,6 @@
 import type { WheelEvent } from 'react';
 import {
+  AlarmClock,
   CalendarClock,
   Camera,
   Mic,
@@ -10,7 +11,7 @@ import {
   Timer,
 } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
-import { useIslandStore } from '../../state/islandStore';
+import { islandStore, useIslandStore } from '../../state/islandStore';
 import { hexToRgba } from '../../utils/colorExtract';
 import { formatClockSeconds, formatCountdownShort } from '../../utils/formatters';
 import {
@@ -19,6 +20,15 @@ import {
   stepVolumeByWheel,
   useResolvedMediaAccent,
 } from '../shared/IslandPrimitives';
+
+function parseAlarmIdFromActivity(activityId: string): number | null {
+  const match = /^(?:host-)?alarm-(\d+)$/.exec(activityId);
+  if (!match) {
+    return null;
+  }
+  const parsed = Number.parseInt(match[1]!, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
 
 export function LiveTab() {
   const media = useIslandStore((s) => s.media);
@@ -32,10 +42,27 @@ export function LiveTab() {
   const durationSec = Math.max(0, media?.durationSec ?? 0);
   const positionSec = Math.min(durationSec || Number.MAX_SAFE_INTEGER, Math.max(0, media?.positionSec ?? 0));
 
+  const alarmActivities = activities.filter((a) => a.isActive && a.kind === 'Alarm');
   const timeActivities = activities.filter(
-    (a) => a.isActive && (a.kind === 'Pomodoro' || a.kind === 'Timer' || a.kind === 'Stopwatch' || a.kind === 'Alarm' || a.kind === 'Reminder'),
+    (a) => a.isActive && (a.kind === 'Pomodoro' || a.kind === 'Timer' || a.kind === 'Stopwatch' || a.kind === 'Reminder'),
   );
   const agendaActivities = activities.filter((a) => a.isActive && a.kind === 'Agenda');
+
+  const removeAlarmActivityOptimistically = (activityId: string) => {
+    islandStore.getState().setActivities(
+      islandStore.getState().activities.filter((a) => a.id !== activityId),
+    );
+  };
+
+  const handleSnoozeAlarm = (activityId: string, alarmId: number) => {
+    removeAlarmActivityOptimistically(activityId);
+    void hostBridge.send('alarm:snooze', { alarmId, snoozeMinutes: 5 }).catch(() => {});
+  };
+
+  const handleDismissAlarm = (activityId: string, alarmId: number) => {
+    removeAlarmActivityOptimistically(activityId);
+    void hostBridge.send('alarm:dismiss', { alarmId }).catch(() => {});
+  };
 
   const handleMediaWheel = (e: WheelEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -85,10 +112,12 @@ export function LiveTab() {
                 value={Math.round(positionSec)}
                 onChange={(e) => {
                   const nextSec = Number(e.target.value);
-                  void hostBridge.send('media:control', {
-                    action: 'seek',
-                    positionSec: nextSec,
-                  });
+                  void hostBridge
+                    .send('media:control', {
+                      action: 'seek',
+                      positionSec: nextSec,
+                    })
+                    .catch(() => {});
                 }}
                 className="island-slider w-full"
               />
@@ -103,7 +132,7 @@ export function LiveTab() {
               <button
                 type="button"
                 aria-label="Previous track"
-                onClick={() => void hostBridge.send('media:control', { action: 'previous' })}
+                onClick={() => void hostBridge.send('media:control', { action: 'previous' }).catch(() => {})}
                 className="p-1.5 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition-colors"
               >
                 <SkipBack className="h-4 w-4" />
@@ -111,7 +140,7 @@ export function LiveTab() {
               <button
                 type="button"
                 aria-label={isPlaying ? 'Pause' : 'Play'}
-                onClick={() => void hostBridge.send('media:control', { action: 'playPause' })}
+                onClick={() => void hostBridge.send('media:control', { action: 'playPause' }).catch(() => {})}
                 className="p-2 rounded-full bg-white text-black hover:bg-white/90 transition-colors"
               >
                 {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
@@ -119,7 +148,7 @@ export function LiveTab() {
               <button
                 type="button"
                 aria-label="Next track"
-                onClick={() => void hostBridge.send('media:control', { action: 'next' })}
+                onClick={() => void hostBridge.send('media:control', { action: 'next' }).catch(() => {})}
                 className="p-1.5 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition-colors"
               >
                 <SkipForward className="h-4 w-4" />
@@ -134,9 +163,59 @@ export function LiveTab() {
         )}
       </div>
 
-      {/* Active Timers / Focus & Imminent Agenda */}
-      {(timeActivities.length > 0 || agendaActivities.length > 0) && (
+      {/* Ringing Alarms & Active Timers / Focus & Imminent Agenda */}
+      {(alarmActivities.length > 0 || timeActivities.length > 0 || agendaActivities.length > 0) && (
         <div className="grid grid-cols-1 gap-2">
+          {alarmActivities.map((act) => {
+            const alarmId = parseAlarmIdFromActivity(act.id);
+            return (
+              <div
+                key={act.id}
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#FF453A]/40 bg-[#FF453A]/15 px-3 py-2"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlarmClock className="h-4 w-4 text-[#FF453A] animate-pulse shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-semibold text-white truncate">
+                      {act.title}
+                    </div>
+                    <div className="text-[10.5px] text-white/70 truncate">
+                      {act.subtitle ?? 'Alarm ringing'}
+                    </div>
+                  </div>
+                </div>
+                {alarmId !== null ? (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      aria-label={`Snooze alarm ${act.title}`}
+                      onClick={() => handleSnoozeAlarm(act.id, alarmId)}
+                      className="rounded-lg bg-white/15 hover:bg-white/25 px-2 py-1 text-[10.5px] font-medium text-white transition-colors"
+                    >
+                      Snooze 5m
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Dismiss alarm ${act.title}`}
+                      onClick={() => handleDismissAlarm(act.id, alarmId)}
+                      className="rounded-lg bg-[#FF453A] hover:bg-[#ff5a50] px-2 py-1 text-[10.5px] font-semibold text-white transition-colors"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('focus')}
+                    className="rounded-lg bg-white/15 hover:bg-white/25 px-2 py-1 text-[10.5px] font-medium text-white shrink-0"
+                  >
+                    Alarms
+                  </button>
+                )}
+              </div>
+            );
+          })}
+
           {timeActivities.map((act) => (
             <button
               key={act.id}

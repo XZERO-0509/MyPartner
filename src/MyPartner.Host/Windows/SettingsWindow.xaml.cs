@@ -27,7 +27,8 @@ internal partial class SettingsWindow : Window
         CoreWebView2Environment environment,
         string uiDistPath,
         Func<string, CancellationToken, Task<BridgeResponse>> handleWebMessageAsync,
-        Func<Task> onInitialLoadCompletedAsync)
+        Func<Task> onInitialLoadCompletedAsync,
+        CancellationToken shutdownToken = default)
     {
         _bridgeHost = new WebViewBridgeHost(
             SettingsWebView,
@@ -35,7 +36,8 @@ internal partial class SettingsWindow : Window
             "settings.html",
             transparentBackground: false,
             handleWebMessageAsync,
-            onInitialLoadCompletedAsync);
+            onInitialLoadCompletedAsync,
+            shutdownToken);
 
         await _bridgeHost.InitializeAsync(environment);
     }

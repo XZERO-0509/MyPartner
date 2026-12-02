@@ -39,7 +39,21 @@ internal sealed record TransientHudPayload(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? Body = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    int? DurationMs = null);
+    int? DurationMs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    long? AlarmId = null);
+
+/// <summary>
+/// Typed <c>system:audioBrightness</c> push payload for initial OS audio/brightness hydration and probe updates.
+/// </summary>
+internal sealed record SystemAudioBrightnessPayload(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? VolumePercent,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? IsMuted,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? BrightnessPercent,
+    bool BrightnessSupported);
 
 /// <summary>
 /// Typed <c>privacy:state</c> push payload matching <c>PrivacyStatePayload</c> in <c>types.ts</c>.

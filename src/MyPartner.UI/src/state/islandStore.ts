@@ -15,9 +15,31 @@ import {
   type MediaStatePayload,
   type PrivacyStatePayload,
   type SettingsSnapshot,
+  type SystemAudioBrightnessPayload,
   type SystemPulsePayload,
+  type TimerAlarmItem,
   type TransientHudItem,
 } from '../bridge/types';
+
+export function isIslandTabEnabled(tab: IslandTabId, settings: SettingsSnapshot): boolean {
+  switch (tab) {
+    case 'live':
+    case 'system':
+      return true;
+    case 'focus':
+      return settings.modulePomodoroEnabled || settings.moduleTimersAlarmsEnabled;
+    case 'agenda':
+      return settings.moduleCalendarEnabled;
+    case 'notes':
+      return settings.moduleNotesEnabled;
+    case 'shelf':
+      return settings.moduleShelfClipboardEnabled;
+  }
+}
+
+export function resolveEnabledIslandTab(tab: IslandTabId, settings: SettingsSnapshot): IslandTabId {
+  return isIslandTabEnabled(tab, settings) ? tab : 'live';
+}
 
 export const DEFAULT_HOVER_OPEN_DELAY_MS = 220;
 export const DEFAULT_LEAVE_COLLAPSE_DELAY_MS = 300;
@@ -50,6 +72,7 @@ export interface IslandStoreState {
   systemPulse: SystemPulsePayload | null;
   shelfItems: FileShelfItem[];
   clipboardEntries: ClipboardEntry[];
+  timersAlarms: TimerAlarmItem[];
   settings: SettingsSnapshot;
   isFullscreen: boolean;
   isManuallyHidden: boolean;
@@ -65,6 +88,7 @@ export interface IslandStoreState {
   volumePercent: number;
   isMuted: boolean;
   brightnessPercent: number;
+  brightnessSupported: boolean;
 
   setActivities: (activities: LiveActivity[]) => void;
   cycleSecondary: (delta?: number) => void;
@@ -91,6 +115,8 @@ export interface IslandStoreState {
   setVolumeState: (volumePercent: number, isMuted?: boolean) => void;
   setMutedState: (isMuted: boolean) => void;
   setBrightnessState: (brightnessPercent: number) => void;
+  setBrightnessSupported: (supported: boolean) => void;
+  setTimersAlarms: (items: TimerAlarmItem[]) => void;
   updateSettings: (patch: Partial<SettingsSnapshot>) => void;
   applyHostMessage: (message: HostPushMessage) => void;
   dispose: () => void;
@@ -245,6 +271,9 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
   let hoverTimer: ReturnType<typeof setTimeout> | null = null;
   let leaveTimer: ReturnType<typeof setTimeout> | null = null;
   let transientTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastUserVolumeEditAt = 0;
+  let lastUserBrightnessEditAt = 0;
+  const USER_EDIT_HOST_GRACE_MS = 1500;
 
   const clearHoverTimer = () => {
     if (hoverTimer !== null) {
@@ -357,6 +386,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       systemPulse: null,
       shelfItems: [],
       clipboardEntries: [],
+      timersAlarms: [],
       settings: initialSettings,
       isFullscreen: false,
       isManuallyHidden: false,
@@ -372,6 +402,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       volumePercent: 65,
       isMuted: false,
       brightnessPercent: 80,
+      brightnessSupported: true,
 
       setActivities: (activities) => {
         set({ activities });
@@ -419,8 +450,9 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
         if (s.mode === 'hidden' && !s.isSummonedOverFullscreen) {
           return;
         }
-        if (tab) {
-          set({ activeTab: tab });
+        const nextTab = resolveEnabledIslandTab(tab ?? s.activeTab, s.settings);
+        if (nextTab !== s.activeTab) {
+          set({ activeTab: nextTab });
         }
         set({ transient: null });
         syncPresentation('expanded');
@@ -458,7 +490,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       },
 
       setActiveTab: (tab) => {
-        set({ activeTab: tab });
+        set((s) => ({ activeTab: resolveEnabledIslandTab(tab, s.settings) }));
       },
 
       setTyping: (typing) => {
@@ -506,7 +538,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
         } else if (item.kind === 'brightness') {
           const pct = normalizePercentValue(item.value);
           if (pct !== null) {
-            set({ brightnessPercent: pct });
+            set({ brightnessPercent: pct, brightnessSupported: true });
           }
         }
 
@@ -604,6 +636,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       },
 
       setVolumeState: (volumePercent, isMuted) => {
+        lastUserVolumeEditAt = Date.now();
         const clamped = Math.round(Math.max(0, Math.min(100, volumePercent)));
         set((s) => ({
           volumePercent: clamped,
@@ -612,24 +645,69 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       },
 
       setMutedState: (isMuted) => {
+        lastUserVolumeEditAt = Date.now();
         set({ isMuted });
       },
 
       setBrightnessState: (brightnessPercent) => {
+        lastUserBrightnessEditAt = Date.now();
         const clamped = Math.round(Math.max(0, Math.min(100, brightnessPercent)));
         set({ brightnessPercent: clamped });
       },
 
+      setBrightnessSupported: (supported) => {
+        set({ brightnessSupported: supported });
+      },
+
+      setTimersAlarms: (items) => {
+        set({ timersAlarms: items });
+      },
+
       updateSettings: (patch) => {
-        set((s) => ({
-          settings: { ...s.settings, ...patch },
-          ...(patch.privacyMode !== undefined ? { privacyMode: patch.privacyMode } : {}),
-          ...(patch.dndMode !== undefined ? { dndMode: patch.dndMode } : {}),
-        }));
+        set((s) => {
+          const nextSettings: SettingsSnapshot = { ...s.settings, ...patch };
+          return {
+            settings: nextSettings,
+            activeTab: resolveEnabledIslandTab(s.activeTab, nextSettings),
+            ...(patch.privacyMode !== undefined ? { privacyMode: patch.privacyMode } : {}),
+            ...(patch.dndMode !== undefined ? { dndMode: patch.dndMode } : {}),
+          };
+        });
         syncPresentation();
       },
 
       applyHostMessage: (message) => {
+        const applyAudioBrightness = (payload: SystemAudioBrightnessPayload) => {
+          const nowMs = Date.now();
+          const allowVolumeUpdate = nowMs - lastUserVolumeEditAt > USER_EDIT_HOST_GRACE_MS;
+          const allowBrightnessUpdate = nowMs - lastUserBrightnessEditAt > USER_EDIT_HOST_GRACE_MS;
+
+          set((s) => {
+            const nextVolume =
+              allowVolumeUpdate &&
+              typeof payload.volumePercent === 'number' &&
+              Number.isFinite(payload.volumePercent)
+                ? Math.round(Math.max(0, Math.min(100, payload.volumePercent)))
+                : s.volumePercent;
+            const nextMuted =
+              allowVolumeUpdate && typeof payload.isMuted === 'boolean'
+                ? payload.isMuted
+                : s.isMuted;
+            const nextBrightness =
+              allowBrightnessUpdate &&
+              typeof payload.brightnessPercent === 'number' &&
+              Number.isFinite(payload.brightnessPercent)
+                ? Math.round(Math.max(0, Math.min(100, payload.brightnessPercent)))
+                : s.brightnessPercent;
+            return {
+              volumePercent: nextVolume,
+              isMuted: nextMuted,
+              brightnessPercent: nextBrightness,
+              brightnessSupported: payload.brightnessSupported,
+            };
+          });
+        };
+
         switch (message.type) {
           case 'app:bootstrap': {
             const p = message.payload;
@@ -644,6 +722,12 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
             }
             if (p.clipboardEntries) {
               set({ clipboardEntries: p.clipboardEntries });
+            }
+            if (Array.isArray(p.timersAlarms)) {
+              set({ timersAlarms: p.timersAlarms });
+            }
+            if (p.audioBrightness) {
+              applyAudioBrightness(p.audioBrightness);
             }
             break;
           }
@@ -696,11 +780,14 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
           case 'system:pulse':
             set({ systemPulse: message.payload });
             break;
+          case 'system:audioBrightness':
+            applyAudioBrightness(message.payload);
+            break;
           case 'shelf:dragState': {
             const wasDragging = get().isDraggingOverDesktopTop;
             const over = message.payload.isDraggingOverDesktopTop;
             set({ isDraggingOverDesktopTop: over });
-            if (over && get().mode !== 'hidden') {
+            if (over && get().mode !== 'hidden' && get().settings.moduleShelfClipboardEnabled) {
               get().expand('shelf');
             } else if (wasDragging && !over) {
               scheduleCollapseIfAllowed();
@@ -726,6 +813,8 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
         clearHoverTimer();
         clearLeaveTimer();
         clearTransientTimer();
+        lastUserVolumeEditAt = 0;
+        lastUserBrightnessEditAt = 0;
       },
     };
   });

@@ -123,12 +123,14 @@ export function SettingsApp() {
     <K extends keyof SettingsSnapshot>(key: K, value: SettingsSnapshot[K]) => {
       setSettings((prev) => ({ ...prev, [key]: value }));
       islandStore.getState().updateSettings({ [key]: value });
-      void hostBridge.send('data:crud', {
-        entity: 'settings',
-        action: 'set',
-        key,
-        value,
-      });
+      void hostBridge
+        .send('data:crud', {
+          entity: 'settings',
+          action: 'set',
+          key,
+          value,
+        })
+        .catch(() => {});
     },
     [],
   );

@@ -7,6 +7,7 @@ import { hostBridge } from '../bridge/hostBridge';
 import { DEFAULT_SETTINGS } from '../bridge/types';
 import { focusEngineStore } from '../state/focusEngine';
 import { islandStore } from '../state/islandStore';
+import { formatTimeShort } from '../utils/formatters';
 import {
   getIslandShadow,
   isSafeImageSrc,
@@ -26,6 +27,7 @@ import { SystemTab } from '../components/tabs/SystemTab';
 
 function resetStore() {
   focusEngineStore.getState().resetAll();
+  islandStore.getState().dispose();
   islandStore.setState({
     mode: 'idle',
     activeTab: 'live',
@@ -44,6 +46,7 @@ function resetStore() {
     systemPulse: null,
     shelfItems: [],
     clipboardEntries: [],
+    timersAlarms: [],
     settings: { ...DEFAULT_SETTINGS },
     isFullscreen: false,
     isManuallyHidden: false,
@@ -59,6 +62,7 @@ function resetStore() {
     volumePercent: 65,
     isMuted: false,
     brightnessPercent: 80,
+    brightnessSupported: true,
   });
 }
 
@@ -934,6 +938,340 @@ describe('Dynamic Island UI Components', () => {
       expect(screen.getByText('Missing')).toBeTruthy();
       expect(screen.getByText(/Missing on disk: ghost\.pdf/i)).toBeTruthy();
     });
+  });
+
+  it('persists Privacy Mode toggle in ExpandedCard via data:crud settings set and handles rejections safely', async () => {
+    const sendSpy = vi.spyOn(hostBridge, 'send').mockRejectedValue(new Error('Disposed'));
+
+    act(() => {
+      islandStore.getState().expand('live');
+    });
+
+    render(<ExpandedCard />);
+
+    const privacyBtn = screen.getByRole('button', { name: /enable privacy mode/i });
+    fireEvent.click(privacyBtn);
+
+    expect(islandStore.getState().privacyMode).toBe(true);
+    expect(sendSpy).toHaveBeenCalledWith('data:crud', {
+      entity: 'settings',
+      action: 'set',
+      key: 'privacyMode',
+      value: true,
+    });
+
+    // Toggling off dispatches false and never raises unhandled rejection even when bridge rejects.
+    fireEvent.click(screen.getByRole('button', { name: /disable privacy mode/i }));
+    expect(islandStore.getState().privacyMode).toBe(false);
+    expect(sendSpy).toHaveBeenCalledWith('data:crud', {
+      entity: 'settings',
+      action: 'set',
+      key: 'privacyMode',
+      value: false,
+    });
+  });
+
+  it('formats midnight 00:15 as 00:15 (never 24:15) in Idle clock, formatTimeShort, and Agenda edits', async () => {
+    const now = new Date();
+    const midnightStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 15, 0);
+    const midnightEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 45, 0);
+
+    expect(formatTimeShort(midnightStart.toISOString())).toBe('00:15');
+
+    // Idle clock display at 00:15 shows 00:15
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(midnightStart);
+      act(() => {
+        islandStore.getState().updateSettings({ idleDisplay: 'clock' });
+      });
+      const { unmount } = render(<IslandShell />);
+      expect(screen.getByText('00:15')).toBeTruthy();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Agenda edit preserves 00:15 start time without corrupting to 24:15 or current clock
+    const sendSpy = vi.spyOn(hostBridge, 'send').mockImplementation(async (type, payload) => {
+      if (type === 'data:crud' && (payload as { entity: string; action: string }).action === 'occurrences') {
+        return {
+          id: '1',
+          type,
+          ok: true,
+          data: [
+            {
+              event: {
+                id: 51,
+                title: 'Midnight Deploy',
+                notes: '',
+                startAt: midnightStart.toISOString(),
+                endAt: midnightEnd.toISOString(),
+                recurrence: 'none',
+                reminderMinutes: 15,
+                source: 'local',
+              },
+              startAt: midnightStart.toISOString(),
+              endAt: midnightEnd.toISOString(),
+            },
+          ] as never,
+        };
+      }
+      return { id: '2', type, ok: true, data: undefined as never };
+    });
+
+    render(<AgendaTab />);
+    await waitFor(() => {
+      expect(screen.getByText('Midnight Deploy')).toBeTruthy();
+    });
+    expect(screen.getByText(/00:15\s*[–-]\s*00:45/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /edit event midnight deploy/i }));
+    const startInput = screen.getByLabelText(/start time/i) as HTMLInputElement;
+    expect(startInput.value).toBe('00:15');
+
+    fireEvent.click(screen.getByRole('button', { name: /update event/i }));
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith(
+        'data:crud',
+        expect.objectContaining({
+          entity: 'calendar',
+          action: 'update',
+          id: 51,
+          startAt: midnightStart.toISOString(),
+          endAt: midnightEnd.toISOString(),
+        }),
+      );
+    });
+  });
+
+  it('supports alarm creation/toggle/delete in FocusTab and Snooze/Dismiss in LiveTab and TransientToast', async () => {
+    const sendSpy = vi.spyOn(hostBridge, 'send').mockImplementation(async (type, payload) => {
+      if (type === 'data:crud') {
+        const crud = payload as { entity: string; action: string; label?: string; targetTime?: string; recurrenceJson?: string | null };
+        if (crud.entity === 'timerAlarm' && crud.action === 'list') {
+          return {
+            id: '1',
+            type,
+            ok: true,
+            data: [
+              {
+                id: 9,
+                kind: 'alarm',
+                label: 'Standup',
+                durationSec: null,
+                targetTime: new Date(Date.now() + 3600_000).toISOString(),
+                recurrenceJson: 'daily',
+                enabled: true,
+                createdAt: '2026-12-01T00:00:00Z',
+              },
+            ] as never,
+          };
+        }
+        if (crud.entity === 'timerAlarm' && crud.action === 'create') {
+          return {
+            id: '2',
+            type,
+            ok: true,
+            data: {
+              id: 10,
+              kind: 'alarm',
+              label: crud.label ?? 'Alarm',
+              durationSec: null,
+              targetTime: crud.targetTime ?? new Date().toISOString(),
+              recurrenceJson: crud.recurrenceJson ?? null,
+              enabled: true,
+              createdAt: '2026-12-02T00:00:00Z',
+            } as never,
+          };
+        }
+      }
+      return { id: '3', type, ok: true, data: undefined as never };
+    });
+
+    const focusView = render(<FocusTab />);
+    await waitFor(() => {
+      expect(screen.getByText('Standup')).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText(/alarm time/i), { target: { value: '07:45' } });
+    fireEvent.change(screen.getByLabelText(/alarm label/i), { target: { value: 'Take Meds' } });
+    fireEvent.change(screen.getByLabelText(/alarm recurrence/i), { target: { value: 'daily' } });
+    fireEvent.click(screen.getByRole('button', { name: /add alarm/i }));
+
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith(
+        'data:crud',
+        expect.objectContaining({
+          entity: 'timerAlarm',
+          action: 'create',
+          kind: 'alarm',
+          label: 'Take Meds',
+          recurrenceJson: 'daily',
+        }),
+      );
+      expect(screen.getByText('Take Meds')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('switch', { name: /toggle alarm standup/i }));
+    expect(sendSpy).toHaveBeenCalledWith(
+      'data:crud',
+      expect.objectContaining({ entity: 'timerAlarm', action: 'update', id: 9, enabled: false }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /delete alarm take meds/i }));
+    expect(sendSpy).toHaveBeenCalledWith('data:crud', {
+      entity: 'timerAlarm',
+      action: 'delete',
+      id: 10,
+    });
+    focusView.unmount();
+
+    // LiveTab renders Snooze / Dismiss for ringing alarms
+    act(() => {
+      islandStore.getState().setActivities([
+        {
+          id: 'host-alarm-21',
+          kind: 'Alarm',
+          title: 'Wake Up',
+          subtitle: 'Alarm',
+          isActive: true,
+          isActionableAlert: true,
+        },
+      ]);
+    });
+
+    const liveView = render(<LiveTab />);
+    fireEvent.click(screen.getByRole('button', { name: /snooze alarm wake up/i }));
+    expect(sendSpy).toHaveBeenCalledWith('alarm:snooze', { alarmId: 21, snoozeMinutes: 5 });
+
+    act(() => {
+      islandStore.getState().setActivities([
+        {
+          id: 'host-alarm-22',
+          kind: 'Alarm',
+          title: 'Stretch',
+          subtitle: 'Alarm',
+          isActive: true,
+          isActionableAlert: true,
+        },
+      ]);
+    });
+    fireEvent.click(screen.getByRole('button', { name: /dismiss alarm stretch/i }));
+    expect(sendSpy).toHaveBeenCalledWith('alarm:dismiss', { alarmId: 22 });
+    liveView.unmount();
+
+    // TransientToast also dispatches Snooze / Dismiss for interactive alarm toast
+    render(
+      <TransientToast
+        item={{
+          kind: 'alarm',
+          alarmId: 33,
+          title: 'Tea Ready',
+          label: '08:00',
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /snooze alarm tea ready/i }));
+    expect(sendSpy).toHaveBeenCalledWith('alarm:snooze', { alarmId: 33, snoozeMinutes: 5 });
+    fireEvent.click(screen.getByRole('button', { name: /dismiss alarm tea ready/i }));
+    expect(sendSpy).toHaveBeenCalledWith('alarm:dismiss', { alarmId: 33 });
+  });
+
+  it('enforces module toggles in ExpandedCard and FocusTab and auto-switches disabled active tab to live', () => {
+    vi.spyOn(hostBridge, 'send').mockResolvedValue({
+      id: '1',
+      type: 'ok',
+      ok: true,
+      data: [] as never,
+    });
+
+    act(() => {
+      islandStore.getState().expand('agenda');
+      islandStore.getState().updateSettings({
+        moduleCalendarEnabled: false,
+        moduleNotesEnabled: false,
+        moduleShelfClipboardEnabled: false,
+      });
+    });
+
+    const { rerender } = render(<ExpandedCard />);
+    expect(screen.queryByRole('tab', { name: /agenda/i })).toBeNull();
+    expect(screen.queryByRole('tab', { name: /notes/i })).toBeNull();
+    expect(screen.queryByRole('tab', { name: /shelf/i })).toBeNull();
+    expect(screen.getByRole('tab', { name: /live/i }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: /focus/i })).toBeTruthy();
+
+    // Disabling both Pomodoro and Timers/Alarms hides Focus tab too
+    act(() => {
+      islandStore.getState().updateSettings({
+        modulePomodoroEnabled: false,
+        moduleTimersAlarmsEnabled: false,
+      });
+    });
+    rerender(<ExpandedCard />);
+    expect(screen.queryByRole('tab', { name: /focus/i })).toBeNull();
+
+    // FocusTab hides Pomodoro section independently when only Timers/Alarms is enabled
+    act(() => {
+      islandStore.getState().updateSettings({
+        modulePomodoroEnabled: false,
+        moduleTimersAlarmsEnabled: true,
+      });
+    });
+    const focusOnlyTimers = render(<FocusTab />);
+    expect(screen.queryByRole('button', { name: /^start$/i })).toBeNull();
+    expect(screen.getByText(/quick timers/i)).toBeTruthy();
+    expect(screen.getByLabelText(/alarm time/i)).toBeTruthy();
+    focusOnlyTimers.unmount();
+  });
+
+  it('hides SystemTab brightness slider on unsupported displays and hydrates real OS audio/brightness values', async () => {
+    vi.spyOn(hostBridge, 'send').mockResolvedValue({
+      id: '1',
+      type: 'display:setBrightness',
+      ok: true,
+      data: { brightness: 0.4, supported: false } as never,
+    });
+
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'app:bootstrap',
+        payload: {
+          audioBrightness: {
+            volumePercent: 28,
+            isMuted: false,
+            brightnessPercent: 72,
+            brightnessSupported: true,
+          },
+        },
+      });
+    });
+
+    render(<SystemTab />);
+    expect((screen.getByLabelText(/system volume/i) as HTMLInputElement).value).toBe('28');
+    expect((screen.getByLabelText(/display brightness/i) as HTMLInputElement).value).toBe('72');
+
+    // display:setBrightness reporting supported: false hides brightness slider cleanly
+    fireEvent.change(screen.getByLabelText(/display brightness/i), { target: { value: '40' } });
+    await waitFor(() => {
+      expect(screen.queryByLabelText(/display brightness/i)).toBeNull();
+      expect(screen.getByText(/brightness control unavailable for this display/i)).toBeTruthy();
+    });
+
+    // Host push system:audioBrightness with brightnessSupported: true restores slider
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'system:audioBrightness',
+        payload: {
+          volumePercent: 55,
+          isMuted: true,
+          brightnessPercent: 64,
+          brightnessSupported: true,
+        },
+      });
+    });
+    expect(screen.getByLabelText(/display brightness/i)).toBeTruthy();
   });
 
   it('contains zero unsafe DOM sinks across all UI source files', () => {

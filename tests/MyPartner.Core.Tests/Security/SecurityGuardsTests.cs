@@ -67,6 +67,8 @@ public sealed class SecurityGuardsTests : IDisposable
     [InlineData("clipboard:clearUnpinned", true)]
     [InlineData("data:crud", true)]
     [InlineData("calendar:importIcs", true)]
+    [InlineData("alarm:snooze", true)]
+    [InlineData("alarm:dismiss", true)]
     [InlineData("app:openSettingsWindow", true)]
     [InlineData("app:setStartup", true)]
     [InlineData("app:exportBackup", true)]

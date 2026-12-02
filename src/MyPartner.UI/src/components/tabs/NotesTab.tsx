@@ -58,7 +58,7 @@ function renderInlineTokens(tokens: MarkdownInline[], prefix: string) {
             key={key}
             type="button"
             title={safeHref}
-            onClick={() => void hostBridge.send('app:openExternalLink', { url: safeHref })}
+            onClick={() => void hostBridge.send('app:openExternalLink', { url: safeHref }).catch(() => {})}
             className="text-[#64D2FF] underline hover:text-sky-300 cursor-pointer inline font-normal"
           >
             {token.label}

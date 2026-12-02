@@ -68,12 +68,17 @@ export function formatThroughputKbps(kbps: number): string {
   return `${Math.round(kbps)} KB/s`;
 }
 
-export function formatTimeShort(isoString: string): string {
-  const date = new Date(isoString);
+export function formatClockHHmm(date: Date): string {
   if (Number.isNaN(date.getTime())) {
     return '';
   }
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+export function formatTimeShort(isoString: string): string {
+  return formatClockHHmm(new Date(isoString));
 }
 
 export function formatLocalDateKey(date: Date): string {
