@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { hostBridge } from '../bridge/hostBridge';
 import type { IslandTabId } from '../bridge/types';
+import { useI18n, type TranslationKey } from '../i18n/translations';
 import {
   isIslandTabEnabled,
   resolveEnabledIslandTab,
@@ -23,16 +24,17 @@ import { NotesTab } from './tabs/NotesTab';
 import { ShelfTab } from './tabs/ShelfTab';
 import { SystemTab } from './tabs/SystemTab';
 
-const TABS: ReadonlyArray<{ id: IslandTabId; label: string }> = [
-  { id: 'live', label: 'Live' },
-  { id: 'focus', label: 'Focus' },
-  { id: 'agenda', label: 'Agenda' },
-  { id: 'notes', label: 'Notes' },
-  { id: 'shelf', label: 'Shelf' },
-  { id: 'system', label: 'System' },
+const TABS: ReadonlyArray<{ id: IslandTabId; labelKey: TranslationKey }> = [
+  { id: 'live', labelKey: 'tab.live' },
+  { id: 'focus', labelKey: 'tab.focus' },
+  { id: 'agenda', labelKey: 'tab.agenda' },
+  { id: 'notes', labelKey: 'tab.notes' },
+  { id: 'shelf', labelKey: 'tab.shelf' },
+  { id: 'system', labelKey: 'tab.system' },
 ];
 
 export function ExpandedCard() {
+  const tr = useI18n();
   const activeTab = useIslandStore((s) => s.activeTab);
   const setActiveTab = useIslandStore((s) => s.setActiveTab);
   const settings = useIslandStore((s) => s.settings);
@@ -109,7 +111,7 @@ export function ExpandedCard() {
                     : 'text-white/65 hover:text-white'
                 }`}
               >
-                {tab.label}
+                {tr(tab.labelKey)}
               </button>
             );
           })}
@@ -133,7 +135,7 @@ export function ExpandedCard() {
           <button
             type="button"
             aria-label={isPinned ? 'Unpin island' : 'Pin island open'}
-            title={isPinned ? 'Unpin' : 'Pin open'}
+            title={isPinned ? tr('island.unpin') : tr('island.pinOpen')}
             onClick={() => setPinned(!isPinned)}
             className={`p-1.5 rounded-full transition-colors ${
               isPinned
@@ -146,7 +148,7 @@ export function ExpandedCard() {
           <button
             type="button"
             aria-label="Open Settings"
-            title="Settings"
+            title={tr('island.settings')}
             onClick={() => void hostBridge.send('app:openSettingsWindow', {}).catch(() => {})}
             className="p-1.5 rounded-full text-white/65 hover:text-white hover:bg-white/10 transition-colors"
           >
@@ -155,7 +157,7 @@ export function ExpandedCard() {
           <button
             type="button"
             aria-label="Collapse island"
-            title="Collapse (Esc)"
+            title={tr('island.collapse')}
             onClick={() => collapse()}
             className="p-1.5 rounded-full text-white/50 hover:text-white hover:bg-white/10 transition-colors"
           >

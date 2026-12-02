@@ -557,4 +557,34 @@ describe('SettingsApp & 5 Settings Sections', () => {
       value: 'Ctrl+Alt+Space',
     });
   });
+
+  it('supports switching UI languages and adjusting Island Opacity', () => {
+    render(<SettingsApp />);
+
+    const sendSpy = vi.mocked(hostBridge.send);
+    sendSpy.mockClear();
+
+    fireEvent.change(screen.getByLabelText(/island opacity/i), { target: { value: '55' } });
+    expect(sendSpy).toHaveBeenCalledWith('data:crud', {
+      entity: 'settings',
+      action: 'set',
+      key: 'activeOpacityPercent',
+      value: 55,
+    });
+
+    const langSelect = screen.getByLabelText(/^language$/i) as HTMLSelectElement;
+    fireEvent.change(langSelect, { target: { value: 'id' } });
+    expect(sendSpy).toHaveBeenCalledWith('data:crud', {
+      entity: 'settings',
+      action: 'set',
+      key: 'language',
+      value: 'id',
+    });
+    expect(screen.getByRole('button', { name: /perilaku & layar/i })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /tampilan/i })).toBeTruthy();
+
+    fireEvent.change(langSelect, { target: { value: 'ja' } });
+    expect(screen.getByRole('button', { name: /動作とモニター/i })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /外観/i })).toBeTruthy();
+  });
 });

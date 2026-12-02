@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlarmClock,
@@ -10,6 +11,7 @@ import type {
   MediaStatePayload,
   PrivacyStatePayload,
 } from '../bridge/types';
+import { useI18n } from '../i18n/translations';
 import { formatClockSeconds, formatCountdownShort } from '../utils/formatters';
 import {
   AlbumArtThumb,
@@ -24,6 +26,60 @@ export interface CompactViewProps {
   privacy: PrivacyStatePayload;
   ambientGlow?: boolean;
   activeLyricText?: string | null;
+  activeLyricDurationSec?: number;
+}
+
+function TypingLyricLine({
+  text,
+  lineDurationSec,
+}: {
+  text: string;
+  lineDurationSec?: number;
+}) {
+  const [visibleCount, setVisibleCount] = useState(1);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setVisibleCount(Math.min(1, text.length));
+    if (text.length <= 1) {
+      return;
+    }
+
+    const budgetMs = Math.min(2400, Math.max(800, (lineDurationSec ?? 3.5) * 1000 * 0.65));
+    const stepMs = Math.max(18, Math.min(45, Math.round(budgetMs / text.length)));
+    const timer = setInterval(() => {
+      setVisibleCount((prev) => {
+        if (prev >= text.length) {
+          clearInterval(timer);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, stepMs);
+
+    return () => clearInterval(timer);
+  }, [text, lineDurationSec]);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (el) {
+      el.scrollLeft = el.scrollWidth;
+    }
+  }, [visibleCount, text]);
+
+  const isTyping = visibleCount < text.length;
+
+  return (
+    <div
+      ref={viewportRef}
+      data-testid="compact-typing-lyric"
+      title={text}
+      className="lyric-typing-viewport overflow-hidden whitespace-nowrap max-w-[320px] text-[12px] font-medium text-white"
+    >
+      <span>{text.slice(0, visibleCount)}</span>
+      {isTyping && <span className="lyric-typing-cursor" aria-hidden="true" />}
+    </div>
+  );
 }
 
 export function CompactView({
@@ -32,30 +88,34 @@ export function CompactView({
   privacy,
   ambientGlow = true,
   activeLyricText,
+  activeLyricDurationSec,
 }: CompactViewProps) {
+  const tr = useI18n();
   const kind = activity?.kind ?? 'Media';
   const accent = useResolvedMediaAccent(media);
   const isMedia = kind === 'Media';
 
   if (isMedia) {
     const isPlaying = media ? media.status === 'playing' : !activity?.isPaused;
-    const title = media?.title || activity?.title || 'Now Playing';
-    const displayText = isPlaying && activeLyricText ? activeLyricText : title;
+    const title = media?.title || activity?.title || tr('compact.nowPlaying');
+    const showTypingLyric = Boolean(isPlaying && activeLyricText);
 
     return (
       <div
-        className="flex items-center justify-between gap-3 px-2.5 h-[36px] min-w-[216px] max-w-[300px]"
+        className={`flex items-center justify-between gap-3 px-2.5 h-[36px] ${
+          showTypingLyric ? 'min-w-[230px] max-w-[440px]' : 'min-w-[216px] max-w-[300px]'
+        }`}
         title={media?.artist ? `${title} — ${media.artist}` : title}
       >
         <div className="flex items-center gap-2 min-w-0">
           <AlbumArtThumb media={media} sizePx={22} />
-          <span
-            className={`text-[12px] font-medium truncate max-w-[162px] ${
-              isPlaying && activeLyricText ? 'text-white' : 'text-white/95'
-            }`}
-          >
-            {displayText}
-          </span>
+          {showTypingLyric && activeLyricText ? (
+            <TypingLyricLine text={activeLyricText} lineDurationSec={activeLyricDurationSec} />
+          ) : (
+            <span className="text-[12px] font-medium truncate max-w-[172px] text-white/95">
+              {title}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <MediaWaveform
@@ -118,7 +178,7 @@ export function CompactView({
           <span className="text-[11px] font-medium text-[#FF9F0A] tabular-nums">
             {activity?.remainingSeconds !== null && activity?.remainingSeconds !== undefined
               ? formatCountdownShort(activity.remainingSeconds)
-              : 'Alert'}
+              : tr('compact.alert')}
           </span>
           <PrivacyDots privacy={privacy} size="sm" />
         </div>
@@ -132,12 +192,12 @@ export function CompactView({
         <div className="flex items-center gap-2 min-w-0">
           <CalendarClock className="h-4 w-4 shrink-0 text-[#0A84FF]" />
           <span className="text-[12px] font-medium text-white/95 truncate max-w-[138px]">
-            {activity?.title ?? 'Upcoming'}
+            {activity?.title ?? tr('compact.upcoming')}
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-[11.5px] font-semibold text-[#64D2FF] tabular-nums">
-            {formatCountdownShort(activity?.remainingSeconds) || 'Soon'}
+            {formatCountdownShort(activity?.remainingSeconds) || tr('compact.soon')}
           </span>
           <PrivacyDots privacy={privacy} size="sm" />
         </div>
@@ -150,7 +210,7 @@ export function CompactView({
       <div className="flex items-center gap-2 min-w-0">
         <Activity className="h-4 w-4 shrink-0 text-emerald-400" />
         <span className="text-[12px] font-medium text-white/90 truncate">
-          {activity?.title ?? 'System Pulse'}
+          {activity?.title ?? tr('compact.systemPulse')}
         </span>
       </div>
       <div className="flex items-center gap-2 shrink-0">

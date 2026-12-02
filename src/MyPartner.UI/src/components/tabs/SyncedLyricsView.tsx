@@ -1,6 +1,7 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { ChevronUp } from 'lucide-react';
 import type { MediaLyricsPayload } from '../../bridge/types';
+import { useI18n } from '../../i18n/translations';
 import { computeLyricTiming, findActiveLyricIndex } from '../../utils/lyrics';
 
 export interface SyncedLyricsViewProps {
@@ -44,6 +45,7 @@ export function SyncedLyricsView({
   onCollapse,
   onSeek,
 }: SyncedLyricsViewProps) {
+  const tr = useI18n();
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
 
   const lines = mediaLyrics?.status === 'ready' ? mediaLyrics.lines : [];
@@ -74,7 +76,7 @@ export function SyncedLyricsView({
       {/* Minimalist Header */}
       <div className="flex items-center justify-between px-1 pb-1">
         <span className="text-[11px] font-semibold tracking-wide text-white/85">
-          Lyrics
+          {tr('live.lyricsButton')}
         </span>
         <button
           type="button"
@@ -93,19 +95,19 @@ export function SyncedLyricsView({
       >
         {mediaLyrics?.status === 'loading' && (
           <p className="text-[12px] text-white/60 text-center py-8">
-            Searching synced lyrics…
+            {tr('lyrics.searching')}
           </p>
         )}
 
         {mediaLyrics?.status === 'offline' && (
           <p className="text-[12px] text-amber-200/75 text-center py-8">
-            Lyrics server unreachable (check internet / DNS)
+            {tr('lyrics.unreachable')}
           </p>
         )}
 
         {(!mediaLyrics || mediaLyrics.status === 'none' || mediaLyrics.status === 'notFound') && (
           <p className="text-[12px] text-white/45 text-center py-8">
-            No lyrics found for this track
+            {tr('lyrics.notFound')}
           </p>
         )}
 

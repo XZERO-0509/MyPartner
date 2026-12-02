@@ -274,6 +274,7 @@ export type IslandStyle = 'pill' | 'notch';
 export type IdleDisplayMode = 'minimal' | 'clock' | 'clockPulse';
 export type AnimationFeel = 'snappy' | 'balanced' | 'soft';
 export type TriggerMode = 'hoverAndClick' | 'clickOnly';
+export type AppLanguage = 'en' | 'id' | 'ja' | 'ko' | 'zh' | 'es' | 'fr' | 'de';
 
 export interface SettingsSnapshot {
   style: IslandStyle;
@@ -285,6 +286,7 @@ export interface SettingsSnapshot {
   activeOpacityPercent: number;
   idleFadeEnabled: boolean;
   idleOpacityPercent: number;
+  language: AppLanguage;
   animationFeel: AnimationFeel;
   targetMonitorId: string;
   triggerMode: TriggerMode;
@@ -337,6 +339,7 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   activeOpacityPercent: 100,
   idleFadeEnabled: true,
   idleOpacityPercent: 18,
+  language: 'en',
   animationFeel: 'balanced',
   targetMonitorId: 'primary',
   triggerMode: 'hoverAndClick',

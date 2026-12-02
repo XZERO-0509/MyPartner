@@ -21,6 +21,10 @@ public sealed class HostSettingsSnapshotTests
             Assert.Equal(12, snapshot.RimIntensity);
             Assert.True(snapshot.AmbientGlow);
             Assert.Equal("minimal", snapshot.IdleDisplay);
+            Assert.Equal(100, snapshot.ActiveOpacityPercent);
+            Assert.True(snapshot.IdleFadeEnabled);
+            Assert.Equal(18, snapshot.IdleOpacityPercent);
+            Assert.Equal("en", snapshot.Language);
             Assert.Equal("balanced", snapshot.AnimationFeel);
             Assert.Equal("primary", snapshot.TargetMonitorId);
             Assert.Equal("hoverAndClick", snapshot.TriggerMode);
@@ -71,6 +75,8 @@ public sealed class HostSettingsSnapshotTests
             scalePercent = 10,
             topMarginPx = -12,
             rimIntensity = -5,
+            activeOpacityPercent = 1,
+            idleOpacityPercent = 0,
             hoverOpenDelayMs = 0,
             leaveCollapseDelayMs = 10,
             clipboardMaxUnpinned = 0,
@@ -87,6 +93,8 @@ public sealed class HostSettingsSnapshotTests
         Assert.Equal(85, low.ScalePercent);
         Assert.Equal(0, low.TopMarginPx);
         Assert.Equal(0, low.RimIntensity);
+        Assert.Equal(20, low.ActiveOpacityPercent);
+        Assert.Equal(5, low.IdleOpacityPercent);
         Assert.Equal(50, low.HoverOpenDelayMs);
         Assert.Equal(50, low.LeaveCollapseDelayMs);
         Assert.Equal(1, low.ClipboardMaxUnpinned);
@@ -154,6 +162,7 @@ public sealed class HostSettingsSnapshotTests
         {
             style = "notch",
             idleDisplay = "clockPulse",
+            language = "ja",
             animationFeel = "snappy",
             triggerMode = "clickOnly",
             targetMonitorId = @"\\.\DISPLAY2",
@@ -167,6 +176,7 @@ public sealed class HostSettingsSnapshotTests
         HostSettingsSnapshot parsedValid = HostSettingsSnapshot.FromDictionary(valid);
         Assert.Equal("notch", parsedValid.Style);
         Assert.Equal("clockPulse", parsedValid.IdleDisplay);
+        Assert.Equal("ja", parsedValid.Language);
         Assert.Equal("snappy", parsedValid.AnimationFeel);
         Assert.Equal("clickOnly", parsedValid.TriggerMode);
         Assert.Equal(@"\\.\DISPLAY2", parsedValid.TargetMonitorId);
@@ -182,6 +192,7 @@ public sealed class HostSettingsSnapshotTests
         {
             style = "Notch",
             idleDisplay = "unsupported",
+            language = "xx-invalid",
             animationFeel = 42,
             triggerMode = "hoverOnly",
             targetMonitorId = "   ",
@@ -191,6 +202,7 @@ public sealed class HostSettingsSnapshotTests
         HostSettingsSnapshot parsedInvalid = HostSettingsSnapshot.FromDictionary(invalid);
         Assert.Equal("pill", parsedInvalid.Style);
         Assert.Equal("minimal", parsedInvalid.IdleDisplay);
+        Assert.Equal("en", parsedInvalid.Language);
         Assert.Equal("balanced", parsedInvalid.AnimationFeel);
         Assert.Equal("hoverAndClick", parsedInvalid.TriggerMode);
         Assert.Equal("primary", parsedInvalid.TargetMonitorId);

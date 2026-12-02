@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import type {
   AnimationFeel,
+  AppLanguage,
   IdleDisplayMode,
   IslandStyle,
   SettingsSnapshot,
 } from '../../bridge/types';
+import { APP_LANGUAGES, t } from '../../i18n/translations';
 import {
   SectionHeader,
   SegmentedGroup,
@@ -18,10 +21,12 @@ export interface SettingsSectionProps {
 }
 
 export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) {
+  const [previewHovered, setPreviewHovered] = useState(false);
+  const lang = settings.language;
   const isNotch = settings.style === 'notch';
   const rimAlpha = Math.max(0, Math.min(1, settings.rimIntensity / 100));
   const scaleFactor = (settings.scalePercent / 100).toFixed(2);
-  const previewActiveOpacity = Math.max(0.4, Math.min(1, settings.activeOpacityPercent / 100));
+  const previewActiveOpacity = Math.max(0.2, Math.min(1, settings.activeOpacityPercent / 100));
   const previewIdleOpacity = settings.idleFadeEnabled
     ? Math.max(0.05, Math.min(1, settings.idleOpacityPercent / 100))
     : previewActiveOpacity;
@@ -29,14 +34,18 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
   return (
     <div className="space-y-4">
       <SectionHeader
-        title="Appearance"
-        description="Customize the Dynamic Island form factor, scale, rim contrast, idle display, and spring physics."
+        title={t(lang, 'appearance.title')}
+        description={t(lang, 'appearance.description')}
       />
 
       {/* Live miniature form-factor preview */}
-      <div className="group relative flex h-24 items-start justify-center overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-zinc-900 to-zinc-950">
+      <div
+        onMouseEnter={() => setPreviewHovered(true)}
+        onMouseLeave={() => setPreviewHovered(false)}
+        className="relative flex h-24 items-start justify-center overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-zinc-900 to-zinc-950"
+      >
         <div
-          className="flex items-center justify-center bg-black text-[11px] font-medium text-zinc-200 transition-all duration-200 group-hover:!opacity-100"
+          className="flex items-center justify-center bg-black text-[11px] font-medium text-zinc-200 transition-all duration-200"
           style={{
             marginTop: isNotch ? 0 : `${Math.min(20, settings.topMarginPx)}px`,
             width: `${Math.round(132 * (settings.scalePercent / 100))}px`,
@@ -46,7 +55,7 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
             borderStyle: 'solid',
             borderColor: `rgba(255, 255, 255, ${rimAlpha})`,
             borderTopWidth: isNotch ? 0 : '1px',
-            opacity: previewIdleOpacity,
+            opacity: previewHovered ? previewActiveOpacity : previewIdleOpacity,
             boxShadow: settings.ambientGlow
               ? '0 8px 24px rgba(56, 189, 248, 0.22)'
               : '0 6px 18px rgba(0, 0, 0, 0.65)',
@@ -67,21 +76,47 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
         </div>
       </div>
 
-      <SettingCard title="Form Factor & Geometry">
+      <SettingCard title={t(lang, 'appearance.languageCard')}>
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <label htmlFor="setting-language" className="block text-sm font-medium text-zinc-100">
+              {t(lang, 'appearance.languageLabel')}
+            </label>
+            <p className="text-xs text-zinc-400">
+              {t(lang, 'appearance.languageDesc')}
+            </p>
+          </div>
+          <select
+            id="setting-language"
+            aria-label="Language"
+            value={settings.language}
+            onChange={(e) => onUpdate('language', e.target.value as AppLanguage)}
+            className="rounded-xl border border-white/10 bg-zinc-950 px-3 py-2 text-xs font-medium text-zinc-100 focus:border-sky-400 focus:outline-none"
+          >
+            {APP_LANGUAGES.map((opt) => (
+              <option key={opt.code} value={opt.code}>
+                {opt.nativeName}
+              </option>
+            ))}
+          </select>
+        </div>
+      </SettingCard>
+
+      <SettingCard title={t(lang, 'appearance.geometryCard')}>
         <SegmentedGroup<IslandStyle>
-          label="Island Style"
+          label={t(lang, 'appearance.islandStyle')}
           value={settings.style}
           options={[
-            { value: 'pill', label: 'Floating Pill', hint: 'Rounded capsule with top margin' },
-            { value: 'notch', label: 'Notch-style', hint: 'Flush top edge with concave ears' },
+            { value: 'pill', label: t(lang, 'appearance.stylePill'), hint: t(lang, 'appearance.stylePillHint') },
+            { value: 'notch', label: t(lang, 'appearance.styleNotch'), hint: t(lang, 'appearance.styleNotchHint') },
           ]}
           onChange={(val) => onUpdate('style', val)}
         />
 
         <SliderRow
           id="setting-scale-percent"
-          label="Island Scale"
-          description="Scale pill and expanded card dimensions (85%–130%)."
+          label={t(lang, 'appearance.scale')}
+          description={t(lang, 'appearance.scaleDesc')}
           value={settings.scalePercent}
           min={85}
           max={130}
@@ -92,11 +127,11 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
 
         <SliderRow
           id="setting-top-margin"
-          label="Vertical Top Margin"
+          label={t(lang, 'appearance.topMargin')}
           description={
             isNotch
-              ? 'Notch-style sits flush against the top edge (0px).'
-              : 'Distance below the top edge of the monitor for Floating Pill.'
+              ? t(lang, 'appearance.topMarginDescNotch')
+              : t(lang, 'appearance.topMarginDescPill')
           }
           value={settings.topMarginPx}
           min={0}
@@ -108,11 +143,11 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
         />
       </SettingCard>
 
-      <SettingCard title="Surface & Idle Display">
+      <SettingCard title={t(lang, 'appearance.surfaceCard')}>
         <SliderRow
           id="setting-rim-intensity"
-          label="Rim Border Intensity"
-          description="Crisp 1px edge luminance against light or dark wallpapers."
+          label={t(lang, 'appearance.rimIntensity')}
+          description={t(lang, 'appearance.rimIntensityDesc')}
           value={settings.rimIntensity}
           min={0}
           max={40}
@@ -123,18 +158,18 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
 
         <ToggleRow
           id="setting-ambient-glow"
-          label="Album-Art Ambient Glow"
-          description="Tint the Island drop shadow using dominant album-art colors during playback."
+          label={t(lang, 'appearance.ambientGlow')}
+          description={t(lang, 'appearance.ambientGlowDesc')}
           checked={settings.ambientGlow}
           onChange={(val) => onUpdate('ambientGlow', val)}
         />
 
         <SliderRow
           id="setting-active-opacity"
-          label="Island Opacity"
-          description="Overall visibility of the Dynamic Island when active or hovered (40%–100%)."
+          label={t(lang, 'appearance.activeOpacity')}
+          description={t(lang, 'appearance.activeOpacityDesc')}
           value={settings.activeOpacityPercent}
-          min={40}
+          min={20}
           max={100}
           step={1}
           unit="%"
@@ -143,16 +178,16 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
 
         <ToggleRow
           id="setting-idle-fade-enabled"
-          label="Auto-Fade when Idle"
-          description="Keep the Dynamic Island ultra-translucent when idle and reveal smoothly on hover or activity."
+          label={t(lang, 'appearance.idleFade')}
+          description={t(lang, 'appearance.idleFadeDesc')}
           checked={settings.idleFadeEnabled}
           onChange={(val) => onUpdate('idleFadeEnabled', val)}
         />
 
         <SliderRow
           id="setting-idle-opacity"
-          label="Idle Opacity"
-          description="Visibility of the Dynamic Island while idle and not hovered (5%–100%)."
+          label={t(lang, 'appearance.idleOpacity')}
+          description={t(lang, 'appearance.idleOpacityDesc')}
           value={settings.idleOpacityPercent}
           min={5}
           max={100}
@@ -163,25 +198,25 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
         />
 
         <SegmentedGroup<IdleDisplayMode>
-          label="Idle State Content"
+          label={t(lang, 'appearance.idleDisplay')}
           value={settings.idleDisplay}
           options={[
-            { value: 'minimal', label: 'Minimal Black', hint: 'Pure black pill' },
-            { value: 'clock', label: 'Clock', hint: 'Subtle live time' },
-            { value: 'clockPulse', label: 'Clock + Pulse', hint: 'Time & status dot' },
+            { value: 'minimal', label: t(lang, 'appearance.idleMinimal'), hint: t(lang, 'appearance.idleMinimalHint') },
+            { value: 'clock', label: t(lang, 'appearance.idleClock'), hint: t(lang, 'appearance.idleClockHint') },
+            { value: 'clockPulse', label: t(lang, 'appearance.idleClockPulse'), hint: t(lang, 'appearance.idleClockPulseHint') },
           ]}
           onChange={(val) => onUpdate('idleDisplay', val)}
         />
       </SettingCard>
 
-      <SettingCard title="Motion Physics">
+      <SettingCard title={t(lang, 'appearance.motionCard')}>
         <SegmentedGroup<AnimationFeel>
-          label="Animation Feel"
+          label={t(lang, 'appearance.animationFeel')}
           value={settings.animationFeel}
           options={[
-            { value: 'snappy', label: 'Snappy', hint: 'Fast & crisp spring' },
-            { value: 'balanced', label: 'Balanced', hint: 'Apple-like liquid curve' },
-            { value: 'soft', label: 'Soft', hint: 'Gentle, heavier settle' },
+            { value: 'snappy', label: t(lang, 'appearance.feelSnappy'), hint: t(lang, 'appearance.feelSnappyHint') },
+            { value: 'balanced', label: t(lang, 'appearance.feelBalanced'), hint: t(lang, 'appearance.feelBalancedHint') },
+            { value: 'soft', label: t(lang, 'appearance.feelSoft'), hint: t(lang, 'appearance.feelSoftHint') },
           ]}
           onChange={(val) => onUpdate('animationFeel', val)}
         />

@@ -1310,6 +1310,9 @@ describe('Dynamic Island UI Components', () => {
 
     const { unmount } = render(<IslandShell />);
     expect(screen.getByTestId('media-dynamic-backdrop')).toBeTruthy();
+    expect(screen.queryByTestId('live-lyrics-pane')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /toggle synced lyrics/i }));
     expect(screen.getByTestId('lyrics-intro-dots')).toBeTruthy();
 
     act(() => {
@@ -1364,6 +1367,8 @@ describe('Dynamic Island UI Components', () => {
     });
 
     const { unmount } = render(<IslandShell />);
+    expect(screen.queryByTestId('live-lyrics-pane')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /toggle synced lyrics/i }));
     expect(screen.getByTestId('lyrics-intro-dots')).toBeTruthy();
     expect(screen.getByText("I'll do anything for you").className).toContain('lyric-active-glow');
     unmount();
@@ -1402,6 +1407,7 @@ describe('Dynamic Island UI Components', () => {
     });
 
     const expanded = render(<IslandShell />);
+    fireEvent.click(screen.getByRole('button', { name: /toggle synced lyrics/i }));
     fireEvent.wheel(screen.getByTestId('live-lyrics-pane'), { deltaY: -120 });
     expect(sendSpy).not.toHaveBeenCalledWith('audio:setVolume', expect.anything());
     expanded.unmount();
@@ -1411,7 +1417,7 @@ describe('Dynamic Island UI Components', () => {
     });
 
     const compact = render(<IslandShell />);
-    fireEvent.wheel(screen.getByText('Your eyes was blue'), { deltaY: 120 });
+    fireEvent.wheel(screen.getByTestId('compact-typing-lyric'), { deltaY: 120 });
     expect(sendSpy).not.toHaveBeenCalledWith('audio:setVolume', expect.anything());
     compact.unmount();
   });
@@ -1466,7 +1472,78 @@ describe('Dynamic Island UI Components', () => {
     });
 
     const { unmount } = render(<IslandShell />);
+    fireEvent.click(screen.getByRole('button', { name: /toggle synced lyrics/i }));
     expect(screen.getByText(/lyrics server unreachable/i)).toBeTruthy();
+    unmount();
+  });
+
+  it('types full compact lyric line progressively without ellipsis truncation', () => {
+    vi.useFakeTimers();
+    const fullLyric = 'But I know I was happier with you';
+
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'media:state',
+        payload: {
+          status: 'playing',
+          title: 'Happier',
+          artist: 'Ed Sheeran',
+          positionSec: 42,
+          durationSec: 207,
+          isMusic: true,
+        },
+      });
+      islandStore.getState().applyHostMessage({
+        type: 'media:lyrics',
+        payload: {
+          trackKey: 'spotify|Happier|Ed Sheeran|',
+          status: 'ready',
+          isSynced: true,
+          source: 'lrclib',
+          lines: [
+            { timeSec: 40, text: fullLyric },
+            { timeSec: 46, text: 'Next lyric line' },
+          ],
+        },
+      });
+    });
+
+    const { unmount } = render(<IslandShell />);
+    const typingEl = screen.getByTestId('compact-typing-lyric');
+    expect(typingEl.className).not.toContain('truncate');
+    expect(typingEl.textContent?.length ?? 0).toBeLessThan(fullLyric.length);
+
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+
+    expect(typingEl.textContent).toBe(fullLyric);
+    unmount();
+    vi.useRealTimers();
+  });
+
+  it('applies activeOpacityPercent and translates Island UI when language changes', () => {
+    act(() => {
+      islandStore.getState().updateSettings({
+        activeOpacityPercent: 55,
+        language: 'id',
+      });
+      islandStore.getState().expand('live');
+    });
+
+    const { container, unmount } = render(<IslandShell />);
+    const primary = container.querySelector('[data-island-hit="primary"]') as HTMLElement | null;
+    expect(primary).toBeTruthy();
+    expect(primary!.style.opacity).toBe('0.55');
+    expect(screen.getByRole('tab', { name: 'Fokus' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Catatan' })).toBeTruthy();
+    expect(screen.getByText('Tidak ada media yang diputar')).toBeTruthy();
+
+    act(() => {
+      islandStore.getState().updateSettings({ language: 'ja' });
+    });
+    expect(screen.getByRole('tab', { name: '集中' })).toBeTruthy();
+    expect(screen.getByText('再生中のメディアはありません')).toBeTruthy();
     unmount();
   });
 

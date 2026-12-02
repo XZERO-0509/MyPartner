@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import type { SettingsSnapshot } from '../../bridge/types';
+import { t } from '../../i18n/translations';
 import { SectionHeader, SettingCard, SliderRow, ToggleRow } from '../components/SettingControls';
 
 export interface ModulesSectionProps {
@@ -35,11 +36,11 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
   return (
     <div className="space-y-4">
       <SectionHeader
-        title="Modules"
-        description="Enable or disable individual Island modules and tune Pomodoro, wellness nudges, clipboard retention, HUDs, and notification filtering."
+        title={t(settings.language, 'modules.title')}
+        description={t(settings.language, 'modules.description')}
       />
 
-      <SettingCard title="Module Switches">
+      <SettingCard title={t(settings.language, 'modules.switchesCard')}>
         <ToggleRow
           id="module-media-enabled"
           label="Media Now Playing"
@@ -91,7 +92,7 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
         />
       </SettingCard>
 
-      <SettingCard title="Pomodoro & Focus">
+      <SettingCard title={t(settings.language, 'modules.pomodoroCard')}>
         <SliderRow
           id="pomodoro-focus-minutes"
           label="Focus Duration (min)"
@@ -140,7 +141,7 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
         />
       </SettingCard>
 
-      <SettingCard title="Wellness Nudges">
+      <SettingCard title={t(settings.language, 'modules.wellnessCard')}>
         <ToggleRow
           id="wellness-water-enabled"
           label="Drink Water Nudge"
@@ -196,7 +197,7 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
         />
       </SettingCard>
 
-      <SettingCard title="Clipboard & File Shelf">
+      <SettingCard title={t(settings.language, 'modules.clipboardCard')}>
         <ToggleRow
           id="clipboard-capture-paused"
           label="Pause Clipboard Capture"
@@ -216,7 +217,7 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
         />
       </SettingCard>
 
-      <SettingCard title="System HUD & Privacy Dot">
+      <SettingCard title={t(settings.language, 'modules.hudCard')}>
         <ToggleRow
           id="system-hud-enabled"
           label="System HUD Overlays"
@@ -234,7 +235,7 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
       </SettingCard>
 
       <SettingCard
-        title="Notification Bridge"
+        title={t(settings.language, 'modules.notificationsCard')}
         description="Bridged notifications stay in RAM only and respect Privacy Mode."
       >
         <ToggleRow

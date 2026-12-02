@@ -152,7 +152,7 @@ export function IslandShell() {
     (Boolean(isSafeImageSrc(media?.albumArtDataUrl)) || settings.ambientGlow);
   const boxShadow = getIslandShadow(accent, settings.ambientGlow, isMediaPlaying);
   const isIdleFaded = mode === 'idle' && settings.idleFadeEnabled && !isHovered;
-  const activeOpacity = Math.max(0.4, Math.min(1, settings.activeOpacityPercent / 100));
+  const activeOpacity = Math.max(0.2, Math.min(1, settings.activeOpacityPercent / 100));
   const idleOpacity = Math.max(0.05, Math.min(1, settings.idleOpacityPercent / 100));
   const targetOpacity = isIdleFaded ? idleOpacity : activeOpacity;
 
@@ -172,6 +172,7 @@ export function IslandShell() {
     }
     if ((mode === 'compact' || mode === 'split') && primaryActivity) {
       let activeLyricText: string | null = null;
+      let activeLyricDurationSec: number | undefined;
       if (
         settings.lyricsEnabled &&
         media?.isMusic !== false &&
@@ -182,6 +183,10 @@ export function IslandShell() {
         const idx = findActiveLyricIndex(mediaLyrics.lines, media.positionSec);
         if (idx >= 0) {
           activeLyricText = mediaLyrics.lines[idx]?.text ?? null;
+          const currTime = mediaLyrics.lines[idx]?.timeSec ?? 0;
+          const nextTime = mediaLyrics.lines[idx + 1]?.timeSec;
+          activeLyricDurationSec =
+            typeof nextTime === 'number' && nextTime > currTime ? nextTime - currTime : 3.5;
         }
       }
 
@@ -192,6 +197,7 @@ export function IslandShell() {
           privacy={privacy}
           ambientGlow={settings.ambientGlow}
           activeLyricText={activeLyricText}
+          activeLyricDurationSec={activeLyricDurationSec}
         />
       );
     }
@@ -245,11 +251,7 @@ export function IslandShell() {
       >
         <motion.div
           layout
-          animate={{ opacity: targetOpacity }}
-          transition={{
-            layout: spring,
-            opacity: { duration: 0.22, ease: 'easeOut' },
-          }}
+          transition={{ layout: spring }}
           data-island-hit="primary"
           data-island-style={settings.style}
           data-island-radius={cornerRadius}
@@ -263,7 +265,7 @@ export function IslandShell() {
               }
             }
           }}
-          className={`pointer-events-auto relative ${
+          className={`pointer-events-auto relative transition-opacity duration-200 ease-out ${
             isNotch ? 'island-notch-surface' : 'island-surface'
           } ${mode !== 'expanded' ? 'cursor-pointer' : ''}`}
           style={{
@@ -271,6 +273,7 @@ export function IslandShell() {
             borderColor: rimColor,
             boxShadow,
             backgroundColor: '#000000',
+            opacity: targetOpacity,
           }}
         >
           {isNotch && <NotchShoulderEars rimAlpha={rimAlpha} />}
@@ -301,12 +304,17 @@ export function IslandShell() {
 
         <AnimatePresence>
           {mode === 'split' && secondaryActivity && (
-            <SplitBubble
+            <div
               key={secondaryActivity.id}
-              activity={secondaryActivity}
-              media={media}
-              onCycle={(delta) => cycleSecondary(delta)}
-            />
+              className="shrink-0 transition-opacity duration-200 ease-out"
+              style={{ opacity: targetOpacity }}
+            >
+              <SplitBubble
+                activity={secondaryActivity}
+                media={media}
+                onCycle={(delta) => cycleSecondary(delta)}
+              />
+            </div>
           )}
         </AnimatePresence>
       </div>

@@ -1,5 +1,6 @@
 import { Lock, ShieldCheck } from 'lucide-react';
 import { DEFAULT_SETTINGS, type SettingsSnapshot } from '../../bridge/types';
+import { t } from '../../i18n/translations';
 import { HotkeyField, SectionHeader, SettingCard, ToggleRow } from '../components/SettingControls';
 
 export interface PrivacySecuritySectionProps {
@@ -11,11 +12,11 @@ export function PrivacySecuritySection({ settings, onUpdate }: PrivacySecuritySe
   return (
     <div className="space-y-4">
       <SectionHeader
-        title="Privacy & Security"
-        description="Protect sensitive notifications, notes, and clipboard history during screen sharing or when stepping away."
+        title={t(settings.language, 'privacy.title')}
+        description={t(settings.language, 'privacy.description')}
       />
 
-      <SettingCard title="Screen-Sharing & Shoulder-Surfing Protection">
+      <SettingCard title={t(settings.language, 'privacy.protectionCard')}>
         <ToggleRow
           id="setting-privacy-mode"
           label="Privacy Mode"
@@ -39,7 +40,7 @@ export function PrivacySecuritySection({ settings, onUpdate }: PrivacySecuritySe
         />
       </SettingCard>
 
-      <SettingCard title="Clipboard Hygiene">
+      <SettingCard title={t(settings.language, 'privacy.hygieneCard')}>
         <ToggleRow
           id="setting-clipboard-clear-lock"
           label="Clear Unpinned Clipboard on Windows Lock"
@@ -49,7 +50,7 @@ export function PrivacySecuritySection({ settings, onUpdate }: PrivacySecuritySe
         />
       </SettingCard>
 
-      <SettingCard title="Local Encryption & Data Guarantees">
+      <SettingCard title={t(settings.language, 'privacy.encryptionCard')}>
         <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3.5 space-y-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
             <ShieldCheck className="h-4 w-4 shrink-0" />

@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { CalendarPlus, Download, FolderOpen, Trash2, Upload } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
-import type { FileShelfItem } from '../../bridge/types';
+import type { AppLanguage, FileShelfItem } from '../../bridge/types';
+import { t } from '../../i18n/translations';
 import { SectionHeader, SettingCard } from '../components/SettingControls';
 
 export interface DataBackupSectionProps {
+  language?: AppLanguage;
   onSettingsReload: () => Promise<void>;
 }
 
-export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) {
+export function DataBackupSection({ language = 'en', onSettingsReload }: DataBackupSectionProps) {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [statusTone, setStatusTone] = useState<'info' | 'error'>('info');
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -163,8 +165,8 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
   return (
     <div className="space-y-4">
       <SectionHeader
-        title="Data & Backup"
-        description="Import offline .ics schedules, export or restore validated JSON backups, clear history, and inspect local storage status."
+        title={t(language, 'data.title')}
+        description={t(language, 'data.description')}
       />
 
       {statusMessage && (
@@ -181,7 +183,7 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
       )}
 
       <SettingCard
-        title="Calendar & Backup"
+        title={t(language, 'data.calendarBackupCard')}
         description="All imports and exports stay 100% offline with strict schema and path validation."
       >
         <div className="flex flex-wrap gap-2.5">
@@ -192,7 +194,7 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
             className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/10 px-3.5 py-2 text-xs font-medium text-white hover:bg-white/15 disabled:opacity-50"
           >
             <CalendarPlus className="h-3.5 w-3.5 text-sky-400" />
-            Import .ics Calendar
+            {t(language, 'data.importIcs')}
           </button>
 
           <button
@@ -202,7 +204,7 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
             className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/10 px-3.5 py-2 text-xs font-medium text-white hover:bg-white/15 disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5 text-emerald-400" />
-            Export JSON Backup
+            {t(language, 'data.exportJson')}
           </button>
 
           <button
@@ -212,13 +214,13 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
             className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/10 px-3.5 py-2 text-xs font-medium text-white hover:bg-white/15 disabled:opacity-50"
           >
             <Upload className="h-3.5 w-3.5 text-amber-400" />
-            Import JSON Backup
+            {t(language, 'data.importJson')}
           </button>
         </div>
       </SettingCard>
 
       <SettingCard
-        title="History Cleanup"
+        title={t(language, 'data.cleanupCard')}
         description="Pinned clipboard entries are preserved when clearing unpinned clipboard history."
       >
         <div className="flex flex-wrap items-center gap-2.5">
@@ -231,7 +233,7 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
                 className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Confirm Clear Clipboard
+                {t(language, 'data.confirmClearClipboard')}
               </button>
               <button
                 type="button"
@@ -239,7 +241,7 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
                 onClick={() => setPendingConfirm(null)}
                 className="rounded-lg px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-white/10"
               >
-                Cancel
+                {t(language, 'common.cancel')}
               </button>
             </div>
           ) : (
@@ -250,7 +252,7 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
               className="inline-flex items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-200 hover:bg-red-500/20 disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              Clear Unpinned Clipboard
+              {t(language, 'data.clearClipboard')}
             </button>
           )}
 
@@ -263,7 +265,7 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
                 className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Confirm Clear File Shelf
+                {t(language, 'data.confirmClearShelf')}
               </button>
               <button
                 type="button"
@@ -271,7 +273,7 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
                 onClick={() => setPendingConfirm(null)}
                 className="rounded-lg px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-white/10"
               >
-                Cancel
+                {t(language, 'common.cancel')}
               </button>
             </div>
           ) : (
@@ -282,13 +284,13 @@ export function DataBackupSection({ onSettingsReload }: DataBackupSectionProps) 
               className="inline-flex items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-200 hover:bg-red-500/20 disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              Clear File Shelf
+              {t(language, 'data.clearShelf')}
             </button>
           )}
         </div>
       </SettingCard>
 
-      <SettingCard title="Local Data Folder">
+      <SettingCard title={t(language, 'data.localFolderCard')}>
         <div className="flex items-start gap-3 rounded-xl border border-white/10 bg-zinc-950/70 p-3.5">
           <FolderOpen className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
           <div className="space-y-1 text-xs">

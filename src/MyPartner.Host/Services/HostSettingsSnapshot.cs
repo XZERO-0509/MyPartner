@@ -14,6 +14,10 @@ internal sealed record HostSettingsSnapshot
     public int RimIntensity { get; init; } = 12;
     public bool AmbientGlow { get; init; } = true;
     public string IdleDisplay { get; init; } = "minimal";
+    public int ActiveOpacityPercent { get; init; } = 100;
+    public bool IdleFadeEnabled { get; init; } = true;
+    public int IdleOpacityPercent { get; init; } = 18;
+    public string Language { get; init; } = "en";
     public string AnimationFeel { get; init; } = "balanced";
     public string TargetMonitorId { get; init; } = "primary";
     public string TriggerMode { get; init; } = "hoverAndClick";
@@ -73,6 +77,10 @@ internal sealed record HostSettingsSnapshot
             RimIntensity = ReadClampedInt(raw, "rimIntensity", d.RimIntensity, 0, 40),
             AmbientGlow = ReadBool(raw, "ambientGlow", d.AmbientGlow),
             IdleDisplay = ReadEnumString(raw, "idleDisplay", d.IdleDisplay, "minimal", "clock", "clockPulse"),
+            ActiveOpacityPercent = ReadClampedInt(raw, "activeOpacityPercent", d.ActiveOpacityPercent, 20, 100),
+            IdleFadeEnabled = ReadBool(raw, "idleFadeEnabled", d.IdleFadeEnabled),
+            IdleOpacityPercent = ReadClampedInt(raw, "idleOpacityPercent", d.IdleOpacityPercent, 5, 100),
+            Language = ReadEnumString(raw, "language", d.Language, "en", "id", "ja", "ko", "zh", "es", "fr", "de"),
             AnimationFeel = ReadEnumString(raw, "animationFeel", d.AnimationFeel, "snappy", "balanced", "soft"),
             TargetMonitorId = ReadString(raw, "targetMonitorId", d.TargetMonitorId),
             TriggerMode = ReadEnumString(raw, "triggerMode", d.TriggerMode, "hoverAndClick", "clickOnly"),

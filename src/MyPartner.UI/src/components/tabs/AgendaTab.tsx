@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
 import type { CalendarOccurrence } from '../../bridge/types';
+import { useI18n } from '../../i18n/translations';
 import { islandStore, useIslandStore } from '../../state/islandStore';
 import { formatLocalDateKey, formatTimeShort } from '../../utils/formatters';
 
@@ -42,6 +43,7 @@ function buildMonthCells(year: number, monthIndex: number): Array<Date | null> {
 }
 
 export function AgendaTab() {
+  const tr = useI18n();
   const setTyping = useIslandStore((s) => s.setTyping);
   const scanBusy = useIslandStore((s) => s.agendaScanBusy);
   const statusMessage = useIslandStore((s) => s.agendaScanStatus);
@@ -364,7 +366,7 @@ export function AgendaTab() {
             className="inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-50 px-2 py-1 text-[10.5px] font-medium text-white/85"
           >
             <FileScan className="h-3 w-3" />
-            <span>{scanBusy ? 'Scanning…' : 'Scan PDF/Photo'}</span>
+            <span>{scanBusy ? tr('agenda.scanning') : tr('agenda.scanDoc')}</span>
           </button>
           <button
             type="button"
@@ -372,7 +374,7 @@ export function AgendaTab() {
             className="inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/15 px-2 py-1 text-[10.5px] font-medium text-white/85"
           >
             <FileUp className="h-3 w-3" />
-            <span>Import .ics</span>
+            <span>{tr('agenda.importIcs')}</span>
           </button>
           <button
             type="button"
@@ -390,7 +392,7 @@ export function AgendaTab() {
             className="inline-flex items-center gap-1 rounded-lg bg-[#0A84FF] hover:bg-[#1e90ff] px-2 py-1 text-[10.5px] font-semibold text-white"
           >
             <CalendarPlus className="h-3 w-3" />
-            <span>+ Event</span>
+            <span>{tr('agenda.addEvent')}</span>
           </button>
         </div>
       </div>
@@ -452,7 +454,7 @@ export function AgendaTab() {
         >
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold text-white truncate">
-              Review Scanned Schedule{scanReview.fileName ? ` — ${scanReview.fileName}` : ''}
+              {tr('agenda.reviewTitle')}{scanReview.fileName ? ` — ${scanReview.fileName}` : ''}
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -460,7 +462,7 @@ export function AgendaTab() {
                 onClick={() => setAllScanSelection(!allScanSelected)}
                 className="text-[10px] font-medium text-[#64D2FF] hover:text-white"
               >
-                {allScanSelected ? 'Clear' : 'Select all'}
+                {allScanSelected ? tr('agenda.clear') : tr('agenda.selectAll')}
               </button>
               <span className="text-[10px] text-white/60 tabular-nums">
                 {selectedScanCount}/{scanReview.events.length}
@@ -487,7 +489,7 @@ export function AgendaTab() {
                     <div className="text-[10px] text-white/60 tabular-nums">
                       {weekdayLabel ? `${weekdayLabel} · ` : ''}
                       {formatLocalDateKey(new Date(ev.startAt))} · {formatTimeShort(ev.startAt)} – {formatTimeShort(ev.endAt)}
-                      {ev.recurrence === 'weekly' ? ' · Weekly' : ''}
+                      {ev.recurrence === 'weekly' ? ` · ${tr('agenda.weekly')}` : ''}
                     </div>
                     {ev.notes && ev.notes !== ev.title && (
                       <div className="text-[10px] text-white/45 truncate">{ev.notes}</div>
@@ -504,7 +506,7 @@ export function AgendaTab() {
               onClick={() => setScanReview(null)}
               className="px-2 py-1 rounded-lg text-[10.5px] text-white/70 hover:text-white"
             >
-              Cancel
+              {tr('common.cancel')}
             </button>
             <button
               type="button"
@@ -512,7 +514,7 @@ export function AgendaTab() {
               onClick={() => void handleConfirmScannedImport()}
               className="px-2.5 py-1 rounded-lg bg-[#0A84FF] hover:bg-[#1e90ff] disabled:opacity-40 text-[10.5px] font-semibold text-white"
             >
-              {`Import Selected (${selectedScanCount})`}
+              {`${tr('agenda.importSelected')} (${selectedScanCount})`}
             </button>
           </div>
         </div>
@@ -578,9 +580,9 @@ export function AgendaTab() {
                 }
                 className="rounded-lg bg-black/60 border border-white/15 px-2 py-1 text-[11px] text-white"
               >
-                <option value="none">One-time</option>
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
+                <option value="none">{tr('agenda.oneTime')}</option>
+                <option value="daily">{tr('agenda.daily')}</option>
+                <option value="weekly">{tr('agenda.weekly')}</option>
               </select>
               <select
                 aria-label="Reminder lead time"
@@ -600,14 +602,14 @@ export function AgendaTab() {
                 onClick={resetForm}
                 className="rounded-lg bg-white/10 hover:bg-white/15 px-2 py-1 text-[11px] text-white/80"
               >
-                Cancel
+                {tr('common.cancel')}
               </button>
               <button
                 type="button"
                 onClick={() => void handleSaveEvent()}
                 className="rounded-lg bg-[#0A84FF] hover:bg-[#1e90ff] px-2.5 py-1 text-[11px] font-semibold text-white"
               >
-                {editingEventId !== null ? 'Update Event' : 'Save Event'}
+                {editingEventId !== null ? tr('agenda.updateEvent') : tr('agenda.saveEvent')}
               </button>
             </div>
           </div>
@@ -628,7 +630,7 @@ export function AgendaTab() {
               listView === 'day' ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
             }`}
           >
-            Selected Day
+            {tr('agenda.selectedDay')}
           </button>
           <button
             type="button"
@@ -637,11 +639,11 @@ export function AgendaTab() {
               listView === 'upcoming' ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
             }`}
           >
-            Upcoming
+            {tr('agenda.upcoming')}
           </button>
         </div>
         <span className="text-[10.5px] text-white/45 tabular-nums">
-          {listView === 'day' ? selectedDateKey : `${upcomingOccurrences.length} upcoming`}
+          {listView === 'day' ? selectedDateKey : `${upcomingOccurrences.length} ${tr('agenda.upcoming').toLowerCase()}`}
         </span>
       </div>
 
@@ -650,8 +652,8 @@ export function AgendaTab() {
         {visibleOccurrences.length === 0 ? (
           <div className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-3 text-center text-[11.5px] text-white/50">
             {listView === 'day'
-              ? `No scheduled events for ${selectedDateKey}`
-              : 'No upcoming scheduled events'}
+              ? `${tr('agenda.noEventsDay')} ${selectedDateKey}`
+              : tr('agenda.noEventsUpcoming')}
           </div>
         ) : (
           visibleOccurrences.map((occ, idx) => (

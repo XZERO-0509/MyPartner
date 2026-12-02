@@ -12,6 +12,7 @@ import {
   Timer,
 } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
+import { useI18n } from '../../i18n/translations';
 import { islandStore, useIslandStore } from '../../state/islandStore';
 import { hexToRgba } from '../../utils/colorExtract';
 import { formatClockSeconds, formatCountdownShort } from '../../utils/formatters';
@@ -32,6 +33,7 @@ function parseAlarmIdFromActivity(activityId: string): number | null {
 }
 
 export function LiveTab() {
+  const tr = useI18n();
   const media = useIslandStore((s) => s.media);
   const mediaLyrics = useIslandStore((s) => s.mediaLyrics);
   const activities = useIslandStore((s) => s.activities);
@@ -40,7 +42,7 @@ export function LiveTab() {
   const lyricsEnabled = useIslandStore((s) => s.settings.lyricsEnabled);
   const setActiveTab = useIslandStore((s) => s.setActiveTab);
 
-  const [showLyrics, setShowLyrics] = useState(true);
+  const [showLyrics, setShowLyrics] = useState(false);
   const [livePositionSec, setLivePositionSec] = useState(() => Math.max(0, media?.positionSec ?? 0));
 
   const accent = useResolvedMediaAccent(media);
@@ -129,7 +131,7 @@ export function LiveTab() {
                     }`}
                   >
                     <Music2 className="h-3 w-3" />
-                    <span>Lyrics</span>
+                    <span>{tr('live.lyricsButton')}</span>
                   </button>
                 )}
                 <MediaWaveform
@@ -211,7 +213,7 @@ export function LiveTab() {
           </div>
         ) : (
           <div className="flex items-center justify-between text-[12px] text-white/55 py-1">
-            <span>No active media playback</span>
+            <span>{tr('live.noMedia')}</span>
             <span className="text-[10.5px] text-white/40">SMTC Ready</span>
           </div>
         )}
@@ -234,7 +236,7 @@ export function LiveTab() {
                       {act.title}
                     </div>
                     <div className="text-[10.5px] text-white/70 truncate">
-                      {act.subtitle ?? 'Alarm ringing'}
+                      {act.subtitle ?? tr('live.alarmRinging')}
                     </div>
                   </div>
                 </div>
@@ -246,7 +248,7 @@ export function LiveTab() {
                       onClick={() => handleSnoozeAlarm(act.id, alarmId)}
                       className="rounded-lg bg-white/15 hover:bg-white/25 px-2 py-1 text-[10.5px] font-medium text-white transition-colors"
                     >
-                      Snooze 5m
+                      {tr('live.snooze5m')}
                     </button>
                     <button
                       type="button"
@@ -254,7 +256,7 @@ export function LiveTab() {
                       onClick={() => handleDismissAlarm(act.id, alarmId)}
                       className="rounded-lg bg-[#FF453A] hover:bg-[#ff5a50] px-2 py-1 text-[10.5px] font-semibold text-white transition-colors"
                     >
-                      Dismiss
+                      {tr('common.dismiss')}
                     </button>
                   </div>
                 ) : (
@@ -263,7 +265,7 @@ export function LiveTab() {
                     onClick={() => setActiveTab('focus')}
                     className="rounded-lg bg-white/15 hover:bg-white/25 px-2 py-1 text-[10.5px] font-medium text-white shrink-0"
                   >
-                    Alarms
+                    {tr('live.alarms')}
                   </button>
                 )}
               </div>
@@ -320,8 +322,8 @@ export function LiveTab() {
             />
             <span className="truncate">
               {privacy.cameraActive
-                ? privacy.cameraApps.join(', ') || 'Camera Active'
-                : 'Cam Off'}
+                ? privacy.cameraApps.join(', ') || tr('live.camActive')
+                : tr('live.camOff')}
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5 text-white/80 truncate">
@@ -329,7 +331,7 @@ export function LiveTab() {
               className={`h-3.5 w-3.5 shrink-0 ${privacy.micActive ? 'text-[#FF9F0A]' : 'text-white/35'}`}
             />
             <span className="truncate">
-              {privacy.micActive ? privacy.micApps.join(', ') || 'Mic Active' : 'Mic Off'}
+              {privacy.micActive ? privacy.micApps.join(', ') || tr('live.micActive') : tr('live.micOff')}
             </span>
           </span>
         </div>
@@ -338,7 +340,7 @@ export function LiveTab() {
           onClick={() => setActiveTab('system')}
           className="text-[10.5px] text-white/50 hover:text-white shrink-0"
         >
-          System →
+          {tr('live.systemLink')}
         </button>
       </div>
     </div>

@@ -2,6 +2,16 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [1.1.3.0] - 2026-12-03
+### Added
+- **Multi-Language Support (`translations.ts`, `SettingsApp`, `AppearanceSection`, `ExpandedCard`, `LiveTab`, `AgendaTab`, `HostSettingsSnapshot`):**
+  - Added a persistent **Language** selector in Settings → Appearance supporting 8 languages: **English**, **Bahasa Indonesia**, **日本語**, **한국어**, **简体中文**, **Español**, **Français**, and **Deutsch**, synchronized live across Settings and the Dynamic Island UI.
+### Changed
+- **Default-Hidden Expanded Lyrics (`LiveTab`):** Synced lyrics inside the expanded Dynamic Island player are now collapsed/hidden by default and revealed on demand when pressing the **Lyrics** toggle button.
+- **Typing-Text Compact Pill Lyrics (`CompactView`, `IslandShell`, `island.css`):** Replaced ellipsis-truncated (`...`) compact lyrics with a progressive typing-text animation featuring wider pill bounds (`max-w-[440px]`), auto-following horizontal viewport scroll, and a subtle blinking cursor so the entire lyric line stays readable.
+### Fixed
+- **Opacity Persistence & Slider Controls (`HostSettingsSnapshot`, `AppearanceSection`, `IslandShell`):** Added missing `ActiveOpacityPercent` (expanded range `20%–100%`), `IdleFadeEnabled`, and `IdleOpacityPercent` (`5%–100%`) fields to `HostSettingsSnapshot` so opacity settings persist cleanly across `app:bootstrap` and app restarts, fixed the miniature preview hover state to accurately reflect `activeOpacityPercent`, and synchronized opacity across split-mode secondary bubbles.
+
 ## [1.1.2.0] - 2026-12-02
 ### Fixed
 - **PDF & Photo Schedule Scanner — Persist State Across File Picker & Support Japanese/2D Weekly Timetables (`AgendaTab`, `islandStore`, `hostBridge`, `DocumentScheduleScannerService`, `ScheduleTextExtractor`):**

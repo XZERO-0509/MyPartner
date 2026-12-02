@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { hostBridge } from '../bridge/hostBridge';
 import { DEFAULT_SETTINGS, type SettingsSnapshot } from '../bridge/types';
+import { t, type TranslationKey } from '../i18n/translations';
 import { islandStore } from '../state/islandStore';
 import { AppearanceSection } from './sections/AppearanceSection';
 import { BehaviorSection, type MonitorInfo } from './sections/BehaviorSection';
@@ -24,14 +25,14 @@ export type SettingsSectionId =
 
 const NAV_ITEMS: ReadonlyArray<{
   id: SettingsSectionId;
-  label: string;
+  labelKey: TranslationKey;
   Icon: typeof Palette;
 }> = [
-  { id: 'appearance', label: 'Appearance', Icon: Palette },
-  { id: 'behavior', label: 'Behavior & Monitors', Icon: Monitor },
-  { id: 'modules', label: 'Modules', Icon: Sliders },
-  { id: 'privacy', label: 'Privacy & Security', Icon: Shield },
-  { id: 'data', label: 'Data & Backup', Icon: Database },
+  { id: 'appearance', labelKey: 'nav.appearance', Icon: Palette },
+  { id: 'behavior', labelKey: 'nav.behavior', Icon: Monitor },
+  { id: 'modules', labelKey: 'nav.modules', Icon: Sliders },
+  { id: 'privacy', labelKey: 'nav.privacy', Icon: Shield },
+  { id: 'data', labelKey: 'nav.data', Icon: Database },
 ];
 
 function mergeSettings(
@@ -213,13 +214,13 @@ export function SettingsApp() {
                 <h1 className="text-sm font-semibold text-white leading-tight">
                   MyPartner
                 </h1>
-                <p className="text-[11px] text-zinc-400">Settings</p>
+                <p className="text-[11px] text-zinc-400">{t(settings.language, 'settings.subtitle')}</p>
               </div>
             </div>
           </div>
 
           <nav aria-label="Settings sections" className="mt-4 space-y-1">
-            {NAV_ITEMS.map(({ id, label, Icon }) => {
+            {NAV_ITEMS.map(({ id, labelKey, Icon }) => {
               const active = activeSection === id;
               return (
                 <button
@@ -234,7 +235,7 @@ export function SettingsApp() {
                   }`}
                 >
                   <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-sky-400' : 'text-zinc-500'}`} />
-                  <span>{label}</span>
+                  <span>{t(settings.language, labelKey)}</span>
                 </button>
               );
             })}
@@ -243,15 +244,15 @@ export function SettingsApp() {
 
         <div className="rounded-xl border border-white/10 bg-zinc-900/50 p-3 text-[11px] text-zinc-400 space-y-1">
           <div className="flex items-center justify-between">
-            <span>Style</span>
+            <span>{t(settings.language, 'summary.style')}</span>
             <span className="font-medium text-zinc-200">
-              {settings.style === 'notch' ? 'Notch' : 'Pill'} · {settings.scalePercent}%
+              {settings.style === 'notch' ? t(settings.language, 'summary.notch') : t(settings.language, 'summary.pill')} · {settings.scalePercent}%
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span>Privacy Mode</span>
+            <span>{t(settings.language, 'summary.privacyMode')}</span>
             <span className={settings.privacyMode ? 'font-medium text-emerald-400' : 'text-zinc-500'}>
-              {settings.privacyMode ? 'On' : 'Off'}
+              {settings.privacyMode ? t(settings.language, 'summary.on') : t(settings.language, 'summary.off')}
             </span>
           </div>
         </div>
@@ -271,7 +272,7 @@ export function SettingsApp() {
                 onClick={() => setErrorBanner(null)}
                 className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium text-red-200 hover:bg-red-500/20"
               >
-                Dismiss
+                {t(settings.language, 'common.dismiss')}
               </button>
             </div>
           )}
@@ -295,7 +296,7 @@ export function SettingsApp() {
               <PrivacySecuritySection settings={settings} onUpdate={handleUpdateSetting} />
             )}
             {activeSection === 'data' && (
-              <DataBackupSection onSettingsReload={loadSettingsFromHost} />
+              <DataBackupSection language={settings.language} onSettingsReload={loadSettingsFromHost} />
             )}
           </SettingsSectionBoundary>
         </div>

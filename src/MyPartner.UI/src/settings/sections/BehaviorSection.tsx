@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS, type SettingsSnapshot, type TriggerMode } from '../../bridge/types';
+import { t } from '../../i18n/translations';
 import {
   HotkeyField,
   SectionHeader,
@@ -45,15 +46,15 @@ export function BehaviorSection({
   return (
     <div className="space-y-4">
       <SectionHeader
-        title="Behavior & Monitors"
-        description="Configure target display placement, anti-accidental trigger timings, fullscreen auto-hide, global hotkeys, and Windows startup."
+        title={t(settings.language, 'behavior.title')}
+        description={t(settings.language, 'behavior.description')}
       />
 
-      <SettingCard title="Display Placement">
+      <SettingCard title={t(settings.language, 'behavior.displayCard')}>
         <div className="flex items-center justify-between gap-4">
           <div>
             <label htmlFor="setting-target-monitor" className="block text-sm font-medium text-zinc-100">
-              Target Monitor
+              {t(settings.language, 'behavior.targetMonitor')}
             </label>
             <p className="text-xs text-zinc-400">
               Select which display hosts the Dynamic Island with automatic per-monitor DPI scaling.
@@ -75,20 +76,20 @@ export function BehaviorSection({
         </div>
       </SettingCard>
 
-      <SettingCard title="Interaction & Anti-Accidental Triggers">
+      <SettingCard title={t(settings.language, 'behavior.interactionCard')}>
         <SegmentedGroup<TriggerMode>
-          label="Trigger Mode"
+          label={t(settings.language, 'behavior.triggerMode')}
           value={settings.triggerMode}
           options={[
-            { value: 'hoverAndClick', label: 'Hover + Click', hint: 'Debounced hover & click' },
-            { value: 'clickOnly', label: 'Click Only', hint: 'Ignore pointer hover' },
+            { value: 'hoverAndClick', label: t(settings.language, 'behavior.hoverAndClick'), hint: 'Debounced hover & click' },
+            { value: 'clickOnly', label: t(settings.language, 'behavior.clickOnly'), hint: 'Ignore pointer hover' },
           ]}
           onChange={(val) => onUpdate('triggerMode', val)}
         />
 
         <SliderRow
           id="setting-hover-open-delay"
-          label="Hover Open Delay"
+          label={t(settings.language, 'behavior.hoverDelay')}
           description="Debounce before expanding on hover so passing to browser tabs stays smooth."
           value={settings.hoverOpenDelayMs}
           min={100}
@@ -101,7 +102,7 @@ export function BehaviorSection({
 
         <SliderRow
           id="setting-leave-collapse-delay"
-          label="Mouse-Leave Collapse Delay"
+          label={t(settings.language, 'behavior.leaveDelay')}
           description="Grace window before collapsing when the pointer leaves the expanded card."
           value={settings.leaveCollapseDelayMs}
           min={150}
@@ -112,10 +113,10 @@ export function BehaviorSection({
         />
       </SettingCard>
 
-      <SettingCard title="Fullscreen & Hidden Precedence">
+      <SettingCard title={t(settings.language, 'behavior.fullscreenCard')}>
         <ToggleRow
           id="setting-fullscreen-autohide"
-          label="Fullscreen Auto-Hide"
+          label={t(settings.language, 'behavior.fullscreenAutoHide')}
           description="Automatically hide when a fullscreen app, game, or video runs on the target monitor."
           checked={settings.fullscreenAutoHide}
           onChange={(val) => onUpdate('fullscreenAutoHide', val)}
@@ -123,7 +124,7 @@ export function BehaviorSection({
 
         <ToggleRow
           id="setting-wake-on-alarm"
-          label="Wake on Alarm When Manually Hidden"
+          label={t(settings.language, 'behavior.wakeOnAlarm')}
           description="Briefly wake the Island for ringing alarms or imminent reminders while manually hidden (fullscreen still never interrupts)."
           checked={settings.wakeOnAlarm}
           onChange={(val) => onUpdate('wakeOnAlarm', val)}
@@ -131,7 +132,7 @@ export function BehaviorSection({
       </SettingCard>
 
       <SettingCard
-        title="Global Hotkeys"
+        title={t(settings.language, 'behavior.hotkeysCard')}
         description="Press a shortcut combination directly or type Modifier+Key (e.g. Ctrl+Alt+Space) and press Apply."
       >
         <HotkeyField
@@ -188,10 +189,10 @@ export function BehaviorSection({
         />
       </SettingCard>
 
-      <SettingCard title="System Startup">
+      <SettingCard title={t(settings.language, 'behavior.startupCard')}>
         <ToggleRow
           id="setting-startup-enabled"
-          label="Launch at Windows Startup"
+          label={t(settings.language, 'behavior.launchStartup')}
           description="Uses Windows StartupTask so MyPartner starts automatically when you sign in."
           checked={settings.startupEnabled}
           disabled={startupPending}

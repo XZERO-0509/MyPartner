@@ -107,6 +107,35 @@ body,
   color: transparent;
 }
 
+@keyframes lyric-caret-blink {
+  0%, 49% {
+    opacity: 0.95;
+  }
+  50%, 100% {
+    opacity: 0.15;
+  }
+}
+
+.lyric-typing-viewport {
+  scrollbar-width: none;
+}
+
+.lyric-typing-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.lyric-typing-cursor {
+  display: inline-block;
+  width: 1.5px;
+  height: 12px;
+  margin-left: 2px;
+  vertical-align: -1.5px;
+  border-radius: 1px;
+  background-color: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.55);
+  animation: lyric-caret-blink 0.8s steps(2, start) infinite;
+}
+
 input[type='range'].island-slider {
   -webkit-appearance: none;
   appearance: none;
