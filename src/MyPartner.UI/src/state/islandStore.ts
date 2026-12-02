@@ -12,6 +12,7 @@ import {
   type IslandTabId,
   type LiveActivity,
   type LiveActivityKind,
+  type MediaLyricsPayload,
   type MediaStatePayload,
   type PrivacyStatePayload,
   type SettingsSnapshot,
@@ -68,6 +69,7 @@ export interface IslandStoreState {
   secondaryCycleIndex: number;
   transient: TransientHudItem | null;
   media: MediaStatePayload | null;
+  mediaLyrics: MediaLyricsPayload | null;
   privacy: PrivacyStatePayload;
   systemPulse: SystemPulsePayload | null;
   shelfItems: FileShelfItem[];
@@ -377,6 +379,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       secondaryCycleIndex: 0,
       transient: null,
       media: null,
+      mediaLyrics: null,
       privacy: {
         cameraActive: false,
         cameraApps: [],
@@ -766,11 +769,18 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
                       isPaused: media.status !== 'playing',
                     },
                   ];
-              return { media, activities: nextActivities };
+              return {
+                media,
+                mediaLyrics: isStopped ? null : s.mediaLyrics,
+                activities: nextActivities,
+              };
             });
             syncPresentation();
             break;
           }
+          case 'media:lyrics':
+            set({ mediaLyrics: message.payload });
+            break;
           case 'hud:transient':
             get().pushTransient(message.payload);
             break;

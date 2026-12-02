@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
 using MyPartner.Host.Interop;
 using Forms = System.Windows.Forms;
 
@@ -50,7 +51,7 @@ internal sealed class TrayIconManager : IDisposable
             quitItem,
         ]);
 
-        (_trayIcon, _ownedIconHandle) = CreatePillTrayIcon();
+        (_trayIcon, _ownedIconHandle) = LoadTrayIcon();
 
         _notifyIcon = new Forms.NotifyIcon
         {
@@ -72,6 +73,24 @@ internal sealed class TrayIconManager : IDisposable
         _showHideItem.Text = isHidden ? "Show Island" : "Hide Island";
         _dndItem.Checked = isDnd;
         _privacyItem.Checked = isPrivacyMode;
+    }
+
+    private static (Icon Icon, nint Handle) LoadTrayIcon()
+    {
+        try
+        {
+            string icoPath = Path.Combine(AppContext.BaseDirectory, "Assets", "MyPartner.ico");
+            if (File.Exists(icoPath))
+            {
+                return (new Icon(icoPath, new Size(32, 32)), 0);
+            }
+        }
+        catch
+        {
+            // Fall back to procedural pill icon if file loading fails.
+        }
+
+        return CreatePillTrayIcon();
     }
 
     private static (Icon Icon, nint Handle) CreatePillTrayIcon()

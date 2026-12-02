@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Component, useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   Database,
   Monitor,
@@ -48,6 +48,41 @@ function mergeSettings(
     }
   }
   return next as unknown as SettingsSnapshot;
+}
+
+class SettingsSectionBoundary extends Component<
+  { sectionKey: string; children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  state = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: unknown) {
+    return {
+      hasError: true,
+      message: error instanceof Error ? error.message : 'Unexpected section render error.',
+    };
+  }
+
+  componentDidUpdate(prevProps: { sectionKey: string }) {
+    if (prevProps.sectionKey !== this.props.sectionKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-500/35 bg-red-500/10 p-4 text-xs text-red-200"
+        >
+          <p className="font-semibold">This settings section could not be rendered.</p>
+          <p className="mt-1 text-red-200/80">{this.state.message}</p>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 export function SettingsApp() {
@@ -165,9 +200,9 @@ export function SettingsApp() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex">
+    <div className="h-screen overflow-hidden bg-zinc-950 text-zinc-100 flex">
       {/* Sidebar Navigation */}
-      <aside className="w-60 shrink-0 border-r border-white/10 bg-zinc-950/90 p-4 flex flex-col justify-between">
+      <aside className="relative z-10 w-60 shrink-0 h-full overflow-y-auto border-r border-white/10 bg-zinc-950/90 p-4 flex flex-col justify-between">
         <div>
           <div className="px-2 pb-4 border-b border-white/10">
             <div className="flex items-center gap-2.5">
@@ -192,7 +227,7 @@ export function SettingsApp() {
                   type="button"
                   aria-current={active ? 'page' : undefined}
                   onClick={() => setActiveSection(id)}
-                  className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium transition-colors ${
+                  className={`w-full cursor-pointer select-none flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium transition-colors ${
                     active
                       ? 'bg-white/10 text-white border border-white/10'
                       : 'text-zinc-400 hover:bg-white/5 hover:text-zinc-200 border border-transparent'
@@ -223,7 +258,7 @@ export function SettingsApp() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 min-w-0 settings-scroll overflow-y-auto p-6">
+      <main className="flex-1 min-w-0 h-full settings-scroll overflow-y-auto p-6">
         <div className="mx-auto max-w-2xl space-y-4">
           {errorBanner && (
             <div
@@ -240,27 +275,29 @@ export function SettingsApp() {
               </button>
             </div>
           )}
-          {activeSection === 'appearance' && (
-            <AppearanceSection settings={settings} onUpdate={handleUpdateSetting} />
-          )}
-          {activeSection === 'behavior' && (
-            <BehaviorSection
-              settings={settings}
-              monitors={monitors}
-              startupPending={startupPending}
-              onUpdate={handleUpdateSetting}
-              onToggleStartup={(enabled) => void handleToggleStartup(enabled)}
-            />
-          )}
-          {activeSection === 'modules' && (
-            <ModulesSection settings={settings} onUpdate={handleUpdateSetting} />
-          )}
-          {activeSection === 'privacy' && (
-            <PrivacySecuritySection settings={settings} onUpdate={handleUpdateSetting} />
-          )}
-          {activeSection === 'data' && (
-            <DataBackupSection onSettingsReload={loadSettingsFromHost} />
-          )}
+          <SettingsSectionBoundary sectionKey={activeSection}>
+            {activeSection === 'appearance' && (
+              <AppearanceSection settings={settings} onUpdate={handleUpdateSetting} />
+            )}
+            {activeSection === 'behavior' && (
+              <BehaviorSection
+                settings={settings}
+                monitors={monitors}
+                startupPending={startupPending}
+                onUpdate={handleUpdateSetting}
+                onToggleStartup={(enabled) => void handleToggleStartup(enabled)}
+              />
+            )}
+            {activeSection === 'modules' && (
+              <ModulesSection settings={settings} onUpdate={handleUpdateSetting} />
+            )}
+            {activeSection === 'privacy' && (
+              <PrivacySecuritySection settings={settings} onUpdate={handleUpdateSetting} />
+            )}
+            {activeSection === 'data' && (
+              <DataBackupSection onSettingsReload={loadSettingsFromHost} />
+            )}
+          </SettingsSectionBoundary>
         </div>
       </main>
     </div>

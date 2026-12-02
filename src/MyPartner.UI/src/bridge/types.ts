@@ -215,10 +215,24 @@ export interface MediaStatePayload {
   status: 'playing' | 'paused' | 'stopped' | string;
   title: string;
   artist: string;
+  albumTitle?: string | null;
   albumArtDataUrl?: string | null;
   accentColor?: string | null;
   positionSec: number;
   durationSec: number;
+}
+
+export interface MediaLyricLine {
+  timeSec: number;
+  text: string;
+}
+
+export interface MediaLyricsPayload {
+  trackKey: string;
+  status: 'none' | 'loading' | 'ready' | 'notFound' | string;
+  isSynced: boolean;
+  lines: MediaLyricLine[];
+  source: string;
 }
 
 export interface PrivacyStatePayload {
@@ -250,6 +264,9 @@ export interface SettingsSnapshot {
   rimIntensity: number;
   ambientGlow: boolean;
   idleDisplay: IdleDisplayMode;
+  activeOpacityPercent: number;
+  idleFadeEnabled: boolean;
+  idleOpacityPercent: number;
   animationFeel: AnimationFeel;
   targetMonitorId: string;
   triggerMode: TriggerMode;
@@ -279,6 +296,7 @@ export interface SettingsSnapshot {
   hotkeyQuickNote: string;
   hotkeyPrivacyMode: string;
   moduleMediaEnabled: boolean;
+  lyricsEnabled: boolean;
   modulePomodoroEnabled: boolean;
   moduleTimersAlarmsEnabled: boolean;
   moduleCalendarEnabled: boolean;
@@ -298,6 +316,9 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   rimIntensity: 12,
   ambientGlow: true,
   idleDisplay: 'minimal',
+  activeOpacityPercent: 100,
+  idleFadeEnabled: true,
+  idleOpacityPercent: 18,
   animationFeel: 'balanced',
   targetMonitorId: 'primary',
   triggerMode: 'hoverAndClick',
@@ -327,6 +348,7 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   hotkeyQuickNote: 'Ctrl+Alt+N',
   hotkeyPrivacyMode: 'Ctrl+Alt+P',
   moduleMediaEnabled: true,
+  lyricsEnabled: true,
   modulePomodoroEnabled: true,
   moduleTimersAlarmsEnabled: true,
   moduleCalendarEnabled: true,
@@ -523,6 +545,7 @@ export type HostPushMessage =
       };
     }
   | { type: 'media:state'; payload: MediaStatePayload }
+  | { type: 'media:lyrics'; payload: MediaLyricsPayload }
   | { type: 'hud:transient'; payload: TransientHudItem }
   | { type: 'privacy:state'; payload: PrivacyStatePayload }
   | { type: 'system:pulse'; payload: SystemPulsePayload }

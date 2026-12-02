@@ -43,6 +43,7 @@ internal sealed record HostSettingsSnapshot
     public string HotkeyQuickNote { get; init; } = "Ctrl+Alt+N";
     public string HotkeyPrivacyMode { get; init; } = "Ctrl+Alt+P";
     public bool ModuleMediaEnabled { get; init; } = true;
+    public bool LyricsEnabled { get; init; } = true;
     public bool ModulePomodoroEnabled { get; init; } = true;
     public bool ModuleTimersAlarmsEnabled { get; init; } = true;
     public bool ModuleCalendarEnabled { get; init; } = true;
@@ -101,6 +102,7 @@ internal sealed record HostSettingsSnapshot
             HotkeyQuickNote = ReadString(raw, "hotkeyQuickNote", d.HotkeyQuickNote),
             HotkeyPrivacyMode = ReadString(raw, "hotkeyPrivacyMode", d.HotkeyPrivacyMode),
             ModuleMediaEnabled = ReadBool(raw, "moduleMediaEnabled", d.ModuleMediaEnabled),
+            LyricsEnabled = ReadBool(raw, "lyricsEnabled", d.LyricsEnabled),
             ModulePomodoroEnabled = ReadBool(raw, "modulePomodoroEnabled", d.ModulePomodoroEnabled),
             ModuleTimersAlarmsEnabled = ReadBool(raw, "moduleTimersAlarmsEnabled", d.ModuleTimersAlarmsEnabled),
             ModuleCalendarEnabled = ReadBool(raw, "moduleCalendarEnabled", d.ModuleCalendarEnabled),

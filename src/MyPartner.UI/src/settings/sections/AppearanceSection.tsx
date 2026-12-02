@@ -21,6 +21,10 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
   const isNotch = settings.style === 'notch';
   const rimAlpha = Math.max(0, Math.min(1, settings.rimIntensity / 100));
   const scaleFactor = (settings.scalePercent / 100).toFixed(2);
+  const previewActiveOpacity = Math.max(0.4, Math.min(1, settings.activeOpacityPercent / 100));
+  const previewIdleOpacity = settings.idleFadeEnabled
+    ? Math.max(0.05, Math.min(1, settings.idleOpacityPercent / 100))
+    : previewActiveOpacity;
 
   return (
     <div className="space-y-4">
@@ -30,9 +34,9 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
       />
 
       {/* Live miniature form-factor preview */}
-      <div className="relative flex h-24 items-start justify-center overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-zinc-900 to-zinc-950">
+      <div className="group relative flex h-24 items-start justify-center overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-zinc-900 to-zinc-950">
         <div
-          className="flex items-center justify-center bg-black text-[11px] font-medium text-zinc-200 transition-all duration-200"
+          className="flex items-center justify-center bg-black text-[11px] font-medium text-zinc-200 transition-all duration-200 group-hover:!opacity-100"
           style={{
             marginTop: isNotch ? 0 : `${Math.min(20, settings.topMarginPx)}px`,
             width: `${Math.round(132 * (settings.scalePercent / 100))}px`,
@@ -42,6 +46,7 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
             borderStyle: 'solid',
             borderColor: `rgba(255, 255, 255, ${rimAlpha})`,
             borderTopWidth: isNotch ? 0 : '1px',
+            opacity: previewIdleOpacity,
             boxShadow: settings.ambientGlow
               ? '0 8px 24px rgba(56, 189, 248, 0.22)'
               : '0 6px 18px rgba(0, 0, 0, 0.65)',
@@ -122,6 +127,39 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
           description="Tint the Island drop shadow using dominant album-art colors during playback."
           checked={settings.ambientGlow}
           onChange={(val) => onUpdate('ambientGlow', val)}
+        />
+
+        <SliderRow
+          id="setting-active-opacity"
+          label="Island Opacity"
+          description="Overall visibility of the Dynamic Island when active or hovered (40%–100%)."
+          value={settings.activeOpacityPercent}
+          min={40}
+          max={100}
+          step={1}
+          unit="%"
+          onChange={(val) => onUpdate('activeOpacityPercent', val)}
+        />
+
+        <ToggleRow
+          id="setting-idle-fade-enabled"
+          label="Auto-Fade when Idle"
+          description="Keep the Dynamic Island ultra-translucent when idle and reveal smoothly on hover or activity."
+          checked={settings.idleFadeEnabled}
+          onChange={(val) => onUpdate('idleFadeEnabled', val)}
+        />
+
+        <SliderRow
+          id="setting-idle-opacity"
+          label="Idle Opacity"
+          description="Visibility of the Dynamic Island while idle and not hovered (5%–100%)."
+          value={settings.idleOpacityPercent}
+          min={5}
+          max={100}
+          step={1}
+          unit="%"
+          disabled={!settings.idleFadeEnabled}
+          onChange={(val) => onUpdate('idleOpacityPercent', val)}
         />
 
         <SegmentedGroup<IdleDisplayMode>

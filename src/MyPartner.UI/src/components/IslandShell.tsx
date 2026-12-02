@@ -3,8 +3,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import type { AnimationFeel } from '../bridge/types';
 import { focusEngineStore } from '../state/focusEngine';
 import { useIslandStore } from '../state/islandStore';
-import { getIslandShadow } from '../utils/colorExtract';
+import { getIslandShadow, hexToRgba, isSafeImageSrc } from '../utils/colorExtract';
 import { formatClockHHmm } from '../utils/formatters';
+import { findActiveLyricIndex } from '../utils/lyrics';
 import { CompactView } from './CompactView';
 import { ExpandedCard } from './ExpandedCard';
 import {
@@ -85,6 +86,7 @@ export function IslandShell() {
   const secondaryActivity = useIslandStore((s) => s.secondaryActivity);
   const transient = useIslandStore((s) => s.transient);
   const media = useIslandStore((s) => s.media);
+  const mediaLyrics = useIslandStore((s) => s.mediaLyrics);
   const privacy = useIslandStore((s) => s.privacy);
   const systemPulse = useIslandStore((s) => s.systemPulse);
   const privacyMode = useIslandStore((s) => s.privacyMode);
@@ -96,6 +98,7 @@ export function IslandShell() {
   const cycleSecondary = useIslandStore((s) => s.cycleSecondary);
 
   const [clockLabel, setClockLabel] = useState(() => formatIdleTime(new Date()));
+  const [isHovered, setIsHovered] = useState(false);
 
   useEffect(() => {
     focusEngineStore.getState().syncIdleSettingsDurations();
@@ -143,7 +146,15 @@ export function IslandShell() {
   const spring = getSpringTransition(settings.animationFeel);
 
   const isMediaPlaying = media?.status === 'playing';
+  const hasMediaBackdrop =
+    Boolean(media && media.status !== 'stopped') &&
+    (mode === 'compact' || mode === 'split' || mode === 'expanded') &&
+    (Boolean(isSafeImageSrc(media?.albumArtDataUrl)) || settings.ambientGlow);
   const boxShadow = getIslandShadow(accent, settings.ambientGlow, isMediaPlaying);
+  const isIdleFaded = mode === 'idle' && settings.idleFadeEnabled && !isHovered;
+  const activeOpacity = Math.max(0.4, Math.min(1, settings.activeOpacityPercent / 100));
+  const idleOpacity = Math.max(0.05, Math.min(1, settings.idleOpacityPercent / 100));
+  const targetOpacity = isIdleFaded ? idleOpacity : activeOpacity;
 
   const cornerRadius =
     mode === 'expanded' ? (isNotch ? 24 : 28) : isNotch ? 18 : 22;
@@ -160,12 +171,26 @@ export function IslandShell() {
       return <TransientToast item={transient} privacyMode={privacyMode} />;
     }
     if ((mode === 'compact' || mode === 'split') && primaryActivity) {
+      let activeLyricText: string | null = null;
+      if (
+        settings.lyricsEnabled &&
+        mediaLyrics?.status === 'ready' &&
+        mediaLyrics.isSynced &&
+        media?.status === 'playing'
+      ) {
+        const idx = findActiveLyricIndex(mediaLyrics.lines, media.positionSec);
+        if (idx >= 0) {
+          activeLyricText = mediaLyrics.lines[idx]?.text ?? null;
+        }
+      }
+
       return (
         <CompactView
           activity={primaryActivity}
           media={media}
           privacy={privacy}
           ambientGlow={settings.ambientGlow}
+          activeLyricText={activeLyricText}
         />
       );
     }
@@ -208,15 +233,26 @@ export function IslandShell() {
     >
       <div
         className="flex items-start gap-2"
-        onMouseEnter={() => onMouseEnterPill()}
-        onMouseLeave={() => onMouseLeavePill()}
+        onMouseEnter={() => {
+          setIsHovered(true);
+          onMouseEnterPill();
+        }}
+        onMouseLeave={() => {
+          setIsHovered(false);
+          onMouseLeavePill();
+        }}
       >
         <motion.div
           layout
-          transition={spring}
+          animate={{ opacity: targetOpacity }}
+          transition={{
+            layout: spring,
+            opacity: { duration: 0.22, ease: 'easeOut' },
+          }}
           data-island-hit="primary"
           data-island-style={settings.style}
           data-island-radius={cornerRadius}
+          data-idle-faded={isIdleFaded ? 'true' : 'false'}
           onClick={() => {
             if (mode !== 'expanded') {
               if (primaryActivity?.kind === 'Alarm') {
@@ -237,7 +273,29 @@ export function IslandShell() {
           }}
         >
           {isNotch && <NotchShoulderEars rimAlpha={rimAlpha} />}
-          {renderPrimaryBody()}
+          {hasMediaBackdrop && (
+            <div
+              aria-hidden="true"
+              data-testid="media-dynamic-backdrop"
+              className="pointer-events-none absolute inset-0 overflow-hidden"
+              style={{ borderRadius: borderRadiusCss }}
+            >
+              {isSafeImageSrc(media?.albumArtDataUrl) && (
+                <img
+                  src={media.albumArtDataUrl}
+                  alt=""
+                  className="h-full w-full object-cover scale-125 blur-2xl opacity-55 transition-opacity duration-500"
+                />
+              )}
+              <div
+                className="absolute inset-0"
+                style={{
+                  background: `radial-gradient(circle at 22% 24%, ${hexToRgba(accent, 0.44)}, rgba(6, 6, 10, 0.84) 76%)`,
+                }}
+              />
+            </div>
+          )}
+          <div className="relative z-10">{renderPrimaryBody()}</div>
         </motion.div>
 
         <AnimatePresence>

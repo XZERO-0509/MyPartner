@@ -1274,6 +1274,61 @@ describe('Dynamic Island UI Components', () => {
     expect(screen.getByLabelText(/display brightness/i)).toBeTruthy();
   });
 
+  it('renders dynamic media album-art backdrop and synced lyrics with intro dots and active line highlight', () => {
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'media:state',
+        payload: {
+          status: 'playing',
+          title: 'Never Mine',
+          artist: 'After Nourway',
+          albumArtDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          accentColor: '#e11d48',
+          positionSec: 5,
+          durationSec: 327,
+        },
+      });
+      islandStore.getState().applyHostMessage({
+        type: 'media:lyrics',
+        payload: {
+          trackKey: 'spotify|Never Mine|After Nourway|',
+          status: 'ready',
+          isSynced: true,
+          source: 'lrclib',
+          lines: [
+            { timeSec: 18, text: 'Your eyes was blue' },
+            { timeSec: 22, text: 'And the way you look at me' },
+          ],
+        },
+      });
+      islandStore.getState().expand('live');
+    });
+
+    const { unmount } = render(<IslandShell />);
+    expect(screen.getByTestId('media-dynamic-backdrop')).toBeTruthy();
+    expect(screen.getByTestId('lyrics-intro-dots')).toBeTruthy();
+
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'media:state',
+        payload: {
+          status: 'playing',
+          title: 'Never Mine',
+          artist: 'After Nourway',
+          albumArtDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          accentColor: '#e11d48',
+          positionSec: 19,
+          durationSec: 327,
+        },
+      });
+    });
+
+    const activeLine = screen.getByText('Your eyes was blue');
+    expect(activeLine.className).toContain('font-semibold');
+    expect(screen.queryByTestId('lyrics-intro-dots')).toBeNull();
+    unmount();
+  });
+
   it('contains zero unsafe DOM sinks across all UI source files', () => {
     const currentDir = dirname(fileURLToPath(import.meta.url));
     const srcRoot = resolve(currentDir, '..');

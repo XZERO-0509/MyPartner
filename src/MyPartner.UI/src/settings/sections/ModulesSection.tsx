@@ -48,6 +48,13 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
           onChange={(val) => onUpdate('moduleMediaEnabled', val)}
         />
         <ToggleRow
+          id="setting-lyrics-enabled"
+          label="Synced Lyrics"
+          description="Automatically show synced lyrics with offline local caching during media playback."
+          checked={settings.lyricsEnabled}
+          onChange={(val) => onUpdate('lyricsEnabled', val)}
+        />
+        <ToggleRow
           id="module-pomodoro-enabled"
           label="Pomodoro & Focus Partner"
           description="Focus timer, cycle counter, and linked checklist Focus Task."

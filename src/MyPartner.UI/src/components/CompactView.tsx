@@ -25,6 +25,7 @@ export interface CompactViewProps {
   media: MediaStatePayload | null;
   privacy: PrivacyStatePayload;
   ambientGlow?: boolean;
+  activeLyricText?: string | null;
 }
 
 export function CompactView({
@@ -32,6 +33,7 @@ export function CompactView({
   media,
   privacy,
   ambientGlow = true,
+  activeLyricText,
 }: CompactViewProps) {
   const kind = activity?.kind ?? 'Media';
   const accent = useResolvedMediaAccent(media);
@@ -47,17 +49,22 @@ export function CompactView({
   if (isMedia) {
     const isPlaying = media ? media.status === 'playing' : !activity?.isPaused;
     const title = media?.title || activity?.title || 'Now Playing';
+    const displayText = isPlaying && activeLyricText ? activeLyricText : title;
 
     return (
       <div
         onWheel={handleWheel}
-        className="flex items-center justify-between gap-3 px-2.5 h-[36px] min-w-[216px] max-w-[280px]"
+        className="flex items-center justify-between gap-3 px-2.5 h-[36px] min-w-[216px] max-w-[300px]"
         title={media?.artist ? `${title} — ${media.artist}` : title}
       >
         <div className="flex items-center gap-2 min-w-0">
           <AlbumArtThumb media={media} sizePx={22} />
-          <span className="text-[12px] font-medium text-white/95 truncate max-w-[138px]">
-            {title}
+          <span
+            className={`text-[12px] font-medium truncate max-w-[162px] ${
+              isPlaying && activeLyricText ? 'text-white' : 'text-white/95'
+            }`}
+          >
+            {displayText}
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">

@@ -31,6 +31,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
         DurationSec: 0);
 
     private readonly Action<string, object> _pushToIsland;
+    private readonly LyricsService? _lyricsService;
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationToken _lifeToken;
@@ -57,9 +58,10 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
     private TimeSpan _latestPosition;
     private DateTimeOffset _latestUpdatedTime;
 
-    public MediaSessionService(Action<string, object> pushToIsland)
+    public MediaSessionService(Action<string, object> pushToIsland, LyricsService? lyricsService = null)
     {
         _pushToIsland = pushToIsland ?? throw new ArgumentNullException(nameof(pushToIsland));
+        _lyricsService = lyricsService;
         _lifeToken = _disposeCts.Token;
         _sessionCoordinator = new SessionAttachmentCoordinator<GlobalSystemMediaTransportControlsSession>(
             attachHandlers: AttachSessionHandlers,
@@ -110,6 +112,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
         if (shouldEmitStopped)
         {
             SafePushMediaState(StoppedPayload);
+            _lyricsService?.Clear();
         }
         else if (shouldRefresh && _started)
         {
@@ -144,7 +147,20 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            _ = await session.TryTogglePlayPauseAsync().AsTask(cancellationToken).ConfigureAwait(false);
+            GlobalSystemMediaTransportControlsSessionPlaybackInfo playback = session.GetPlaybackInfo();
+            bool toggled = playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing
+                ? await session.TryPauseAsync().AsTask(cancellationToken).ConfigureAwait(false)
+                : await session.TryPlayAsync().AsTask(cancellationToken).ConfigureAwait(false);
+
+            if (!toggled)
+            {
+                toggled = await session.TryTogglePlayPauseAsync().AsTask(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (toggled)
+            {
+                _ = RefreshCurrentSessionAsync(recheckSession: false, forceReloadArtwork: false, _lifeToken);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -167,7 +183,11 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            _ = await session.TrySkipNextAsync().AsTask(cancellationToken).ConfigureAwait(false);
+            bool skipped = await session.TrySkipNextAsync().AsTask(cancellationToken).ConfigureAwait(false);
+            if (skipped)
+            {
+                _ = RefreshCurrentSessionAsync(recheckSession: false, forceReloadArtwork: false, _lifeToken);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -190,7 +210,11 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            _ = await session.TrySkipPreviousAsync().AsTask(cancellationToken).ConfigureAwait(false);
+            bool skipped = await session.TrySkipPreviousAsync().AsTask(cancellationToken).ConfigureAwait(false);
+            if (skipped)
+            {
+                _ = RefreshCurrentSessionAsync(recheckSession: false, forceReloadArtwork: false, _lifeToken);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -608,6 +632,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
                 if (emitStopped is not null)
                 {
                     SafePushMediaState(emitStopped);
+                    _lyricsService?.Clear();
                 }
 
                 return;
@@ -724,6 +749,15 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
             {
                 SafePushMediaState(nextPayload);
             }
+
+            if (_moduleEnabled && !string.IsNullOrWhiteSpace(title))
+            {
+                _lyricsService?.RequestLyricsForTrack(trackKey, title, artist, albumTitle, durSec);
+            }
+            else if (string.IsNullOrWhiteSpace(title))
+            {
+                _lyricsService?.Clear();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -815,7 +849,8 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
         GlobalSystemMediaTransportControlsSessionManager manager)
     {
         GlobalSystemMediaTransportControlsSession? current = manager.GetCurrentSession();
-        if (current is not null)
+        if (current is not null &&
+            current.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
         {
             return current;
         }
@@ -823,7 +858,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
         IReadOnlyList<GlobalSystemMediaTransportControlsSession>? sessions = manager.GetSessions();
         if (sessions is null || sessions.Count == 0)
         {
-            return null;
+            return current;
         }
 
         for (int i = 0; i < sessions.Count; i++)
@@ -834,7 +869,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
             }
         }
 
-        return sessions[0];
+        return current ?? sessions[0];
     }
 
     private static async Task<byte[]?> ReadThumbnailBytesAsync(

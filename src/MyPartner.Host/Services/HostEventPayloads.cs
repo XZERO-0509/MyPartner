@@ -18,6 +18,21 @@ internal sealed record MediaStatePayload(
     double DurationSec);
 
 /// <summary>
+/// A single synced or plain lyric line emitted in <c>media:lyrics</c>.
+/// </summary>
+internal sealed record MediaLyricLinePayload(double TimeSec, string Text);
+
+/// <summary>
+/// Typed <c>media:lyrics</c> push payload matching <c>MediaLyricsPayload</c> in <c>types.ts</c>.
+/// </summary>
+internal sealed record MediaLyricsPayload(
+    string TrackKey,
+    string Status,
+    bool IsSynced,
+    IReadOnlyList<MediaLyricLinePayload> Lines,
+    string Source);
+
+/// <summary>
 /// Typed <c>hud:transient</c> push payload matching <c>TransientHudItem</c> in <c>types.ts</c>.
 /// </summary>
 internal sealed record TransientHudPayload(

@@ -41,6 +41,7 @@ public partial class App : WpfApplication
     private FullscreenDetector? _fullscreenDetector;
     private GlobalHotkeyManager? _hotkeyManager;
     private MediaSessionService? _mediaSessionService;
+    private LyricsService? _lyricsService;
     private AudioBrightnessService? _audioBrightnessService;
     private SystemStatusService? _systemStatusService;
     private PrivacyIndicatorService? _privacyIndicatorService;
@@ -107,6 +108,9 @@ public partial class App : WpfApplication
 
         _mediaSessionService?.Dispose();
         _mediaSessionService = null;
+
+        _lyricsService?.Dispose();
+        _lyricsService = null;
 
         if (_audioBrightnessService is not null)
         {
@@ -245,7 +249,8 @@ public partial class App : WpfApplication
             clipboardImagesDir: storagePaths.ClipboardImagesDir,
             dbGate: _dbGate);
 
-        _mediaSessionService = new MediaSessionService(PostToIslandSafely);
+        _lyricsService = new LyricsService(storagePaths.BaseDir, PostToIslandSafely);
+        _mediaSessionService = new MediaSessionService(PostToIslandSafely, _lyricsService);
         _audioBrightnessService = new AudioBrightnessService(PostToIslandSafely);
         _audioBrightnessService.StateUpdated += OnAudioBrightnessStateUpdated;
         _systemStatusService = new SystemStatusService(PostToIslandSafely, Dispatcher);
@@ -330,6 +335,7 @@ public partial class App : WpfApplication
                 object bootstrap = await _coordinator.BuildBootstrapPayloadAsync();
                 _islandWindow?.PostPushMessage("app:bootstrap", bootstrap);
                 _mediaSessionService?.PublishCurrentState();
+                _lyricsService?.PublishCurrentState();
                 _audioBrightnessService?.PublishCurrentState();
                 _privacyIndicatorService?.PublishCurrentState();
                 _systemStatusService?.PublishCurrentState();
@@ -439,6 +445,7 @@ public partial class App : WpfApplication
         _trayIconManager?.UpdateState(_isManuallyHidden, settings.DndMode, settings.PrivacyMode);
 
         _mediaSessionService?.UpdateSettings(settings);
+        _lyricsService?.UpdateSettings(settings);
         _audioBrightnessService?.UpdateSettings(settings);
         _audioBrightnessService?.SetTargetMonitorHandle(_targetMonitor?.Handle ?? nint.Zero);
         _systemStatusService?.UpdateSettings(settings);

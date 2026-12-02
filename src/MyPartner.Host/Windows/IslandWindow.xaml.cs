@@ -114,6 +114,7 @@ internal partial class IslandWindow : Window
     public void UpdateHitRects(IReadOnlyList<HitRectDip> rects)
     {
         _hitRects = rects ?? [];
+        ApplyWindowHitRegion();
         UpdateCursorHitTest();
     }
 
@@ -133,6 +134,7 @@ internal partial class IslandWindow : Window
             RestoreNoActivate();
         }
 
+        ApplyWindowHitRegion();
         UpdateCursorHitTest();
     }
 
@@ -159,6 +161,8 @@ internal partial class IslandWindow : Window
             bounds.Width,
             bounds.Height,
             Win32Interop.SWP_NOACTIVATE);
+
+        ApplyWindowHitRegion();
     }
 
     public void RequestFocus()
@@ -218,8 +222,21 @@ internal partial class IslandWindow : Window
         _ = Win32Interop.DwmSetWindowAttribute(_hwnd, Win32Interop.DWMWA_BORDER_COLOR, ref borderNone, sizeof(uint));
 
         uint exStyle = Win32Interop.GetWindowExStyle(_hwnd);
-        exStyle |= Win32Interop.WS_EX_TOOLWINDOW | Win32Interop.WS_EX_NOACTIVATE | Win32Interop.WS_EX_TRANSPARENT | Win32Interop.WS_EX_TOPMOST;
+        exStyle |= Win32Interop.WS_EX_LAYERED
+            | Win32Interop.WS_EX_TOOLWINDOW
+            | Win32Interop.WS_EX_NOACTIVATE
+            | Win32Interop.WS_EX_TRANSPARENT
+            | Win32Interop.WS_EX_TOPMOST;
         Win32Interop.SetWindowExStyle(_hwnd, exStyle);
+        _ = Win32Interop.SetLayeredWindowAttributes(_hwnd, 0, 255, Win32Interop.LWA_ALPHA);
+        _ = Win32Interop.SetWindowPos(
+            _hwnd,
+            0,
+            0,
+            0,
+            0,
+            0,
+            Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOZORDER | Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_FRAMECHANGED);
         _isNoActivate = true;
         _isClickThrough = true;
 
@@ -230,6 +247,7 @@ internal partial class IslandWindow : Window
             ApplyMonitorPlacement(_targetMonitor, _scalePercent);
         }
 
+        ApplyWindowHitRegion();
         _hitTestTimer.Start();
     }
 
@@ -382,6 +400,75 @@ internal partial class IslandWindow : Window
         }
     }
 
+    private void ApplyWindowHitRegion()
+    {
+        if (_hwnd == 0)
+        {
+            return;
+        }
+
+        if (_isFullscreenHidden || _hitRects.Count == 0 || !double.IsFinite(_currentDpiScale) || _currentDpiScale <= 0)
+        {
+            nint emptyRgn = Win32Interop.CreateRectRgn(0, 0, 0, 0);
+            if (emptyRgn != 0 && Win32Interop.SetWindowRgn(_hwnd, emptyRgn, true) == 0)
+            {
+                _ = Win32Interop.DeleteObject(emptyRgn);
+            }
+
+            return;
+        }
+
+        nint combined = 0;
+        const int padPx = 2;
+        for (int i = 0; i < _hitRects.Count; i++)
+        {
+            HitRectDip rect = _hitRects[i];
+            if (rect.Width <= 0 || rect.Height <= 0)
+            {
+                continue;
+            }
+
+            int left = Math.Max(0, (int)Math.Floor(rect.X * _currentDpiScale) - padPx);
+            int top = Math.Max(0, (int)Math.Floor(rect.Y * _currentDpiScale) - padPx);
+            int right = (int)Math.Ceiling((rect.X + rect.Width) * _currentDpiScale) + padPx;
+            int bottom = (int)Math.Ceiling((rect.Y + rect.Height) * _currentDpiScale) + padPx;
+            if (right <= left || bottom <= top)
+            {
+                continue;
+            }
+
+            int ellipse = Math.Max(0, (int)Math.Round(rect.CornerRadius * _currentDpiScale * 2));
+            nint part = ellipse > 0
+                ? Win32Interop.CreateRoundRectRgn(left, top, right, bottom, ellipse, ellipse)
+                : Win32Interop.CreateRectRgn(left, top, right, bottom);
+
+            if (part == 0)
+            {
+                continue;
+            }
+
+            if (combined == 0)
+            {
+                combined = part;
+            }
+            else
+            {
+                _ = Win32Interop.CombineRgn(combined, combined, part, Win32Interop.RGN_OR);
+                _ = Win32Interop.DeleteObject(part);
+            }
+        }
+
+        if (combined == 0)
+        {
+            combined = Win32Interop.CreateRectRgn(0, 0, 0, 0);
+        }
+
+        if (combined != 0 && Win32Interop.SetWindowRgn(_hwnd, combined, true) == 0)
+        {
+            _ = Win32Interop.DeleteObject(combined);
+        }
+    }
+
     private void SetClickThrough(bool clickThrough)
     {
         if (_isClickThrough == clickThrough || _hwnd == 0)
@@ -390,7 +477,7 @@ internal partial class IslandWindow : Window
         }
 
         _isClickThrough = clickThrough;
-        uint exStyle = Win32Interop.GetWindowExStyle(_hwnd);
+        uint exStyle = Win32Interop.GetWindowExStyle(_hwnd) | Win32Interop.WS_EX_LAYERED;
         if (clickThrough)
         {
             exStyle |= Win32Interop.WS_EX_TRANSPARENT;
@@ -401,6 +488,14 @@ internal partial class IslandWindow : Window
         }
 
         Win32Interop.SetWindowExStyle(_hwnd, exStyle);
+        _ = Win32Interop.SetWindowPos(
+            _hwnd,
+            0,
+            0,
+            0,
+            0,
+            0,
+            Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOZORDER | Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_FRAMECHANGED);
     }
 
     private void RestoreNoActivate() => SetNoActivate(true);
@@ -518,6 +613,12 @@ internal partial class IslandWindow : Window
 
     private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
+        if (msg == Win32Interop.WM_NCHITTEST && _isClickThrough)
+        {
+            handled = true;
+            return new nint(Win32Interop.HTTRANSPARENT);
+        }
+
         if (msg == Win32Interop.WM_DPICHANGED)
         {
             uint dpiX = unchecked((uint)(wParam.ToInt64() & 0xFFFF));

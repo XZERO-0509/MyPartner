@@ -4,6 +4,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="MyPartner Settings"
+        Icon="pack://application:,,,/Assets/MyPartner.ico"
         Width="960"
         Height="680"
         MinWidth="760"

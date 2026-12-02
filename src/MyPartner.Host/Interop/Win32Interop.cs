@@ -14,8 +14,14 @@ internal static class Win32Interop
 
     internal const uint WS_EX_TRANSPARENT = 0x00000020;
     internal const uint WS_EX_TOOLWINDOW = 0x00000080;
+    internal const uint WS_EX_LAYERED = 0x00080000;
     internal const uint WS_EX_NOACTIVATE = 0x08000000;
     internal const uint WS_EX_TOPMOST = 0x00000008;
+
+    internal const uint LWA_ALPHA = 0x00000002;
+    internal const int WM_NCHITTEST = 0x0084;
+    internal const int HTTRANSPARENT = -1;
+    internal const int RGN_OR = 2;
 
     internal static readonly nint HWND_TOPMOST = new(-1);
     internal static readonly nint HWND_MESSAGE = new(-3);
@@ -394,6 +400,32 @@ internal static class Win32Interop
         uint dwImpLevel,
         nint pAuthInfo,
         uint dwCapabilities);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetLayeredWindowAttributes(nint hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
+    [DllImport("gdi32.dll", ExactSpelling = true)]
+    internal static extern nint CreateRectRgn(int nLeftRect, int nTopRect, int nRightRect, int nBottomRect);
+
+    [DllImport("gdi32.dll", ExactSpelling = true)]
+    internal static extern nint CreateRoundRectRgn(
+        int nLeftRect,
+        int nTopRect,
+        int nRightRect,
+        int nBottomRect,
+        int nWidthEllipse,
+        int nHeightEllipse);
+
+    [DllImport("gdi32.dll", ExactSpelling = true)]
+    internal static extern int CombineRgn(nint hrgnDest, nint hrgnSrc1, nint hrgnSrc2, int fnCombineMode);
+
+    [DllImport("gdi32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool DeleteObject(nint hObject);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    internal static extern int SetWindowRgn(nint hWnd, nint hRgn, [MarshalAs(UnmanagedType.Bool)] bool bRedraw);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
     private static extern nint GetWindowLongPtr64(nint hWnd, int nIndex);

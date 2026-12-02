@@ -1,0 +1,609 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using MyPartner.Core.Media;
+
+namespace MyPartner.Host.Services;
+
+/// <summary>
+/// Fetches and caches synced (.lrc) and plain lyrics with an offline-first disk/memory cache
+/// and zero-credit LRCLIB lookup fallback.
+/// </summary>
+internal sealed class LyricsService : IDisposable
+{
+    private const long MaxResponseBytes = 262_144;
+    private const int MaxMemoryCacheEntries = 64;
+
+    private static readonly JsonSerializerOptions CacheJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    };
+
+    private readonly string _diskCacheDir;
+    private readonly string _localLrcDir;
+    private readonly Action<string, object> _pushToIsland;
+    private readonly HttpClient _httpClient;
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly object _lookupLock = new();
+    private readonly ConcurrentDictionary<string, CachedLyricsEntry> _memoryCache = new(StringComparer.Ordinal);
+
+    private CancellationTokenSource? _activeLookupCts;
+    private string _currentTrackKey = string.Empty;
+    private MediaLyricsPayload _latestPayload = new(string.Empty, "none", false, [], "none");
+    private bool _enabled = true;
+    private volatile bool _disposed;
+
+    public LyricsService(
+        string cacheRootDir,
+        Action<string, object> pushToIsland,
+        HttpMessageHandler? httpHandler = null)
+    {
+        if (string.IsNullOrWhiteSpace(cacheRootDir))
+        {
+            throw new ArgumentException("Cache root directory is required.", nameof(cacheRootDir));
+        }
+
+        _pushToIsland = pushToIsland ?? throw new ArgumentNullException(nameof(pushToIsland));
+        _diskCacheDir = Path.Combine(Path.GetFullPath(cacheRootDir), "lyrics_cache");
+        _localLrcDir = Path.Combine(Path.GetFullPath(cacheRootDir), "lyrics");
+        Directory.CreateDirectory(_diskCacheDir);
+        Directory.CreateDirectory(_localLrcDir);
+
+        _httpClient = httpHandler is not null
+            ? new HttpClient(httpHandler, disposeHandler: true)
+            : new HttpClient();
+        _httpClient.Timeout = TimeSpan.FromSeconds(6);
+        _httpClient.MaxResponseContentBufferSize = MaxResponseBytes;
+        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("MyPartner/1.0 (https://github.com/XZERO-0509/MyPartner)");
+    }
+
+    public void UpdateSettings(HostSettingsSnapshot settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        bool nextEnabled = settings.ModuleMediaEnabled && settings.LyricsEnabled;
+        bool turnedOff = false;
+
+        lock (_lookupLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (_enabled && !nextEnabled)
+            {
+                turnedOff = true;
+                CancelActiveLookupLocked();
+                _currentTrackKey = string.Empty;
+                _latestPayload = new MediaLyricsPayload(string.Empty, "none", false, [], "none");
+            }
+
+            _enabled = nextEnabled;
+        }
+
+        if (turnedOff)
+        {
+            SafePush(_latestPayload);
+        }
+    }
+
+    public void PublishCurrentState()
+    {
+        MediaLyricsPayload snapshot;
+        lock (_lookupLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            snapshot = _enabled
+                ? _latestPayload
+                : new MediaLyricsPayload(string.Empty, "none", false, [], "none");
+        }
+
+        SafePush(snapshot);
+    }
+
+    public void Clear()
+    {
+        lock (_lookupLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (_latestPayload.Status == "none" && string.IsNullOrEmpty(_currentTrackKey))
+            {
+                return;
+            }
+
+            CancelActiveLookupLocked();
+            _currentTrackKey = string.Empty;
+            _latestPayload = new MediaLyricsPayload(string.Empty, "none", false, [], "none");
+        }
+
+        SafePush(_latestPayload);
+    }
+
+    public void RequestLyricsForTrack(
+        string trackKey,
+        string title,
+        string artist,
+        string albumTitle,
+        double durationSec)
+    {
+        if (string.IsNullOrWhiteSpace(trackKey) || string.IsNullOrWhiteSpace(title))
+        {
+            Clear();
+            return;
+        }
+
+        CancellationToken lookupToken;
+        lock (_lookupLock)
+        {
+            if (_disposed || !_enabled)
+            {
+                return;
+            }
+
+            if (string.Equals(_currentTrackKey, trackKey, StringComparison.Ordinal) &&
+                _latestPayload.Status is "ready" or "loading" or "notFound")
+            {
+                return;
+            }
+
+            _currentTrackKey = trackKey;
+            CancelActiveLookupLocked();
+            _activeLookupCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+            lookupToken = _activeLookupCts.Token;
+        }
+
+        _ = ResolveLyricsAsync(trackKey, title.Trim(), artist.Trim(), albumTitle.Trim(), durationSec, lookupToken);
+    }
+
+    internal async Task ResolveLyricsAsync(
+        string trackKey,
+        string title,
+        string artist,
+        string albumTitle,
+        double durationSec,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            string cacheKey = BuildNormalizedCacheKey(artist, title);
+
+            // 1. In-memory cache (instant, 0 network)
+            if (_memoryCache.TryGetValue(cacheKey, out CachedLyricsEntry? memEntry))
+            {
+                EmitResolvedEntry(trackKey, memEntry, "cache", cancellationToken);
+                return;
+            }
+
+            // 2. Disk cache (100% offline across restarts)
+            CachedLyricsEntry? diskEntry = await TryReadDiskCacheAsync(cacheKey, cancellationToken).ConfigureAwait(false);
+            if (diskEntry is not null)
+            {
+                SetMemoryCache(cacheKey, diskEntry);
+                EmitResolvedEntry(trackKey, diskEntry, "cache", cancellationToken);
+                return;
+            }
+
+            // 3. Optional user-provided local .lrc file under %LOCALAPPDATA%\MyPartner\lyrics\
+            CachedLyricsEntry? localEntry = await TryReadLocalLrcAsync(artist, title, cancellationToken).ConfigureAwait(false);
+            if (localEntry is not null)
+            {
+                SetMemoryCache(cacheKey, localEntry);
+                EmitResolvedEntry(trackKey, localEntry, "local", cancellationToken);
+                return;
+            }
+
+            // 4. Online zero-credit lookup via LRCLIB
+            EmitLoading(trackKey, cancellationToken);
+            CachedLyricsEntry? remoteEntry = await FetchFromLrcLibAsync(
+                title,
+                artist,
+                albumTitle,
+                durationSec,
+                cancellationToken).ConfigureAwait(false);
+
+            if (cancellationToken.IsCancellationRequested || _disposed)
+            {
+                return;
+            }
+
+            if (remoteEntry is null)
+            {
+                EmitNotFound(trackKey, cancellationToken);
+                return;
+            }
+
+            SetMemoryCache(cacheKey, remoteEntry);
+            await TryWriteDiskCacheAsync(cacheKey, remoteEntry, cancellationToken).ConfigureAwait(false);
+            EmitResolvedEntry(trackKey, remoteEntry, "lrclib", cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected when user skips tracks or shuts down.
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"LyricsService lookup failed: {ex.Message}");
+            EmitNotFound(trackKey, cancellationToken);
+        }
+    }
+
+    internal static string BuildNormalizedCacheKey(string artist, string title)
+    {
+        string combined = $"{artist.Trim().ToLowerInvariant()}|{title.Trim().ToLowerInvariant()}";
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(combined));
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    private void EmitLoading(string trackKey, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var payload = new MediaLyricsPayload(trackKey, "loading", false, [], "lrclib");
+        PublishIfCurrent(trackKey, payload);
+    }
+
+    private void EmitNotFound(string trackKey, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var payload = new MediaLyricsPayload(trackKey, "notFound", false, [], "none");
+        PublishIfCurrent(trackKey, payload);
+    }
+
+    private void EmitResolvedEntry(
+        string trackKey,
+        CachedLyricsEntry entry,
+        string source,
+        CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (entry.Lines.Count == 0)
+        {
+            EmitNotFound(trackKey, cancellationToken);
+            return;
+        }
+
+        var payload = new MediaLyricsPayload(
+            TrackKey: trackKey,
+            Status: "ready",
+            IsSynced: entry.IsSynced,
+            Lines: entry.Lines,
+            Source: source);
+        PublishIfCurrent(trackKey, payload);
+    }
+
+    private void PublishIfCurrent(string trackKey, MediaLyricsPayload payload)
+    {
+        lock (_lookupLock)
+        {
+            if (_disposed || !_enabled || !string.Equals(_currentTrackKey, trackKey, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _latestPayload = payload;
+        }
+
+        SafePush(payload);
+    }
+
+    private async Task<CachedLyricsEntry?> TryReadDiskCacheAsync(string cacheKey, CancellationToken cancellationToken)
+    {
+        string path = Path.Combine(_diskCacheDir, $"{cacheKey}.json");
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            string json = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            return JsonSerializer.Deserialize<CachedLyricsEntry>(json, CacheJsonOptions);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private async Task TryWriteDiskCacheAsync(string cacheKey, CachedLyricsEntry entry, CancellationToken cancellationToken)
+    {
+        string path = Path.Combine(_diskCacheDir, $"{cacheKey}.json");
+        try
+        {
+            string json = JsonSerializer.Serialize(entry, CacheJsonOptions);
+            await File.WriteAllTextAsync(path, json, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Non-fatal cache write failure.
+        }
+    }
+
+    private async Task<CachedLyricsEntry?> TryReadLocalLrcAsync(
+        string artist,
+        string title,
+        CancellationToken cancellationToken)
+    {
+        string[] candidates =
+        [
+            SanitizeFileName($"{artist} - {title}"),
+            SanitizeFileName(title),
+        ];
+
+        foreach (string name in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                continue;
+            }
+
+            string candidatePath = Path.GetFullPath(Path.Combine(_localLrcDir, $"{name}.lrc"));
+            if (!candidatePath.StartsWith(_localLrcDir, StringComparison.OrdinalIgnoreCase) ||
+                !File.Exists(candidatePath))
+            {
+                continue;
+            }
+
+            try
+            {
+                string raw = await File.ReadAllTextAsync(candidatePath, cancellationToken).ConfigureAwait(false);
+                ParsedLyrics parsed = LrcParser.Parse(raw);
+                if (parsed.Lines.Count > 0)
+                {
+                    return ToCachedEntry(parsed);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Ignore unreadable local .lrc file.
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<CachedLyricsEntry?> FetchFromLrcLibAsync(
+        string title,
+        string artist,
+        string albumTitle,
+        double durationSec,
+        CancellationToken cancellationToken)
+    {
+        var queryParts = new List<string>
+        {
+            $"track_name={Uri.EscapeDataString(title)}",
+        };
+        if (!string.IsNullOrWhiteSpace(artist))
+        {
+            queryParts.Add($"artist_name={Uri.EscapeDataString(artist)}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(albumTitle))
+        {
+            queryParts.Add($"album_name={Uri.EscapeDataString(albumTitle)}");
+        }
+
+        if (double.IsFinite(durationSec) && durationSec >= 5)
+        {
+            queryParts.Add($"duration={(int)Math.Round(durationSec)}");
+        }
+
+        string exactUrl = $"https://lrclib.net/api/get?{string.Join('&', queryParts)}";
+        CachedLyricsEntry? exact = await FetchSingleLrcLibEndpointAsync(exactUrl, isArray: false, cancellationToken)
+            .ConfigureAwait(false);
+        if (exact is not null)
+        {
+            return exact;
+        }
+
+        if (string.IsNullOrWhiteSpace(artist))
+        {
+            return null;
+        }
+
+        string searchUrl =
+            $"https://lrclib.net/api/search?track_name={Uri.EscapeDataString(title)}&artist_name={Uri.EscapeDataString(artist)}";
+        return await FetchSingleLrcLibEndpointAsync(searchUrl, isArray: true, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<CachedLyricsEntry?> FetchSingleLrcLibEndpointAsync(
+        string url,
+        bool isArray,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using HttpResponseMessage response = await _httpClient
+                .GetAsync(url, HttpCompletionOption.ResponseContentRead, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (response.StatusCode == HttpStatusCode.NotFound || !response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            using JsonDocument doc = JsonDocument.Parse(json);
+
+            if (!isArray)
+            {
+                return TryExtractLrcLibRecord(doc.RootElement);
+            }
+
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            CachedLyricsEntry? plainFallback = null;
+            foreach (JsonElement item in doc.RootElement.EnumerateArray())
+            {
+                CachedLyricsEntry? candidate = TryExtractLrcLibRecord(item);
+                if (candidate is null)
+                {
+                    continue;
+                }
+
+                if (candidate.IsSynced)
+                {
+                    return candidate;
+                }
+
+                plainFallback ??= candidate;
+            }
+
+            return plainFallback;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static CachedLyricsEntry? TryExtractLrcLibRecord(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        string? synced = element.TryGetProperty("syncedLyrics", out JsonElement syncedProp) &&
+                         syncedProp.ValueKind == JsonValueKind.String
+            ? syncedProp.GetString()
+            : null;
+        string? plain = element.TryGetProperty("plainLyrics", out JsonElement plainProp) &&
+                        plainProp.ValueKind == JsonValueKind.String
+            ? plainProp.GetString()
+            : null;
+
+        ParsedLyrics parsed = LrcParser.Parse(synced, plain);
+        return parsed.Lines.Count > 0 ? ToCachedEntry(parsed) : null;
+    }
+
+    private static CachedLyricsEntry ToCachedEntry(ParsedLyrics parsed)
+    {
+        var lines = parsed.Lines
+            .Select(static l => new MediaLyricLinePayload(l.TimeSec, l.Text))
+            .ToArray();
+        return new CachedLyricsEntry(parsed.IsSynced, lines);
+    }
+
+    private static string SanitizeFileName(string raw)
+    {
+        char[] invalid = Path.GetInvalidFileNameChars();
+        var sb = new StringBuilder(raw.Length);
+        foreach (char ch in raw.Trim())
+        {
+            if (Array.IndexOf(invalid, ch) >= 0)
+            {
+                sb.Append('_');
+            }
+            else
+            {
+                sb.Append(ch);
+            }
+        }
+
+        return sb.ToString().Trim();
+    }
+
+    private void SetMemoryCache(string key, CachedLyricsEntry entry)
+    {
+        if (_memoryCache.Count >= MaxMemoryCacheEntries)
+        {
+            _memoryCache.Clear();
+        }
+
+        _memoryCache[key] = entry;
+    }
+
+    private void CancelActiveLookupLocked()
+    {
+        try
+        {
+            _activeLookupCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already disposed.
+        }
+        finally
+        {
+            _activeLookupCts?.Dispose();
+            _activeLookupCts = null;
+        }
+    }
+
+    private void SafePush(MediaLyricsPayload payload)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            _pushToIsland("media:lyrics", payload);
+        }
+        catch
+        {
+            // Host shutdown race; ignore safely.
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        lock (_lookupLock)
+        {
+            CancelActiveLookupLocked();
+        }
+
+        try
+        {
+            _disposeCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already disposed.
+        }
+
+        _httpClient.Dispose();
+        _disposeCts.Dispose();
+    }
+
+    internal sealed record CachedLyricsEntry(bool IsSynced, IReadOnlyList<MediaLyricLinePayload> Lines);
+}
