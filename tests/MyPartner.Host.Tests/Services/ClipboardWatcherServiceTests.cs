@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Data.Sqlite;
 using Microsoft.Win32;
 using MyPartner.Core.Repositories;
@@ -171,6 +173,52 @@ public sealed class ClipboardWatcherServiceTests : IAsyncLifetime
         Assert.Single(afterLock);
         Assert.True(afterLock[0].Pinned);
         Assert.Contains(pushes, p => p.Type == "clipboard:updated");
+    }
+
+    [Fact]
+    public void ReadNullTerminatedUnicode_TruncatesAtFirstEmbeddedNul()
+    {
+        byte[] utf16Bytes = Encoding.Unicode.GetBytes("hello\0junk\0more");
+        nint unmanagedPtr = Marshal.AllocHGlobal(utf16Bytes.Length);
+        try
+        {
+            Marshal.Copy(utf16Bytes, 0, unmanagedPtr, utf16Bytes.Length);
+            string? parsed = ClipboardWatcherService.ReadNullTerminatedUnicode(unmanagedPtr, (nuint)utf16Bytes.Length);
+            Assert.Equal("hello", parsed);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(unmanagedPtr);
+        }
+
+        byte[] leadingNul = Encoding.Unicode.GetBytes("\0secret");
+        nint leadingPtr = Marshal.AllocHGlobal(leadingNul.Length);
+        try
+        {
+            Marshal.Copy(leadingNul, 0, leadingPtr, leadingNul.Length);
+            Assert.Equal(string.Empty, ClipboardWatcherService.ReadNullTerminatedUnicode(leadingPtr, (nuint)leadingNul.Length));
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(leadingPtr);
+        }
+
+        Assert.Null(ClipboardWatcherService.ReadNullTerminatedUnicode(0, 10));
+    }
+
+    [Fact]
+    public void FallbackHelpers_FallThroughWhitespaceTextToImageAndRejectToctouSequenceChange()
+    {
+        Assert.False(ClipboardWatcherService.ShouldSelectTextPayload(null, hasImage: true));
+        Assert.False(ClipboardWatcherService.ShouldSelectTextPayload(string.Empty, hasImage: true));
+        Assert.False(ClipboardWatcherService.ShouldSelectTextPayload("   \r\n\t", hasImage: true));
+        Assert.True(ClipboardWatcherService.ShouldSelectTextPayload("copied text", hasImage: true));
+        Assert.True(ClipboardWatcherService.ShouldSelectTextPayload(" ", hasImage: false));
+
+        Assert.True(ClipboardWatcherService.ShouldAcceptFallbackBitmap(sequenceBefore: 42, sequenceAfter: 42, recheckShouldIgnore: false));
+        Assert.False(ClipboardWatcherService.ShouldAcceptFallbackBitmap(sequenceBefore: 42, sequenceAfter: 43, recheckShouldIgnore: false));
+        Assert.False(ClipboardWatcherService.ShouldAcceptFallbackBitmap(sequenceBefore: 42, sequenceAfter: 42, recheckShouldIgnore: true));
+        Assert.False(ClipboardWatcherService.ShouldAcceptFallbackBitmap(sequenceBefore: 0, sequenceAfter: 0, recheckShouldIgnore: false));
     }
 
     private static byte[] CreateSolidBmp(int width, int height)

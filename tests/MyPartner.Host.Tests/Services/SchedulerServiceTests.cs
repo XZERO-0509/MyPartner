@@ -234,4 +234,108 @@ public sealed class SchedulerServiceTests : IAsyncLifetime
         scheduler.NotifyPomodoroLogged("focus", completed: true);
         Assert.Single(chimes, c => c == SchedulerChimeKind.Pomodoro);
     }
+
+    [Fact]
+    public async Task Loop_SurvivesMultipleWakeupsAndTicksWithoutCrashing()
+    {
+        DateTimeOffset now = new(2026, 12, 2, 16, 0, 0, TimeSpan.Zero);
+        using var scheduler = new SchedulerService(
+            _productivityRepo,
+            _calendarRepo,
+            (_, _) => { },
+            chimePlayer: _ => { },
+            utcNowProvider: () => now,
+            tickInterval: TimeSpan.FromMilliseconds(25));
+
+        scheduler.Start();
+
+        for (int i = 0; i < 6; i++)
+        {
+            scheduler.TriggerImmediateRefresh();
+            scheduler.TriggerImmediateRefresh();
+            await Task.Delay(15);
+        }
+
+        DateTime deadline = DateTime.UtcNow.AddSeconds(3);
+        while (scheduler.EvaluationCount < 6 && DateTime.UtcNow < deadline)
+        {
+            scheduler.TriggerImmediateRefresh();
+            await Task.Delay(20);
+        }
+
+        Assert.True(scheduler.EvaluationCount >= 6, $"Expected >= 6 evaluations, observed {scheduler.EvaluationCount}.");
+        scheduler.Dispose();
+    }
+
+    [Fact]
+    public async Task TimersAndReminders_SuppressDndAudioAndSkipStaleTimerCatchup()
+    {
+        DateTimeOffset now = new(2026, 12, 2, 18, 0, 0, TimeSpan.Zero);
+        List<(string Type, object Payload)> pushes = [];
+        List<SchedulerChimeKind> chimes = [];
+
+        TimerAlarmItem dndTimer = await _productivityRepo.CreateTimerAlarmAsync(
+            kind: "timer",
+            label: "DND Timer",
+            durationSec: 10,
+            targetTime: now.AddSeconds(-3),
+            enabled: true);
+
+        await _calendarRepo.UpsertAsync(new CalendarEvent(
+            Id: 0,
+            Title: "Quiet Sync",
+            Notes: string.Empty,
+            StartAt: now.AddMinutes(5),
+            EndAt: now.AddMinutes(35),
+            Recurrence: "none",
+            ReminderMinutes: 15,
+            Source: "local",
+            ExternalUid: null));
+
+        using var scheduler = new SchedulerService(
+            _productivityRepo,
+            _calendarRepo,
+            (t, p) => pushes.Add((t, p)),
+            chimePlayer: kind => chimes.Add(kind),
+            utcNowProvider: () => now);
+
+        scheduler.UpdateSettings(HostSettingsSnapshot.Default with { DndMode = true });
+        await scheduler.EvaluateTickAsync(now);
+
+        Assert.Empty(chimes);
+        Assert.DoesNotContain(pushes, p => p.Type == "hud:transient");
+        Assert.Contains(scheduler.GetCurrentActivitiesSnapshot(), a => a.Kind == "Agenda" && a.Title == "Quiet Sync");
+        Assert.False((await _productivityRepo.GetTimerAlarmAsync(dndTimer.Id))!.Enabled);
+
+        // Stale timer older than AlarmCatchupWindow (15m) must disable silently even when DND is off.
+        pushes.Clear();
+        chimes.Clear();
+        TimerAlarmItem staleTimer = await _productivityRepo.CreateTimerAlarmAsync(
+            kind: "timer",
+            label: "Yesterday Timer",
+            durationSec: 60,
+            targetTime: now.AddHours(-2),
+            enabled: true);
+
+        scheduler.UpdateSettings(HostSettingsSnapshot.Default with { DndMode = false });
+        await scheduler.EvaluateTickAsync(now.AddSeconds(1));
+
+        Assert.Empty(chimes);
+        Assert.DoesNotContain(pushes, p => p.Type == "hud:transient");
+        Assert.False((await _productivityRepo.GetTimerAlarmAsync(staleTimer.Id))!.Enabled);
+
+        // Fresh timer within catchup window with DND off chimes, toasts, and disables cleanly.
+        TimerAlarmItem freshTimer = await _productivityRepo.CreateTimerAlarmAsync(
+            kind: "timer",
+            label: "Tea Steep",
+            durationSec: 60,
+            targetTime: now,
+            enabled: true);
+
+        await scheduler.EvaluateTickAsync(now.AddSeconds(2));
+
+        Assert.Single(chimes, c => c == SchedulerChimeKind.Timer);
+        Assert.Contains(pushes, p => p.Type == "hud:transient");
+        Assert.False((await _productivityRepo.GetTimerAlarmAsync(freshTimer.Id))!.Enabled);
+    }
 }

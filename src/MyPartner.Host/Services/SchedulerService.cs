@@ -32,8 +32,9 @@ internal sealed class SchedulerService : IDisposable
     private readonly SemaphoreSlim? _dbGate;
     private readonly Action<SchedulerChimeKind> _chimePlayer;
     private readonly Func<DateTimeOffset> _utcNowProvider;
+    private readonly TimeSpan _tickInterval;
     private readonly SemaphoreSlim _evalGate = new(1, 1);
-    private readonly SemaphoreSlim _wakeupSignal = new(0, 1);
+    private readonly SemaphoreSlim _wakeupSignal = new(0);
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationToken _lifeToken;
     private readonly object _stateLock = new();
@@ -51,6 +52,7 @@ internal sealed class SchedulerService : IDisposable
     private DateTimeOffset _lastAnyWellnessSentAt = DateTimeOffset.MinValue;
     private IReadOnlyList<HostLiveActivityPayload> _currentActivities = [];
     private string _lastActivitiesSignature = string.Empty;
+    private int _evaluationCount;
     private Task? _loopTask;
     private bool _started;
     private volatile bool _disposed;
@@ -61,16 +63,25 @@ internal sealed class SchedulerService : IDisposable
         Action<string, object> pushToIsland,
         SemaphoreSlim? dbGate = null,
         Action<SchedulerChimeKind>? chimePlayer = null,
-        Func<DateTimeOffset>? utcNowProvider = null)
+        Func<DateTimeOffset>? utcNowProvider = null,
+        TimeSpan? tickInterval = null)
     {
+        if (tickInterval.HasValue && tickInterval.Value <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(tickInterval), "Tick interval must be positive.");
+        }
+
         _productivityRepository = productivityRepository ?? throw new ArgumentNullException(nameof(productivityRepository));
         _calendarRepository = calendarRepository ?? throw new ArgumentNullException(nameof(calendarRepository));
         _pushToIsland = pushToIsland ?? throw new ArgumentNullException(nameof(pushToIsland));
         _dbGate = dbGate;
         _chimePlayer = chimePlayer ?? SynthesizedChimePlayer.Play;
         _utcNowProvider = utcNowProvider ?? (() => DateTimeOffset.UtcNow);
+        _tickInterval = tickInterval ?? TimeSpan.FromSeconds(1);
         _lifeToken = _disposeCts.Token;
     }
+
+    internal int EvaluationCount => Volatile.Read(ref _evaluationCount);
 
     public void Start()
     {
@@ -317,6 +328,7 @@ internal sealed class SchedulerService : IDisposable
                 timersAlarms,
                 now,
                 settings.ModuleTimersAlarmsEnabled,
+                settings.DndMode,
                 suppressVisualTransient,
                 domainActivities,
                 nextPayloads,
@@ -378,6 +390,8 @@ internal sealed class SchedulerService : IDisposable
             {
                 SafePush("hud:transient", transientsToEmit[i]);
             }
+
+            _ = Interlocked.Increment(ref _evaluationCount);
         }
         catch (OperationCanceledException)
         {
@@ -412,6 +426,7 @@ internal sealed class SchedulerService : IDisposable
         IReadOnlyList<TimerAlarmItem> items,
         DateTimeOffset now,
         bool moduleEnabled,
+        bool dndMode,
         bool suppressVisualTransient,
         List<LiveActivity> domainActivities,
         List<HostLiveActivityPayload> payloads,
@@ -465,13 +480,17 @@ internal sealed class SchedulerService : IDisposable
 
                     if (firstFire)
                     {
-                        chimes.Add(SchedulerChimeKind.Timer);
-                        if (!suppressVisualTransient)
+                        bool withinCatchup = (now - target) <= AlarmCatchupWindow;
+                        if (withinCatchup && !dndMode)
                         {
-                            transients.Add(new TransientHudPayload(
-                                Kind: "wellness",
-                                Label: "Timer finished",
-                                Title: label));
+                            chimes.Add(SchedulerChimeKind.Timer);
+                            if (!suppressVisualTransient)
+                            {
+                                transients.Add(new TransientHudPayload(
+                                    Kind: "wellness",
+                                    Label: "Timer finished",
+                                    Title: label));
+                            }
                         }
 
                         timersToDisable.Add(item.Id);
@@ -604,10 +623,10 @@ internal sealed class SchedulerService : IDisposable
                 }
             }
 
-            if (firstReminder)
+            if (firstReminder && !settings.DndMode)
             {
                 chimes.Add(SchedulerChimeKind.Reminder);
-                if (!suppressVisualTransient && !settings.DndMode)
+                if (!suppressVisualTransient)
                 {
                     string startsInLabel = remainingSeconds < 60
                         ? "Starting now"
@@ -825,12 +844,15 @@ internal sealed class SchedulerService : IDisposable
         {
             await EvaluateTickAsync(_utcNowProvider(), cancellationToken).ConfigureAwait(false);
 
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-            while (!cancellationToken.IsCancellationRequested)
+            while (!cancellationToken.IsCancellationRequested && !_disposed)
             {
-                Task waitSignal = _wakeupSignal.WaitAsync(cancellationToken);
-                Task waitTick = timer.WaitForNextTickAsync(cancellationToken).AsTask();
-                _ = await Task.WhenAny(waitSignal, waitTick).ConfigureAwait(false);
+                bool signaled = await _wakeupSignal.WaitAsync(_tickInterval, cancellationToken).ConfigureAwait(false);
+                if (signaled)
+                {
+                    while (_wakeupSignal.Wait(0))
+                    {
+                    }
+                }
 
                 if (cancellationToken.IsCancellationRequested || _disposed)
                 {

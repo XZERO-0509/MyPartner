@@ -88,4 +88,72 @@ public sealed class NotificationBridgeServiceTests
         service.Dispose();
         service.Dispose();
     }
+
+    [Fact]
+    public async Task StartAndMultipleSignalWakeups_PollContinuouslyWithoutCrashing()
+    {
+        var backend = new FakeNotificationBridgeBackend();
+        List<(string Type, object Payload)> pushes = [];
+
+        using var service = new NotificationBridgeService(
+            (t, p) => pushes.Add((t, p)),
+            backend,
+            pollInterval: TimeSpan.FromMilliseconds(25));
+
+        service.Start();
+
+        for (int i = 0; i < 6; i++)
+        {
+            service.TriggerRefreshForTest();
+            service.TriggerRefreshForTest();
+            backend.RaiseChanged();
+            await Task.Delay(15);
+        }
+
+        DateTime deadline = DateTime.UtcNow.AddSeconds(3);
+        while ((service.PollCount < 5 || pushes.Count == 0) && DateTime.UtcNow < deadline)
+        {
+            backend.RaiseChanged();
+            await Task.Delay(20);
+        }
+
+        Assert.True(service.PollCount >= 5, $"Expected >= 5 polls, observed {service.PollCount}.");
+        Assert.Contains(pushes, p => p.Type == "hud:transient");
+
+        service.Dispose();
+        Assert.True(backend.Stopped);
+    }
+
+    private sealed class FakeNotificationBridgeBackend : INotificationBridgeBackend
+    {
+        private int _calls;
+        private Action? _onChanged;
+
+        public bool Stopped { get; private set; }
+
+        public bool TryStart(Action onNotificationChanged)
+        {
+            _onChanged = onNotificationChanged;
+            return true;
+        }
+
+        public void RaiseChanged() => _onChanged?.Invoke();
+
+        public Task<IReadOnlyList<BridgedNotificationCandidate>?> PollNotificationsAsync(
+            bool allowRequestAccess,
+            CancellationToken cancellationToken)
+        {
+            int count = Interlocked.Increment(ref _calls);
+            IReadOnlyList<BridgedNotificationCandidate> result = count == 1
+                ? [new BridgedNotificationCandidate(1, "Mail", "Mail.App", "Old", "Baseline", DateTimeOffset.UtcNow)]
+                : [
+                    new BridgedNotificationCandidate(1, "Mail", "Mail.App", "Old", "Baseline", DateTimeOffset.UtcNow),
+                    new BridgedNotificationCandidate(2, "Teams", "Teams.App", "Bob", "New ping", DateTimeOffset.UtcNow),
+                ];
+
+            return Task.FromResult<IReadOnlyList<BridgedNotificationCandidate>?>(result);
+        }
+
+        public void Stop() => Stopped = true;
+    }
 }

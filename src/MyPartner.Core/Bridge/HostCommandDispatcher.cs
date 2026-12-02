@@ -22,6 +22,7 @@ public sealed class HostCommandDispatcher
     private readonly ShelfClipboardRepository _shelfClipboardRepository;
     private readonly BackupService _backupService;
     private readonly string? _clipboardImagesDir;
+    private readonly SemaphoreSlim? _dbGate;
 
     private IMediaControlService? _mediaControlService;
     private IAudioControlService? _audioControlService;
@@ -40,7 +41,8 @@ public sealed class HostCommandDispatcher
         IDisplayBrightnessService? displayBrightnessService = null,
         IFileShelfActions? fileShelfActions = null,
         ISystemWindowActions? systemWindowActions = null,
-        string? clipboardImagesDir = null)
+        string? clipboardImagesDir = null,
+        SemaphoreSlim? dbGate = null)
     {
         _settingsRepository = settingsRepository ?? throw new ArgumentNullException(nameof(settingsRepository));
         _productivityRepository = productivityRepository ?? throw new ArgumentNullException(nameof(productivityRepository));
@@ -53,6 +55,7 @@ public sealed class HostCommandDispatcher
         _fileShelfActions = fileShelfActions;
         _systemWindowActions = systemWindowActions;
         _clipboardImagesDir = string.IsNullOrWhiteSpace(clipboardImagesDir) ? null : Path.GetFullPath(clipboardImagesDir);
+        _dbGate = dbGate;
     }
 
     public void BindMediaControlService(IMediaControlService service) =>
@@ -118,7 +121,7 @@ public sealed class HostCommandDispatcher
                     => await HandleShelfCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "clipboard:copyItem" or "clipboard:togglePin" or "clipboard:deleteItem" or "clipboard:clearUnpinned"
                     => await HandleClipboardCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
-                "data:crud" => await HandleDataCrudAsync(envelope, source, cancellationToken).ConfigureAwait(false),
+                "data:crud" => await RunWithDbGateAsync(() => HandleDataCrudAsync(envelope, source, cancellationToken), cancellationToken).ConfigureAwait(false),
                 "calendar:importIcs" => await HandleImportIcsAsync(envelope, source, cancellationToken).ConfigureAwait(false),
                 "app:openSettingsWindow" or "app:setStartup" or "app:exportBackup" or "app:importBackup" or "app:openExternalLink"
                     => await HandleAppCommandAsync(envelope, source, cancellationToken).ConfigureAwait(false),
@@ -296,7 +299,9 @@ public sealed class HostCommandDispatcher
                 return InvalidPayload(envelope, "Missing valid positive 'itemId'.");
             }
 
-            bool removed = await _shelfClipboardRepository.RemoveShelfItemAsync(removeId, cancellationToken).ConfigureAwait(false);
+            bool removed = await RunWithDbGateAsync(
+                () => _shelfClipboardRepository.RemoveShelfItemAsync(removeId, cancellationToken),
+                cancellationToken).ConfigureAwait(false);
             return BridgeResponse.Success(envelope.Id, envelope.Type, new { removed });
         }
 
@@ -308,7 +313,7 @@ public sealed class HostCommandDispatcher
         if (envelope.Type == "shelf:pickFiles")
         {
             IReadOnlyList<string> pickedPaths = await _fileShelfActions.PickFilesAsync(cancellationToken).ConfigureAwait(false);
-            List<FileShelfItem> added = [];
+            List<string> canonicalPaths = [];
             List<string> skipped = [];
 
             foreach (string rawPath in pickedPaths)
@@ -320,8 +325,21 @@ public sealed class HostCommandDispatcher
                     continue;
                 }
 
-                added.Add(await _shelfClipboardRepository.AddShelfItemAsync(check.CanonicalPath, cancellationToken).ConfigureAwait(false));
+                canonicalPaths.Add(check.CanonicalPath);
             }
+
+            List<FileShelfItem> added = canonicalPaths.Count > 0
+                ? await RunWithDbGateAsync(async () =>
+                {
+                    List<FileShelfItem> items = new(canonicalPaths.Count);
+                    foreach (string canonical in canonicalPaths)
+                    {
+                        items.Add(await _shelfClipboardRepository.AddShelfItemAsync(canonical, cancellationToken).ConfigureAwait(false));
+                    }
+
+                    return items;
+                }, cancellationToken).ConfigureAwait(false)
+                : [];
 
             return BridgeResponse.Success(envelope.Id, envelope.Type, new { items = added, skipped });
         }
@@ -331,7 +349,9 @@ public sealed class HostCommandDispatcher
             return InvalidPayload(envelope, "Missing valid positive 'itemId'.");
         }
 
-        FileShelfItem? item = await _shelfClipboardRepository.GetShelfItemByIdAsync(itemId, cancellationToken).ConfigureAwait(false);
+        FileShelfItem? item = await RunWithDbGateAsync(
+            () => _shelfClipboardRepository.GetShelfItemByIdAsync(itemId, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
         if (item is null)
         {
             return BridgeResponse.Failure(envelope.Id, envelope.Type, "not_found", $"Shelf item {itemId} was not found.");
@@ -368,7 +388,9 @@ public sealed class HostCommandDispatcher
         {
             case "clipboard:clearUnpinned":
             {
-                int deleted = await _shelfClipboardRepository.ClearUnpinnedClipboardAsync(_clipboardImagesDir, cancellationToken).ConfigureAwait(false);
+                int deleted = await RunWithDbGateAsync(
+                    () => _shelfClipboardRepository.ClearUnpinnedClipboardAsync(_clipboardImagesDir, cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
                 return BridgeResponse.Success(envelope.Id, envelope.Type, new { deleted });
             }
             case "clipboard:togglePin":
@@ -378,7 +400,9 @@ public sealed class HostCommandDispatcher
                     return InvalidPayload(envelope, "Missing valid positive 'itemId'.");
                 }
 
-                ClipboardEntry? updated = await _shelfClipboardRepository.ToggleClipboardPinAsync(itemId, cancellationToken).ConfigureAwait(false);
+                ClipboardEntry? updated = await RunWithDbGateAsync(
+                    () => _shelfClipboardRepository.ToggleClipboardPinAsync(itemId, cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
                 return updated is null
                     ? BridgeResponse.Failure(envelope.Id, envelope.Type, "not_found", $"Clipboard entry {itemId} was not found.")
                     : BridgeResponse.Success(envelope.Id, envelope.Type, updated);
@@ -390,7 +414,9 @@ public sealed class HostCommandDispatcher
                     return InvalidPayload(envelope, "Missing valid positive 'itemId'.");
                 }
 
-                bool deleted = await _shelfClipboardRepository.DeleteClipboardEntryAsync(itemId, _clipboardImagesDir, cancellationToken).ConfigureAwait(false);
+                bool deleted = await RunWithDbGateAsync(
+                    () => _shelfClipboardRepository.DeleteClipboardEntryAsync(itemId, _clipboardImagesDir, cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
                 return BridgeResponse.Success(envelope.Id, envelope.Type, new { deleted });
             }
             case "clipboard:copyItem":
@@ -405,16 +431,26 @@ public sealed class HostCommandDispatcher
                     return InvalidPayload(envelope, "Missing valid positive 'itemId'.");
                 }
 
-                ClipboardEntry? entry = await _shelfClipboardRepository.GetClipboardEntryAsync(itemId, cancellationToken).ConfigureAwait(false);
+                (ClipboardEntry? entry, byte[]? imageBytes) = await RunWithDbGateAsync(async () =>
+                {
+                    ClipboardEntry? found = await _shelfClipboardRepository.GetClipboardEntryAsync(itemId, cancellationToken).ConfigureAwait(false);
+                    if (found is null)
+                    {
+                        return ((ClipboardEntry?)null, (byte[]?)null);
+                    }
+
+                    byte[]? bytes = null;
+                    if (found.ContentType == "image" && !string.IsNullOrWhiteSpace(_clipboardImagesDir))
+                    {
+                        bytes = await _shelfClipboardRepository.ReadClipboardImageBytesAsync(itemId, _clipboardImagesDir, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    return (found, bytes);
+                }, cancellationToken).ConfigureAwait(false);
+
                 if (entry is null)
                 {
                     return BridgeResponse.Failure(envelope.Id, envelope.Type, "not_found", $"Clipboard entry {itemId} was not found.");
-                }
-
-                byte[]? imageBytes = null;
-                if (entry.ContentType == "image" && !string.IsNullOrWhiteSpace(_clipboardImagesDir))
-                {
-                    imageBytes = await _shelfClipboardRepository.ReadClipboardImageBytesAsync(itemId, _clipboardImagesDir, cancellationToken).ConfigureAwait(false);
                 }
 
                 await _systemWindowActions.CopyClipboardItemAsync(entry, imageBytes, cancellationToken).ConfigureAwait(false);
@@ -992,7 +1028,9 @@ public sealed class HostCommandDispatcher
             parsed = await ParseIcsFromValidatedFileAsync(pickedPath, cancellationToken).ConfigureAwait(false);
         }
 
-        int importedCount = await _calendarRepository.BulkImportIcsEventsAsync(parsed.Events, cancellationToken).ConfigureAwait(false);
+        int importedCount = await RunWithDbGateAsync(
+            () => _calendarRepository.BulkImportIcsEventsAsync(parsed.Events, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
         return BridgeResponse.Success(
             envelope.Id,
             envelope.Type,
@@ -1078,7 +1116,9 @@ public sealed class HostCommandDispatcher
                         return BridgeResponse.Failure(envelope.Id, envelope.Type, "forbidden_path", validation.RejectionReason ?? "Invalid backup path.");
                     }
 
-                    string json = await _backupService.ExportJsonAsync(cancellationToken).ConfigureAwait(false);
+                    string json = await RunWithDbGateAsync(
+                        () => _backupService.ExportJsonAsync(cancellationToken),
+                        cancellationToken).ConfigureAwait(false);
                     await File.WriteAllTextAsync(validation.CanonicalPath, json, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
                     return BridgeResponse.Success(envelope.Id, envelope.Type, new { savedPath = validation.CanonicalPath, json });
                 }
@@ -1088,7 +1128,9 @@ public sealed class HostCommandDispatcher
                     return ServiceUnavailable(envelope, nameof(ISystemWindowActions));
                 }
 
-                string exportedJson = await _backupService.ExportJsonAsync(cancellationToken).ConfigureAwait(false);
+                string exportedJson = await RunWithDbGateAsync(
+                    () => _backupService.ExportJsonAsync(cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
                 string? savedPath = await _systemWindowActions.SaveBackupExportAsync(exportedJson, cancellationToken).ConfigureAwait(false);
                 return BridgeResponse.Success(envelope.Id, envelope.Type, new { savedPath, json = exportedJson });
             }
@@ -1147,7 +1189,9 @@ public sealed class HostCommandDispatcher
                     json = await File.ReadAllTextAsync(validation.CanonicalPath, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
                 }
 
-                BackupImportResult importResult = await _backupService.ImportJsonAsync(json, cancellationToken).ConfigureAwait(false);
+                BackupImportResult importResult = await RunWithDbGateAsync(
+                    () => _backupService.ImportJsonAsync(json, cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
                 return importResult.Success
                     ? BridgeResponse.Success(envelope.Id, envelope.Type, importResult)
                     : BridgeResponse.Failure(envelope.Id, envelope.Type, "invalid_backup", importResult.ErrorMessage ?? "Backup import failed.");
@@ -1377,5 +1421,23 @@ public sealed class HostCommandDispatcher
 
         value = parsed;
         return true;
+    }
+
+    private async Task<T> RunWithDbGateAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken)
+    {
+        if (_dbGate is null)
+        {
+            return await operation().ConfigureAwait(false);
+        }
+
+        await _dbGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await operation().ConfigureAwait(false);
+        }
+        finally
+        {
+            _dbGate.Release();
+        }
     }
 }

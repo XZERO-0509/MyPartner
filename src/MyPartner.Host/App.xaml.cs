@@ -230,7 +230,8 @@ public partial class App : WpfApplication
             backupService,
             fileShelfActions: _fileShelfService,
             systemWindowActions: systemActions,
-            clipboardImagesDir: storagePaths.ClipboardImagesDir);
+            clipboardImagesDir: storagePaths.ClipboardImagesDir,
+            dbGate: _dbGate);
 
         _mediaSessionService = new MediaSessionService(PostToIslandSafely);
         _audioBrightnessService = new AudioBrightnessService(PostToIslandSafely);

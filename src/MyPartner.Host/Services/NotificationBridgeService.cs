@@ -13,6 +13,17 @@ internal sealed record BridgedNotificationCandidate(
     string? Body,
     DateTimeOffset CreationTime);
 
+internal interface INotificationBridgeBackend
+{
+    bool TryStart(Action onNotificationChanged);
+
+    Task<IReadOnlyList<BridgedNotificationCandidate>?> PollNotificationsAsync(
+        bool allowRequestAccess,
+        CancellationToken cancellationToken);
+
+    void Stop();
+}
+
 /// <summary>
 /// RAM-only deduplication, per-app mute filter, and Privacy Mode redaction state machine
 /// for bridged Windows toast notifications. Never writes notifications to disk or SQLite.
@@ -150,28 +161,49 @@ internal sealed class NotificationBridgeState
 /// </summary>
 internal sealed class NotificationBridgeService : IDisposable
 {
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromSeconds(5);
 
     private readonly Action<string, object> _pushToIsland;
+    private readonly INotificationBridgeBackend _backend;
+    private readonly TimeSpan _pollInterval;
     private readonly NotificationBridgeState _ramState = new();
-    private readonly SemaphoreSlim _refreshSignal = new(0, 1);
+    private readonly SemaphoreSlim _refreshSignal = new(0);
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationToken _lifeToken;
     private readonly object _stateLock = new();
 
     private HostSettingsSnapshot _settings = HostSettingsSnapshot.Default;
-    private UserNotificationListener? _listener;
     private Task? _workerTask;
+    private int _pollCount;
     private bool _started;
     private bool _accessRequested;
     private bool _baselineCaptured;
     private volatile bool _disposed;
 
     public NotificationBridgeService(Action<string, object> pushToIsland)
+        : this(pushToIsland, backend: null, pollInterval: null)
     {
+    }
+
+    internal NotificationBridgeService(
+        Action<string, object> pushToIsland,
+        INotificationBridgeBackend? backend,
+        TimeSpan? pollInterval = null)
+    {
+        if (pollInterval.HasValue && pollInterval.Value <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pollInterval), "Poll interval must be positive.");
+        }
+
         _pushToIsland = pushToIsland ?? throw new ArgumentNullException(nameof(pushToIsland));
+        _backend = backend ?? new WinRtNotificationBridgeBackend();
+        _pollInterval = pollInterval ?? DefaultPollInterval;
         _lifeToken = _disposeCts.Token;
     }
+
+    internal int PollCount => Volatile.Read(ref _pollCount);
+
+    internal void TriggerRefreshForTest() => SignalRefresh();
 
     public void Start()
     {
@@ -217,51 +249,29 @@ internal sealed class NotificationBridgeService : IDisposable
     {
         try
         {
-            UserNotificationListener? listener = TryAcquireListener();
-            if (listener is null)
+            if (_disposed || !_backend.TryStart(OnBackendNotificationChanged))
             {
                 return;
             }
 
-            bool registered = false;
-            lock (_stateLock)
+            await PollOnceAsync(cancellationToken).ConfigureAwait(false);
+
+            while (!cancellationToken.IsCancellationRequested && !_disposed)
             {
-                if (!_disposed)
+                bool signaled = await _refreshSignal.WaitAsync(_pollInterval, cancellationToken).ConfigureAwait(false);
+                if (signaled)
                 {
-                    _listener = listener;
-                    registered = true;
+                    while (_refreshSignal.Wait(0))
+                    {
+                    }
                 }
-            }
-
-            if (!registered)
-            {
-                return;
-            }
-
-            try
-            {
-                listener.NotificationChanged += OnNotificationChanged;
-            }
-            catch (Exception ex) when (IsUnavailableWinRtException(ex))
-            {
-                return;
-            }
-
-            await PollOnceAsync(listener, cancellationToken).ConfigureAwait(false);
-
-            using var timer = new PeriodicTimer(PollInterval);
-            while (!cancellationToken.IsCancellationRequested)
-            {
-                Task waitSignal = _refreshSignal.WaitAsync(cancellationToken);
-                Task waitTick = timer.WaitForNextTickAsync(cancellationToken).AsTask();
-                _ = await Task.WhenAny(waitSignal, waitTick).ConfigureAwait(false);
 
                 if (cancellationToken.IsCancellationRequested || _disposed)
                 {
                     break;
                 }
 
-                await PollOnceAsync(listener, cancellationToken).ConfigureAwait(false);
+                await PollOnceAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -274,10 +284,10 @@ internal sealed class NotificationBridgeService : IDisposable
         }
     }
 
-    private async Task PollOnceAsync(UserNotificationListener listener, CancellationToken cancellationToken)
+    private async Task PollOnceAsync(CancellationToken cancellationToken)
     {
         HostSettingsSnapshot snapshot;
-        bool alreadyRequested;
+        bool allowRequestAccess = false;
         lock (_stateLock)
         {
             if (_disposed)
@@ -286,61 +296,22 @@ internal sealed class NotificationBridgeService : IDisposable
             }
 
             snapshot = _settings;
-            alreadyRequested = _accessRequested;
-        }
-
-        UserNotificationListenerAccessStatus status;
-        try
-        {
-            status = listener.GetAccessStatus();
-            if (status == UserNotificationListenerAccessStatus.Unspecified &&
-                snapshot.NotificationsBridgeEnabled &&
-                !alreadyRequested)
+            if (snapshot.NotificationsBridgeEnabled && !_accessRequested)
             {
-                lock (_stateLock)
-                {
-                    _accessRequested = true;
-                }
-
-                status = await listener.RequestAccessAsync().AsTask(cancellationToken).ConfigureAwait(false);
+                _accessRequested = true;
+                allowRequestAccess = true;
             }
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex) when (IsUnavailableWinRtException(ex))
+
+        IReadOnlyList<BridgedNotificationCandidate>? candidates = await _backend
+            .PollNotificationsAsync(allowRequestAccess, cancellationToken)
+            .ConfigureAwait(false);
+
+        _ = Interlocked.Increment(ref _pollCount);
+
+        if (candidates is null)
         {
             return;
-        }
-
-        if (status != UserNotificationListenerAccessStatus.Allowed)
-        {
-            return;
-        }
-
-        IReadOnlyList<UserNotification> notifications;
-        try
-        {
-            notifications = await listener.GetNotificationsAsync(NotificationKinds.Toast).AsTask(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex) when (IsUnavailableWinRtException(ex))
-        {
-            return;
-        }
-
-        List<BridgedNotificationCandidate> candidates = new(notifications.Count);
-        for (int i = 0; i < notifications.Count; i++)
-        {
-            if (TryExtractCandidate(notifications[i], out BridgedNotificationCandidate? candidate) &&
-                candidate is not null)
-            {
-                candidates.Add(candidate);
-            }
         }
 
         IReadOnlyList<TransientHudPayload> toEmit;
@@ -362,7 +333,7 @@ internal sealed class NotificationBridgeService : IDisposable
         }
     }
 
-    private void OnNotificationChanged(UserNotificationListener sender, UserNotificationChangedEventArgs args)
+    private void OnBackendNotificationChanged()
     {
         if (!_disposed)
         {
@@ -381,13 +352,205 @@ internal sealed class NotificationBridgeService : IDisposable
         {
             _ = _refreshSignal.Release();
         }
-        catch (SemaphoreFullException)
-        {
-            // Signal already queued.
-        }
         catch (ObjectDisposedException)
         {
         }
+    }
+
+    internal static bool IsUnavailableWinRtException(Exception ex) =>
+        ex is InvalidOperationException
+            or COMException
+            or UnauthorizedAccessException
+            or PlatformNotSupportedException
+            or TypeLoadException
+            or NotSupportedException;
+
+    private void SafePushTransient(TransientHudPayload payload)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            _pushToIsland("hud:transient", payload);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"NotificationBridge push failed: {ex.GetType().Name}");
+        }
+    }
+
+    public void Dispose()
+    {
+        Task? worker;
+
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            worker = _workerTask;
+        }
+
+        _disposeCts.Cancel();
+        _backend.Stop();
+
+        bool drained = true;
+        if (worker is not null)
+        {
+            try
+            {
+                drained = worker.Wait(TimeSpan.FromMilliseconds(500));
+            }
+            catch (Exception ex) when (ex is AggregateException or OperationCanceledException or ObjectDisposedException)
+            {
+                drained = true;
+            }
+        }
+
+        if (drained)
+        {
+            _disposeCts.Dispose();
+            _refreshSignal.Dispose();
+        }
+    }
+}
+
+internal sealed class WinRtNotificationBridgeBackend : INotificationBridgeBackend
+{
+    private readonly object _lock = new();
+    private UserNotificationListener? _listener;
+    private Action? _onChanged;
+
+    public bool TryStart(Action onNotificationChanged)
+    {
+        ArgumentNullException.ThrowIfNull(onNotificationChanged);
+
+        UserNotificationListener? listener = TryAcquireListener();
+        if (listener is null)
+        {
+            return false;
+        }
+
+        lock (_lock)
+        {
+            _listener = listener;
+            _onChanged = onNotificationChanged;
+        }
+
+        try
+        {
+            listener.NotificationChanged += OnWinRtNotificationChanged;
+            return true;
+        }
+        catch (Exception ex) when (NotificationBridgeService.IsUnavailableWinRtException(ex))
+        {
+            Stop();
+            return false;
+        }
+    }
+
+    public async Task<IReadOnlyList<BridgedNotificationCandidate>?> PollNotificationsAsync(
+        bool allowRequestAccess,
+        CancellationToken cancellationToken)
+    {
+        UserNotificationListener? listener;
+        lock (_lock)
+        {
+            listener = _listener;
+        }
+
+        if (listener is null)
+        {
+            return null;
+        }
+
+        UserNotificationListenerAccessStatus status;
+        try
+        {
+            status = listener.GetAccessStatus();
+            if (status == UserNotificationListenerAccessStatus.Unspecified && allowRequestAccess)
+            {
+                status = await listener.RequestAccessAsync().AsTask(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (NotificationBridgeService.IsUnavailableWinRtException(ex))
+        {
+            return null;
+        }
+
+        if (status != UserNotificationListenerAccessStatus.Allowed)
+        {
+            return null;
+        }
+
+        IReadOnlyList<UserNotification> notifications;
+        try
+        {
+            notifications = await listener.GetNotificationsAsync(NotificationKinds.Toast).AsTask(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (NotificationBridgeService.IsUnavailableWinRtException(ex))
+        {
+            return null;
+        }
+
+        List<BridgedNotificationCandidate> candidates = new(notifications.Count);
+        for (int i = 0; i < notifications.Count; i++)
+        {
+            if (TryExtractCandidate(notifications[i], out BridgedNotificationCandidate? candidate) &&
+                candidate is not null)
+            {
+                candidates.Add(candidate);
+            }
+        }
+
+        return candidates;
+    }
+
+    public void Stop()
+    {
+        UserNotificationListener? listener;
+        lock (_lock)
+        {
+            listener = _listener;
+            _listener = null;
+            _onChanged = null;
+        }
+
+        if (listener is not null)
+        {
+            try
+            {
+                listener.NotificationChanged -= OnWinRtNotificationChanged;
+            }
+            catch (Exception ex) when (NotificationBridgeService.IsUnavailableWinRtException(ex))
+            {
+            }
+        }
+    }
+
+    private void OnWinRtNotificationChanged(UserNotificationListener sender, UserNotificationChangedEventArgs args)
+    {
+        Action? callback;
+        lock (_lock)
+        {
+            callback = _onChanged;
+        }
+
+        callback?.Invoke();
     }
 
     private static UserNotificationListener? TryAcquireListener()
@@ -396,7 +559,7 @@ internal sealed class NotificationBridgeService : IDisposable
         {
             return UserNotificationListener.Current;
         }
-        catch (Exception ex) when (IsUnavailableWinRtException(ex))
+        catch (Exception ex) when (NotificationBridgeService.IsUnavailableWinRtException(ex))
         {
             return null;
         }
@@ -447,85 +610,9 @@ internal sealed class NotificationBridgeService : IDisposable
                 notification.CreationTime);
             return true;
         }
-        catch (Exception ex) when (IsUnavailableWinRtException(ex))
+        catch (Exception ex) when (NotificationBridgeService.IsUnavailableWinRtException(ex))
         {
             return false;
-        }
-    }
-
-    private static bool IsUnavailableWinRtException(Exception ex) =>
-        ex is InvalidOperationException
-            or COMException
-            or UnauthorizedAccessException
-            or PlatformNotSupportedException
-            or TypeLoadException
-            or NotSupportedException;
-
-    private void SafePushTransient(TransientHudPayload payload)
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        try
-        {
-            _pushToIsland("hud:transient", payload);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"NotificationBridge push failed: {ex.GetType().Name}");
-        }
-    }
-
-    public void Dispose()
-    {
-        UserNotificationListener? listener;
-        Task? worker;
-
-        lock (_stateLock)
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            listener = _listener;
-            _listener = null;
-            worker = _workerTask;
-        }
-
-        _disposeCts.Cancel();
-
-        if (listener is not null)
-        {
-            try
-            {
-                listener.NotificationChanged -= OnNotificationChanged;
-            }
-            catch (Exception ex) when (IsUnavailableWinRtException(ex))
-            {
-            }
-        }
-
-        bool drained = true;
-        if (worker is not null)
-        {
-            try
-            {
-                drained = worker.Wait(TimeSpan.FromMilliseconds(500));
-            }
-            catch (Exception ex) when (ex is AggregateException or OperationCanceledException or ObjectDisposedException)
-            {
-                drained = true;
-            }
-        }
-
-        if (drained)
-        {
-            _disposeCts.Dispose();
-            _refreshSignal.Dispose();
         }
     }
 }

@@ -73,17 +73,14 @@ internal sealed class HostSessionCoordinator
             return BridgeResponse.Failure(null, "bridge:error", "invalid_envelope", error ?? "Invalid bridge message.");
         }
 
-        return await RunWithDbGateAsync(async () =>
+        BridgeResponse response = await _dispatcher.DispatchAsync(envelope, CommandSource.WebViewUi, cancellationToken).ConfigureAwait(false);
+        if (!response.Ok)
         {
-            BridgeResponse response = await _dispatcher.DispatchAsync(envelope, CommandSource.WebViewUi, cancellationToken).ConfigureAwait(false);
-            if (!response.Ok)
-            {
-                return response;
-            }
-
-            await HandlePostDispatchSyncAsync(envelope, response, originWindow, cancellationToken).ConfigureAwait(false);
             return response;
-        }, cancellationToken).ConfigureAwait(false);
+        }
+
+        await HandlePostDispatchSyncAsync(envelope, response, originWindow, cancellationToken).ConfigureAwait(false);
+        return response;
     }
 
     /// <summary>
@@ -99,7 +96,7 @@ internal sealed class HostSessionCoordinator
             return Task.FromResult(0);
         }
 
-        return RunWithDbGateAsync(() => HandleDroppedFilesCoreAsync(filePaths, cancellationToken), cancellationToken);
+        return HandleDroppedFilesCoreAsync(filePaths, cancellationToken);
     }
 
     public Task TogglePrivacyModeFromHostAsync(bool? explicitEnabled = null, CancellationToken cancellationToken = default) =>
@@ -190,7 +187,9 @@ internal sealed class HostSessionCoordinator
 
         if (addedCount > 0)
         {
-            IReadOnlyList<FileShelfItem> items = await _shelfClipboardRepository.ListShelfItemsAsync(cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<FileShelfItem> items = await RunWithDbGateAsync(
+                () => _shelfClipboardRepository.ListShelfItemsAsync(cancellationToken),
+                cancellationToken).ConfigureAwait(false);
             _pushToIsland("shelf:updated", new { items });
         }
 
@@ -230,16 +229,19 @@ internal sealed class HostSessionCoordinator
 
                 if (entity == "settings" && action is "set" or "delete")
                 {
-                    await BroadcastSettingsUpdateCoreAsync(originWindow, cancellationToken).ConfigureAwait(false);
+                    HostSettingsSnapshot snapshot = await LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
+                    PublishSettingsBootstrap(snapshot, originWindow);
                 }
                 else if (entity == "settings" && action == "getAll" && originWindow == HostOriginWindow.Settings)
                 {
-                    object bootstrap = await BuildBootstrapPayloadCoreAsync(cancellationToken).ConfigureAwait(false);
+                    object bootstrap = await BuildBootstrapPayloadAsync(cancellationToken).ConfigureAwait(false);
                     _pushToSettings("app:bootstrap", bootstrap);
                 }
                 else if (entity == "shelf" && action == "add")
                 {
-                    IReadOnlyList<FileShelfItem> items = await _shelfClipboardRepository.ListShelfItemsAsync(cancellationToken).ConfigureAwait(false);
+                    IReadOnlyList<FileShelfItem> items = await RunWithDbGateAsync(
+                        () => _shelfClipboardRepository.ListShelfItemsAsync(cancellationToken),
+                        cancellationToken).ConfigureAwait(false);
                     _pushToIsland("shelf:updated", new { items });
                 }
                 else if (entity == "pomodoro" && action is "log" or "create")
@@ -265,9 +267,14 @@ internal sealed class HostSessionCoordinator
             case "app:setStartup":
             {
                 bool applied = ExtractBoolResult(response.Data, "enabled", fallback: false);
-                using JsonDocument doc = JsonDocument.Parse(applied ? "true" : "false");
-                await _settingsRepository.SetAsync("startupEnabled", doc.RootElement.Clone(), cancellationToken).ConfigureAwait(false);
-                await BroadcastSettingsUpdateCoreAsync(originWindow, cancellationToken).ConfigureAwait(false);
+                HostSettingsSnapshot snapshot = await RunWithDbGateAsync(async () =>
+                {
+                    using JsonDocument doc = JsonDocument.Parse(applied ? "true" : "false");
+                    await _settingsRepository.SetAsync("startupEnabled", doc.RootElement.Clone(), cancellationToken).ConfigureAwait(false);
+                    return await LoadSettingsCoreAsync(cancellationToken).ConfigureAwait(false);
+                }, cancellationToken).ConfigureAwait(false);
+
+                PublishSettingsBootstrap(snapshot, originWindow);
                 break;
             }
             case "app:importBackup":
@@ -277,33 +284,41 @@ internal sealed class HostSessionCoordinator
                     return;
                 }
 
-                HostSettingsSnapshot snapshot = await LoadSettingsCoreAsync(cancellationToken).ConfigureAwait(false);
+                (HostSettingsSnapshot snapshot, object fullBootstrap) = await RunWithDbGateAsync(async () =>
+                {
+                    HostSettingsSnapshot loaded = await LoadSettingsCoreAsync(cancellationToken).ConfigureAwait(false);
+                    object bootstrap = await BuildBootstrapPayloadCoreAsync(cancellationToken).ConfigureAwait(false);
+                    return (loaded, bootstrap);
+                }, cancellationToken).ConfigureAwait(false);
+
                 _onSettingsChanged(snapshot);
                 _onScheduleDataChanged?.Invoke();
 
-                object fullBootstrap = await BuildBootstrapPayloadCoreAsync(cancellationToken).ConfigureAwait(false);
                 _pushToIsland("app:bootstrap", fullBootstrap);
                 _pushToSettings("app:bootstrap", fullBootstrap);
                 break;
             }
             case "shelf:pickFiles" or "shelf:removeItem":
             {
-                IReadOnlyList<FileShelfItem> items = await _shelfClipboardRepository.ListShelfItemsAsync(cancellationToken).ConfigureAwait(false);
+                IReadOnlyList<FileShelfItem> items = await RunWithDbGateAsync(
+                    () => _shelfClipboardRepository.ListShelfItemsAsync(cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
                 _pushToIsland("shelf:updated", new { items });
                 break;
             }
             case "clipboard:togglePin" or "clipboard:deleteItem" or "clipboard:clearUnpinned":
             {
-                IReadOnlyList<ClipboardEntry> items = await _shelfClipboardRepository.ListClipboardEntriesAsync(cancellationToken).ConfigureAwait(false);
+                IReadOnlyList<ClipboardEntry> items = await RunWithDbGateAsync(
+                    () => _shelfClipboardRepository.ListClipboardEntriesAsync(cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
                 _pushToIsland("clipboard:updated", new { items });
                 break;
             }
         }
     }
 
-    private async Task BroadcastSettingsUpdateCoreAsync(HostOriginWindow originWindow, CancellationToken cancellationToken)
+    private void PublishSettingsBootstrap(HostSettingsSnapshot snapshot, HostOriginWindow originWindow)
     {
-        HostSettingsSnapshot snapshot = await LoadSettingsCoreAsync(cancellationToken).ConfigureAwait(false);
         _onSettingsChanged(snapshot);
 
         var monitors = _getMonitors().Select(static m => m.ToBridgeDescriptor()).ToArray();

@@ -330,4 +330,101 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
         Assert.Contains(pushed, p => p.Target == "settings" && p.Type == "app:bootstrap" && p.Json.Contains("\"notch\""));
         Assert.DoesNotContain(pushed, p => p.Target == "island");
     }
+
+    [Fact]
+    public async Task BlockingModalAndDragOut_DoNotHoldDbGateAcrossInteractiveUiWait()
+    {
+        using var dbGate = new SemaphoreSlim(1, 1);
+        string sampleFile = Path.Combine(_tempDir, "notes.txt");
+        await File.WriteAllTextAsync(sampleFile, "hello shelf");
+
+        var blockingActions = new BlockingFileShelfActions();
+        var prodRepo = new ProductivityRepository(_connection);
+        var calRepo = new CalendarRepository(_connection);
+        var backupService = new BackupService(_connection);
+
+        var gatedDispatcher = new HostCommandDispatcher(
+            _settingsRepo,
+            prodRepo,
+            calRepo,
+            _shelfRepo,
+            backupService,
+            fileShelfActions: blockingActions,
+            clipboardImagesDir: Path.Combine(_tempDir, "clipboard"),
+            dbGate: dbGate);
+
+        var coordinator = new HostSessionCoordinator(
+            gatedDispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (_, _) => { },
+            pushToSettings: (_, _) => { },
+            getMonitors: () => [],
+            onSettingsChanged: _ => { },
+            dbGate: dbGate);
+
+        // 1. Start modal shelf:pickFiles and wait until blocked inside UI file picker.
+        Task<BridgeResponse> pickTask = coordinator.HandleWebMessageAsync(
+            """{"id":"pick-1","type":"shelf:pickFiles","payload":{}}""",
+            HostOriginWindow.Island);
+        await blockingActions.PickEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        // While modal dialog is open, concurrent SQLite requests MUST NOT be blocked by _dbGate!
+        BridgeResponse concurrentSet = await coordinator.HandleWebMessageAsync(
+            """{"id":"set-1","type":"data:crud","payload":{"entity":"settings","action":"set","key":"scalePercent","value":135}}""",
+            HostOriginWindow.Settings).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(concurrentSet.Ok);
+
+        blockingActions.PickRelease.SetResult([sampleFile]);
+        BridgeResponse pickResult = await pickTask.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(pickResult.Ok);
+
+        FileShelfItem pinnedItem = Assert.Single(await _shelfRepo.ListShelfItemsAsync());
+
+        // 2. Start blocking OLE shelf:startDragOut and wait until blocked inside DoDragDrop.
+        string dragMsg = JsonSerializer.Serialize(new
+        {
+            id = "drag-1",
+            type = "shelf:startDragOut",
+            payload = new { itemId = pinnedItem.Id },
+        });
+        Task<BridgeResponse> dragTask = coordinator.HandleWebMessageAsync(dragMsg, HostOriginWindow.Island);
+        await blockingActions.DragEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        // While DoDragDrop loop runs, concurrent SQLite requests MUST STILL proceed without waiting on _dbGate!
+        BridgeResponse concurrentList = await coordinator.HandleWebMessageAsync(
+            """{"id":"list-1","type":"data:crud","payload":{"entity":"checklist","action":"list"}}""",
+            HostOriginWindow.Island).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(concurrentList.Ok);
+
+        blockingActions.DragRelease.SetResult();
+        BridgeResponse dragResult = await dragTask.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(dragResult.Ok);
+    }
+
+    private sealed class BlockingFileShelfActions : IFileShelfActions
+    {
+        public TaskCompletionSource PickEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<IReadOnlyList<string>> PickRelease { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource DragEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource DragRelease { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<IReadOnlyList<string>> PickFilesAsync(CancellationToken cancellationToken = default)
+        {
+            PickEntered.TrySetResult();
+            return await PickRelease.Task.WaitAsync(cancellationToken);
+        }
+
+        public async Task StartDragOutAsync(FileShelfItem item, CancellationToken cancellationToken = default)
+        {
+            DragEntered.TrySetResult();
+            await DragRelease.Task.WaitAsync(cancellationToken);
+        }
+
+        public Task<FileOpenAction> OpenFileAsync(FileShelfItem item, FileOpenAction action, CancellationToken cancellationToken = default) =>
+            Task.FromResult(action);
+
+        public Task RevealFileAsync(FileShelfItem item, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
 }

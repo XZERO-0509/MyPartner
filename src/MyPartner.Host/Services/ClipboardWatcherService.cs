@@ -461,6 +461,85 @@ internal sealed class ClipboardWatcherService : IDisposable
         }
     }
 
+    internal static bool ShouldSelectTextPayload(string? text, bool hasImage)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        return !hasImage || !string.IsNullOrWhiteSpace(text);
+    }
+
+    internal static bool ShouldAcceptFallbackBitmap(
+        uint sequenceBefore,
+        uint sequenceAfter,
+        bool recheckShouldIgnore) =>
+        sequenceBefore != 0 && sequenceAfter == sequenceBefore && !recheckShouldIgnore;
+
+    private readonly record struct OpenClipboardMetadata(
+        IReadOnlyList<string> FormatNames,
+        int? CanIncludeFlag,
+        bool ShouldIgnore,
+        uint? PngFmtId,
+        bool HasText,
+        bool HasImage);
+
+    private static OpenClipboardMetadata InspectOpenClipboard()
+    {
+        List<string> formatNames = [];
+        uint? canIncludeFmtId = null;
+        uint? pngFmtId = null;
+        bool hasText = false;
+        bool hasImage = false;
+        bool sawExcludeMarker = false;
+
+        char[] nameBuffer = new char[256];
+        uint fmt = Win32Interop.EnumClipboardFormats(0);
+        while (fmt != 0)
+        {
+            string? name = ResolveClipboardFormatName(fmt, nameBuffer);
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                formatNames.Add(name);
+                if (string.Equals(name, ClipboardFormatFilter.ExcludeFromMonitorFormat, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, ClipboardFormatFilter.ClipboardViewerIgnoreFormat, StringComparison.OrdinalIgnoreCase))
+                {
+                    sawExcludeMarker = true;
+                }
+                else if (string.Equals(name, ClipboardFormatFilter.CanIncludeInClipboardHistoryFormat, StringComparison.OrdinalIgnoreCase))
+                {
+                    canIncludeFmtId = fmt;
+                }
+                else if (string.Equals(name, "PNG", StringComparison.OrdinalIgnoreCase))
+                {
+                    pngFmtId = fmt;
+                    hasImage = true;
+                }
+            }
+
+            if (fmt is Win32Interop.CF_UNICODETEXT or Win32Interop.CF_TEXT)
+            {
+                hasText = true;
+            }
+            else if (fmt is Win32Interop.CF_BITMAP or Win32Interop.CF_DIB or Win32Interop.CF_DIBV5)
+            {
+                hasImage = true;
+            }
+
+            fmt = Win32Interop.EnumClipboardFormats(fmt);
+        }
+
+        int? canIncludeFlag = null;
+        if (!sawExcludeMarker && canIncludeFmtId.HasValue)
+        {
+            canIncludeFlag = ReadDwordClipboardValue(canIncludeFmtId.Value);
+        }
+
+        bool shouldIgnore = ClipboardFormatFilter.ShouldIgnore(formatNames, canIncludeFlag);
+        return new OpenClipboardMetadata(formatNames, canIncludeFlag, shouldIgnore, pngFmtId, hasText, hasImage);
+    }
+
     private static (bool Opened, ClipboardCapturedPayload? Payload) TryReadClipboardSafely(nint hwnd)
     {
         if (!Win32Interop.OpenClipboard(hwnd))
@@ -468,106 +547,78 @@ internal sealed class ClipboardWatcherService : IDisposable
             return (false, null);
         }
 
-        bool needsWpfBitmapFallback = false;
-        ClipboardCapturedPayload? directPayload = null;
+        uint seqBefore;
+        OpenClipboardMetadata meta;
 
         try
         {
-            List<string> formatNames = [];
-            uint? canIncludeFmtId = null;
-            uint? pngFmtId = null;
-            bool hasText = false;
-            bool hasImage = false;
-            bool sawExcludeMarker = false;
+            seqBefore = Win32Interop.GetClipboardSequenceNumber();
+            meta = InspectOpenClipboard();
 
-            char[] nameBuffer = new char[256];
-            uint fmt = Win32Interop.EnumClipboardFormats(0);
-            while (fmt != 0)
-            {
-                string? name = ResolveClipboardFormatName(fmt, nameBuffer);
-                if (!string.IsNullOrWhiteSpace(name))
-                {
-                    formatNames.Add(name);
-                    if (string.Equals(name, ClipboardFormatFilter.ExcludeFromMonitorFormat, StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(name, ClipboardFormatFilter.ClipboardViewerIgnoreFormat, StringComparison.OrdinalIgnoreCase))
-                    {
-                        sawExcludeMarker = true;
-                    }
-                    else if (string.Equals(name, ClipboardFormatFilter.CanIncludeInClipboardHistoryFormat, StringComparison.OrdinalIgnoreCase))
-                    {
-                        canIncludeFmtId = fmt;
-                    }
-                    else if (string.Equals(name, "PNG", StringComparison.OrdinalIgnoreCase))
-                    {
-                        pngFmtId = fmt;
-                        hasImage = true;
-                    }
-                }
-
-                if (fmt is Win32Interop.CF_UNICODETEXT or Win32Interop.CF_TEXT)
-                {
-                    hasText = true;
-                }
-                else if (fmt is Win32Interop.CF_BITMAP or Win32Interop.CF_DIB or Win32Interop.CF_DIBV5)
-                {
-                    hasImage = true;
-                }
-
-                fmt = Win32Interop.EnumClipboardFormats(fmt);
-            }
-
-            // Evaluate exclusion formats BEFORE reading any text or image payload!
-            int? canIncludeFlag = null;
-            if (!sawExcludeMarker && canIncludeFmtId.HasValue)
-            {
-                canIncludeFlag = ReadDwordClipboardValue(canIncludeFmtId.Value);
-            }
-
-            if (ClipboardFormatFilter.ShouldIgnore(formatNames, canIncludeFlag))
+            // Evaluate exclusion formats BEFORE reading any text or image payload.
+            if (meta.ShouldIgnore)
             {
                 return (true, null);
             }
 
-            if (hasText)
+            if (meta.HasText)
             {
                 string? text = ReadUnicodeTextFromOpenClipboard();
-                if (!string.IsNullOrEmpty(text))
+                if (ShouldSelectTextPayload(text, meta.HasImage))
                 {
-                    directPayload = new ClipboardCapturedPayload(formatNames, canIncludeFlag, text, null);
-                }
-            }
-            else if (hasImage)
-            {
-                byte[]? pngBytes = pngFmtId.HasValue ? ReadRawBytesFromOpenClipboard(pngFmtId.Value, MaxImageBytes) : null;
-                if (pngBytes is { Length: > 0 })
-                {
-                    directPayload = new ClipboardCapturedPayload(formatNames, canIncludeFlag, null, pngBytes);
-                }
-                else
-                {
-                    needsWpfBitmapFallback = true;
+                    return (true, new ClipboardCapturedPayload(meta.FormatNames, meta.CanIncludeFlag, text, null));
                 }
             }
 
-            if (!needsWpfBitmapFallback)
+            if (!meta.HasImage)
             {
-                return (true, directPayload);
+                return (true, null);
             }
 
-            byte[]? fallbackBytes = null;
-            // Close Win32 clipboard before invoking WPF Clipboard.GetImage fallback.
-            _ = Win32Interop.CloseClipboard();
-            fallbackBytes = TryReadWpfBitmapAsPngBytes();
-            return (true, fallbackBytes is { Length: > 0 }
-                ? new ClipboardCapturedPayload(formatNames, canIncludeFlag, null, fallbackBytes)
-                : null);
+            byte[]? pngBytes = meta.PngFmtId.HasValue ? ReadRawBytesFromOpenClipboard(meta.PngFmtId.Value, MaxImageBytes) : null;
+            if (pngBytes is { Length: > 0 })
+            {
+                return (true, new ClipboardCapturedPayload(meta.FormatNames, meta.CanIncludeFlag, null, pngBytes));
+            }
         }
         finally
         {
-            if (!needsWpfBitmapFallback)
+            _ = Win32Interop.CloseClipboard();
+        }
+
+        // Win32 clipboard must be closed before invoking WPF Clipboard.GetImage fallback;
+        // re-check sequence number and exclusion markers afterwards to eliminate TOCTOU races.
+        byte[]? fallbackBytes = TryReadWpfBitmapAsPngBytes();
+        if (fallbackBytes is null || fallbackBytes.Length == 0)
+        {
+            return (true, null);
+        }
+
+        uint seqAfterRead = Win32Interop.GetClipboardSequenceNumber();
+        if (seqBefore == 0 || seqAfterRead != seqBefore)
+        {
+            return (true, null);
+        }
+
+        if (!Win32Interop.OpenClipboard(hwnd))
+        {
+            return (false, null);
+        }
+
+        try
+        {
+            uint seqWhileReopened = Win32Interop.GetClipboardSequenceNumber();
+            OpenClipboardMetadata afterMeta = InspectOpenClipboard();
+            if (!ShouldAcceptFallbackBitmap(seqBefore, seqWhileReopened, afterMeta.ShouldIgnore))
             {
-                _ = Win32Interop.CloseClipboard();
+                return (true, null);
             }
+
+            return (true, new ClipboardCapturedPayload(meta.FormatNames, meta.CanIncludeFlag, null, fallbackBytes));
+        }
+        finally
+        {
+            _ = Win32Interop.CloseClipboard();
         }
     }
 
@@ -645,13 +696,29 @@ internal sealed class ClipboardWatcherService : IDisposable
 
         try
         {
-            int maxChars = (int)(sizeBytes / 2);
-            return Marshal.PtrToStringUni(ptr, maxChars)?.TrimEnd('\0');
+            return ReadNullTerminatedUnicode(ptr, sizeBytes);
         }
         finally
         {
             _ = Win32Interop.GlobalUnlock(handle);
         }
+    }
+
+    internal static string? ReadNullTerminatedUnicode(nint ptr, nuint sizeBytes)
+    {
+        if (ptr == 0 || sizeBytes < 2)
+        {
+            return null;
+        }
+
+        int maxChars = (int)Math.Min(sizeBytes / 2, MaxTextBytes / 2);
+        int length = 0;
+        while (length < maxChars && Marshal.ReadInt16(ptr, length * 2) != 0)
+        {
+            length++;
+        }
+
+        return length == 0 ? string.Empty : Marshal.PtrToStringUni(ptr, length);
     }
 
     private static byte[]? ReadRawBytesFromOpenClipboard(uint formatId, int maxBytes)
