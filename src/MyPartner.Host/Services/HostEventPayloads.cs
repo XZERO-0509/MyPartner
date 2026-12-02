@@ -15,7 +15,8 @@ internal sealed record MediaStatePayload(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? AccentColor,
     double PositionSec,
-    double DurationSec);
+    double DurationSec,
+    bool IsMusic = true);
 
 /// <summary>
 /// A single synced or plain lyric line emitted in <c>media:lyrics</c>.

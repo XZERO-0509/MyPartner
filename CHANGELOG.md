@@ -2,6 +2,13 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [1.0.5.0] - 2026-12-02
+### Fixed
+- **Start Menu & Taskbar Icon Visibility (`Register-SparsePackage.ps1` & `Assets`):** Granted read access for Windows AppContainer (`*S-1-15-2-1` / `ALL APPLICATION PACKAGES`) on `packaging\` and `Assets\` during package registration, removed un-indexed loose `targetsize-*` PNGs, and re-cropped icons edge-to-edge without outer dark padding.
+- **Music-Only Lyrics Filtering (`MediaContentClassifier`, `MediaSessionService`, `LiveTab`, `CompactView`):** Synced lyrics lookup and UI are now restricted strictly to audio music playback — Netflix, Disney+, Prime Video, episode/season titles, long videos (>20m), video playback types, and non-music sessions (such as Riot Client) no longer trigger or show lyrics.
+### Added
+- Unit tests in `MediaContentClassifierTests.cs` and `IslandComponents.test.tsx` verifying Netflix/video exclusion from lyrics.
+
 ## [1.0.4.0] - 2026-12-02
 ### Fixed
 - **Scroll wheel no longer hijacks system volume (`LiveTab` & `CompactView`):** Removed accidental mouse-wheel volume stepping (`stepVolumeByWheel`) from the Now Playing card, lyrics pane, and compact pill so scrolling lyrics or hovering over the Dynamic Island never unintentionally raises or lowers Windows volume.

@@ -44,6 +44,15 @@ if ($existingPkg) {
     $existingPkg | Remove-AppxPackage
 }
 
+# Ensure Windows Start Menu / Search AppContainer host (ALL APPLICATION PACKAGES, S-1-15-2-1)
+# can read packaging assets and ExternalLocation outputs under user profile folders.
+$manifestDir = Split-Path -Parent (Resolve-Path -LiteralPath $ManifestPath).Path
+& icacls $manifestDir /grant "*S-1-15-2-1:(OI)(CI)(RX)" /T /C /Q | Out-Null
+$externalAssetsDir = Join-Path $resolvedExternalLocation "Assets"
+if (Test-Path -LiteralPath $externalAssetsDir) {
+    & icacls $externalAssetsDir /grant "*S-1-15-2-1:(OI)(CI)(RX)" /T /C /Q | Out-Null
+}
+
 if (-not [string]::IsNullOrWhiteSpace($PackagePath)) {
     $resolvedPkg = (Resolve-Path -LiteralPath $PackagePath).Path
     Add-AppxPackage -Path $resolvedPkg -ExternalLocation $resolvedExternalLocation

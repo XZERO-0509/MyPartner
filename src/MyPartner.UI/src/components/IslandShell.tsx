@@ -174,6 +174,7 @@ export function IslandShell() {
       let activeLyricText: string | null = null;
       if (
         settings.lyricsEnabled &&
+        media?.isMusic !== false &&
         mediaLyrics?.status === 'ready' &&
         mediaLyrics.isSynced &&
         media?.status === 'playing'

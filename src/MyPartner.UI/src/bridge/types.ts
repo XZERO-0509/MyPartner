@@ -220,6 +220,7 @@ export interface MediaStatePayload {
   accentColor?: string | null;
   positionSec: number;
   durationSec: number;
+  isMusic?: boolean;
 }
 
 export interface MediaLyricLine {

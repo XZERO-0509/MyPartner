@@ -46,6 +46,7 @@ export function LiveTab() {
 
   const accent = useResolvedMediaAccent(media);
   const isPlaying = media?.status === 'playing';
+  const showLyricsFeature = lyricsEnabled && media?.isMusic !== false;
   const durationSec = Math.max(0, media?.durationSec ?? 0);
   const basePositionSec = Math.min(durationSec || Number.MAX_SAFE_INTEGER, Math.max(0, media?.positionSec ?? 0));
 
@@ -131,7 +132,7 @@ export function LiveTab() {
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {lyricsEnabled && (
+                {showLyricsFeature && (
                   <button
                     type="button"
                     aria-label="Toggle synced lyrics"
@@ -207,7 +208,7 @@ export function LiveTab() {
               </button>
             </div>
 
-            {lyricsEnabled && showLyrics && (
+            {showLyricsFeature && showLyrics && (
               <div
                 data-testid="live-lyrics-pane"
                 className="rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 max-h-[144px] overflow-y-auto island-scroll"

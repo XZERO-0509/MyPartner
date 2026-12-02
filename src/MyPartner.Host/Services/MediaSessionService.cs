@@ -4,7 +4,9 @@ using System.Security.Cryptography;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using MyPartner.Core.Bridge;
+using MyPartner.Core.Media;
 using MyPartner.Core.Security;
+using Windows.Media;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
 
@@ -720,6 +722,21 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
                 status,
                 DateTimeOffset.UtcNow);
 
+            MediaPlaybackKind playbackKind = props?.PlaybackType switch
+            {
+                MediaPlaybackType.Music => MediaPlaybackKind.Music,
+                MediaPlaybackType.Video => MediaPlaybackKind.Video,
+                MediaPlaybackType.Image => MediaPlaybackKind.Image,
+                _ => MediaPlaybackKind.Unknown,
+            };
+            bool isMusic = MediaContentClassifier.IsMusicForLyrics(
+                session.SourceAppUserModelId,
+                playbackKind,
+                title,
+                artist,
+                albumTitle,
+                durSec);
+
             var nextPayload = new MediaStatePayload(
                 Status: status,
                 Title: title,
@@ -728,7 +745,8 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
                 AlbumArtDataUrl: artDataUrl,
                 AccentColor: accentColor ?? DefaultAccentColor,
                 PositionSec: posSec,
-                DurationSec: durSec);
+                DurationSec: durSec,
+                IsMusic: isMusic);
 
             bool shouldEmit;
             lock (_stateLock)
@@ -750,11 +768,11 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
                 SafePushMediaState(nextPayload);
             }
 
-            if (_moduleEnabled && !string.IsNullOrWhiteSpace(title))
+            if (_moduleEnabled && isMusic && !string.IsNullOrWhiteSpace(title))
             {
                 _lyricsService?.RequestLyricsForTrack(trackKey, title, artist, albumTitle, durSec);
             }
-            else if (string.IsNullOrWhiteSpace(title))
+            else
             {
                 _lyricsService?.Clear();
             }

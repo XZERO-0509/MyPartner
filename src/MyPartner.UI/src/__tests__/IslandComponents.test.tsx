@@ -1376,6 +1376,29 @@ describe('Dynamic Island UI Components', () => {
     compact.unmount();
   });
 
+  it('hides lyrics toggle and pane when non-music video such as Netflix is playing', () => {
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'media:state',
+        payload: {
+          status: 'playing',
+          title: 'Stranger Things',
+          artist: 'Netflix',
+          positionSec: 45,
+          durationSec: 2800,
+          isMusic: false,
+        },
+      });
+      islandStore.getState().expand('live');
+    });
+
+    const { unmount } = render(<IslandShell />);
+    expect(screen.getByText('Stranger Things')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /toggle synced lyrics/i })).toBeNull();
+    expect(screen.queryByTestId('live-lyrics-pane')).toBeNull();
+    unmount();
+  });
+
   it('contains zero unsafe DOM sinks across all UI source files', () => {
     const currentDir = dirname(fileURLToPath(import.meta.url));
     const srcRoot = resolve(currentDir, '..');
