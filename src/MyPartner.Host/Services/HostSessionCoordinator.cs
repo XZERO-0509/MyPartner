@@ -15,7 +15,7 @@ internal enum HostOriginWindow
 
 /// <summary>
 /// Coordinates WebView IPC dispatch, live settings/data synchronization between Island and Settings windows,
-/// and HostInternal file-drop registration onto the File Shelf.
+/// serialized SQLite access, and HostInternal file-drop registration onto the File Shelf.
 /// </summary>
 internal sealed class HostSessionCoordinator
 {
@@ -26,6 +26,10 @@ internal sealed class HostSessionCoordinator
     private readonly Action<string, object> _pushToSettings;
     private readonly Func<IReadOnlyList<DisplayMonitorInfo>> _getMonitors;
     private readonly Action<HostSettingsSnapshot> _onSettingsChanged;
+    private readonly SemaphoreSlim? _dbGate;
+    private readonly Action<string, bool>? _onPomodoroLogged;
+    private readonly Action? _onScheduleDataChanged;
+    private readonly Func<IReadOnlyList<HostLiveActivityPayload>>? _getHostActivities;
 
     public HostSessionCoordinator(
         HostCommandDispatcher dispatcher,
@@ -34,7 +38,11 @@ internal sealed class HostSessionCoordinator
         Action<string, object> pushToIsland,
         Action<string, object> pushToSettings,
         Func<IReadOnlyList<DisplayMonitorInfo>> getMonitors,
-        Action<HostSettingsSnapshot> onSettingsChanged)
+        Action<HostSettingsSnapshot> onSettingsChanged,
+        SemaphoreSlim? dbGate = null,
+        Action<string, bool>? onPomodoroLogged = null,
+        Action? onScheduleDataChanged = null,
+        Func<IReadOnlyList<HostLiveActivityPayload>>? getHostActivities = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _settingsRepository = settingsRepository ?? throw new ArgumentNullException(nameof(settingsRepository));
@@ -43,30 +51,17 @@ internal sealed class HostSessionCoordinator
         _pushToSettings = pushToSettings ?? throw new ArgumentNullException(nameof(pushToSettings));
         _getMonitors = getMonitors ?? throw new ArgumentNullException(nameof(getMonitors));
         _onSettingsChanged = onSettingsChanged ?? throw new ArgumentNullException(nameof(onSettingsChanged));
+        _dbGate = dbGate;
+        _onPomodoroLogged = onPomodoroLogged;
+        _onScheduleDataChanged = onScheduleDataChanged;
+        _getHostActivities = getHostActivities;
     }
 
-    public async Task<HostSettingsSnapshot> LoadSettingsAsync(CancellationToken cancellationToken = default)
-    {
-        IReadOnlyDictionary<string, JsonElement> raw = await _settingsRepository.GetAllAsync(cancellationToken).ConfigureAwait(false);
-        return HostSettingsSnapshot.FromDictionary(raw);
-    }
+    public Task<HostSettingsSnapshot> LoadSettingsAsync(CancellationToken cancellationToken = default) =>
+        RunWithDbGateAsync(() => LoadSettingsCoreAsync(cancellationToken), cancellationToken);
 
-    public async Task<object> BuildBootstrapPayloadAsync(CancellationToken cancellationToken = default)
-    {
-        HostSettingsSnapshot settings = await LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<DisplayMonitorInfo> monitors = _getMonitors();
-        IReadOnlyList<FileShelfItem> shelfItems = await _shelfClipboardRepository.ListShelfItemsAsync(cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<ClipboardEntry> clipboardEntries = await _shelfClipboardRepository.ListClipboardEntriesAsync(cancellationToken).ConfigureAwait(false);
-
-        return new
-        {
-            settings,
-            monitors = monitors.Select(static m => m.ToBridgeDescriptor()).ToArray(),
-            activities = Array.Empty<object>(),
-            shelfItems,
-            clipboardEntries,
-        };
-    }
+    public Task<object> BuildBootstrapPayloadAsync(CancellationToken cancellationToken = default) =>
+        RunWithDbGateAsync(() => BuildBootstrapPayloadCoreAsync(cancellationToken), cancellationToken);
 
     public async Task<BridgeResponse> HandleWebMessageAsync(
         string rawJson,
@@ -78,29 +73,91 @@ internal sealed class HostSessionCoordinator
             return BridgeResponse.Failure(null, "bridge:error", "invalid_envelope", error ?? "Invalid bridge message.");
         }
 
-        BridgeResponse response = await _dispatcher.DispatchAsync(envelope, CommandSource.WebViewUi, cancellationToken).ConfigureAwait(false);
-        if (!response.Ok)
+        return await RunWithDbGateAsync(async () =>
         {
-            return response;
-        }
+            BridgeResponse response = await _dispatcher.DispatchAsync(envelope, CommandSource.WebViewUi, cancellationToken).ConfigureAwait(false);
+            if (!response.Ok)
+            {
+                return response;
+            }
 
-        await HandlePostDispatchSyncAsync(envelope, response, originWindow, cancellationToken).ConfigureAwait(false);
-        return response;
+            await HandlePostDispatchSyncAsync(envelope, response, originWindow, cancellationToken).ConfigureAwait(false);
+            return response;
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Validates dropped OS file paths and pins each valid local file to the File Shelf
     /// strictly via <see cref="CommandSource.HostInternal"/>.
     /// </summary>
-    public async Task<int> HandleDroppedFilesAsync(
+    public Task<int> HandleDroppedFilesAsync(
         IEnumerable<string>? filePaths,
         CancellationToken cancellationToken = default)
     {
         if (filePaths is null)
         {
-            return 0;
+            return Task.FromResult(0);
         }
 
+        return RunWithDbGateAsync(() => HandleDroppedFilesCoreAsync(filePaths, cancellationToken), cancellationToken);
+    }
+
+    public Task TogglePrivacyModeFromHostAsync(bool? explicitEnabled = null, CancellationToken cancellationToken = default) =>
+        RunWithDbGateAsync(async () =>
+        {
+            HostSettingsSnapshot current = await LoadSettingsCoreAsync(cancellationToken).ConfigureAwait(false);
+            bool next = explicitEnabled ?? !current.PrivacyMode;
+            await PersistSettingAndBroadcastCommandCoreAsync(
+                key: "privacyMode",
+                value: next,
+                commandName: "setPrivacyMode",
+                enabled: next,
+                cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
+
+    public Task ToggleDndFromHostAsync(bool? explicitEnabled = null, CancellationToken cancellationToken = default) =>
+        RunWithDbGateAsync(async () =>
+        {
+            HostSettingsSnapshot current = await LoadSettingsCoreAsync(cancellationToken).ConfigureAwait(false);
+            bool next = explicitEnabled ?? !current.DndMode;
+            await PersistSettingAndBroadcastCommandCoreAsync(
+                key: "dndMode",
+                value: next,
+                commandName: "setDnd",
+                enabled: next,
+                cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
+
+    private async Task<HostSettingsSnapshot> LoadSettingsCoreAsync(CancellationToken cancellationToken)
+    {
+        IReadOnlyDictionary<string, JsonElement> raw = await _settingsRepository.GetAllAsync(cancellationToken).ConfigureAwait(false);
+        return HostSettingsSnapshot.FromDictionary(raw);
+    }
+
+    private async Task<object> BuildBootstrapPayloadCoreAsync(CancellationToken cancellationToken)
+    {
+        HostSettingsSnapshot settings = await LoadSettingsCoreAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<DisplayMonitorInfo> monitors = _getMonitors();
+        IReadOnlyList<FileShelfItem> shelfItems = await _shelfClipboardRepository.ListShelfItemsAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ClipboardEntry> clipboardEntries = await _shelfClipboardRepository.ListClipboardEntriesAsync(cancellationToken).ConfigureAwait(false);
+        object activities = _getHostActivities?.Invoke() is { Count: > 0 } hostActs
+            ? hostActs
+            : Array.Empty<object>();
+
+        return new
+        {
+            settings,
+            monitors = monitors.Select(static m => m.ToBridgeDescriptor()).ToArray(),
+            activities,
+            shelfItems,
+            clipboardEntries,
+        };
+    }
+
+    private async Task<int> HandleDroppedFilesCoreAsync(
+        IEnumerable<string> filePaths,
+        CancellationToken cancellationToken)
+    {
         int addedCount = 0;
         foreach (string rawPath in filePaths)
         {
@@ -140,31 +197,7 @@ internal sealed class HostSessionCoordinator
         return addedCount;
     }
 
-    public async Task TogglePrivacyModeFromHostAsync(bool? explicitEnabled = null, CancellationToken cancellationToken = default)
-    {
-        HostSettingsSnapshot current = await LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
-        bool next = explicitEnabled ?? !current.PrivacyMode;
-        await PersistSettingAndBroadcastCommandAsync(
-            key: "privacyMode",
-            value: next,
-            commandName: "setPrivacyMode",
-            enabled: next,
-            cancellationToken).ConfigureAwait(false);
-    }
-
-    public async Task ToggleDndFromHostAsync(bool? explicitEnabled = null, CancellationToken cancellationToken = default)
-    {
-        HostSettingsSnapshot current = await LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
-        bool next = explicitEnabled ?? !current.DndMode;
-        await PersistSettingAndBroadcastCommandAsync(
-            key: "dndMode",
-            value: next,
-            commandName: "setDnd",
-            enabled: next,
-            cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task PersistSettingAndBroadcastCommandAsync(
+    private async Task PersistSettingAndBroadcastCommandCoreAsync(
         string key,
         bool value,
         string commandName,
@@ -174,7 +207,7 @@ internal sealed class HostSessionCoordinator
         using JsonDocument doc = JsonDocument.Parse(value ? "true" : "false");
         await _settingsRepository.SetAsync(key, doc.RootElement.Clone(), cancellationToken).ConfigureAwait(false);
 
-        HostSettingsSnapshot updated = await LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
+        HostSettingsSnapshot updated = await LoadSettingsCoreAsync(cancellationToken).ConfigureAwait(false);
         _onSettingsChanged(updated);
 
         var cmdPayload = new { command = commandName, enabled };
@@ -197,11 +230,11 @@ internal sealed class HostSessionCoordinator
 
                 if (entity == "settings" && action is "set" or "delete")
                 {
-                    await BroadcastSettingsUpdateAsync(originWindow, cancellationToken).ConfigureAwait(false);
+                    await BroadcastSettingsUpdateCoreAsync(originWindow, cancellationToken).ConfigureAwait(false);
                 }
                 else if (entity == "settings" && action == "getAll" && originWindow == HostOriginWindow.Settings)
                 {
-                    object bootstrap = await BuildBootstrapPayloadAsync(cancellationToken).ConfigureAwait(false);
+                    object bootstrap = await BuildBootstrapPayloadCoreAsync(cancellationToken).ConfigureAwait(false);
                     _pushToSettings("app:bootstrap", bootstrap);
                 }
                 else if (entity == "shelf" && action == "add")
@@ -209,7 +242,24 @@ internal sealed class HostSessionCoordinator
                     IReadOnlyList<FileShelfItem> items = await _shelfClipboardRepository.ListShelfItemsAsync(cancellationToken).ConfigureAwait(false);
                     _pushToIsland("shelf:updated", new { items });
                 }
+                else if (entity == "pomodoro" && action is "log" or "create")
+                {
+                    string phase = TryReadString(envelope.Payload, "phase") ?? "focus";
+                    bool completed = envelope.Payload.TryGetProperty("completed", out JsonElement compElem) &&
+                                     compElem.ValueKind == JsonValueKind.True;
+                    _onPomodoroLogged?.Invoke(phase, completed);
+                }
+                else if ((entity is "timerAlarm" or "timersAlarms" or "calendar") &&
+                         action is "create" or "update" or "upsert" or "delete")
+                {
+                    _onScheduleDataChanged?.Invoke();
+                }
 
+                break;
+            }
+            case "calendar:importIcs":
+            {
+                _onScheduleDataChanged?.Invoke();
                 break;
             }
             case "app:setStartup":
@@ -217,7 +267,7 @@ internal sealed class HostSessionCoordinator
                 bool applied = ExtractBoolResult(response.Data, "enabled", fallback: false);
                 using JsonDocument doc = JsonDocument.Parse(applied ? "true" : "false");
                 await _settingsRepository.SetAsync("startupEnabled", doc.RootElement.Clone(), cancellationToken).ConfigureAwait(false);
-                await BroadcastSettingsUpdateAsync(originWindow, cancellationToken).ConfigureAwait(false);
+                await BroadcastSettingsUpdateCoreAsync(originWindow, cancellationToken).ConfigureAwait(false);
                 break;
             }
             case "app:importBackup":
@@ -227,10 +277,11 @@ internal sealed class HostSessionCoordinator
                     return;
                 }
 
-                HostSettingsSnapshot snapshot = await LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
+                HostSettingsSnapshot snapshot = await LoadSettingsCoreAsync(cancellationToken).ConfigureAwait(false);
                 _onSettingsChanged(snapshot);
+                _onScheduleDataChanged?.Invoke();
 
-                object fullBootstrap = await BuildBootstrapPayloadAsync(cancellationToken).ConfigureAwait(false);
+                object fullBootstrap = await BuildBootstrapPayloadCoreAsync(cancellationToken).ConfigureAwait(false);
                 _pushToIsland("app:bootstrap", fullBootstrap);
                 _pushToSettings("app:bootstrap", fullBootstrap);
                 break;
@@ -250,9 +301,9 @@ internal sealed class HostSessionCoordinator
         }
     }
 
-    private async Task BroadcastSettingsUpdateAsync(HostOriginWindow originWindow, CancellationToken cancellationToken)
+    private async Task BroadcastSettingsUpdateCoreAsync(HostOriginWindow originWindow, CancellationToken cancellationToken)
     {
-        HostSettingsSnapshot snapshot = await LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
+        HostSettingsSnapshot snapshot = await LoadSettingsCoreAsync(cancellationToken).ConfigureAwait(false);
         _onSettingsChanged(snapshot);
 
         var monitors = _getMonitors().Select(static m => m.ToBridgeDescriptor()).ToArray();
@@ -262,6 +313,43 @@ internal sealed class HostSessionCoordinator
         if (originWindow != HostOriginWindow.Settings)
         {
             _pushToSettings("app:bootstrap", payload);
+        }
+    }
+
+    private async Task<T> RunWithDbGateAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken)
+    {
+        if (_dbGate is null)
+        {
+            return await operation().ConfigureAwait(false);
+        }
+
+        await _dbGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await operation().ConfigureAwait(false);
+        }
+        finally
+        {
+            _dbGate.Release();
+        }
+    }
+
+    private async Task RunWithDbGateAsync(Func<Task> operation, CancellationToken cancellationToken)
+    {
+        if (_dbGate is null)
+        {
+            await operation().ConfigureAwait(false);
+            return;
+        }
+
+        await _dbGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await operation().ConfigureAwait(false);
+        }
+        finally
+        {
+            _dbGate.Release();
         }
     }
 

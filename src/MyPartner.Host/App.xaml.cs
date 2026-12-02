@@ -31,6 +31,7 @@ public partial class App : WpfApplication
     private bool _ownsMutex;
 
     private SqliteConnection? _dbConnection;
+    private readonly SemaphoreSlim _dbGate = new(1, 1);
     private CoreWebView2Environment? _webViewEnvironment;
     private HostSessionCoordinator? _coordinator;
     private IslandWindow? _islandWindow;
@@ -42,6 +43,11 @@ public partial class App : WpfApplication
     private AudioBrightnessService? _audioBrightnessService;
     private SystemStatusService? _systemStatusService;
     private PrivacyIndicatorService? _privacyIndicatorService;
+    private ClipboardWatcherService? _clipboardWatcherService;
+    private FileShelfService? _fileShelfService;
+    private NotificationBridgeService? _notificationBridgeService;
+    private SchedulerService? _schedulerService;
+    private StartupTaskService? _startupTaskService;
 
     private IReadOnlyList<DisplayMonitorInfo> _monitors = [];
     private DisplayMonitorInfo? _targetMonitor;
@@ -109,6 +115,15 @@ public partial class App : WpfApplication
         _privacyIndicatorService?.Dispose();
         _privacyIndicatorService = null;
 
+        _schedulerService?.Dispose();
+        _schedulerService = null;
+
+        _notificationBridgeService?.Dispose();
+        _notificationBridgeService = null;
+
+        _clipboardWatcherService?.Dispose();
+        _clipboardWatcherService = null;
+
         _fullscreenDetector?.Dispose();
         _fullscreenDetector = null;
 
@@ -123,6 +138,8 @@ public partial class App : WpfApplication
 
         _dbConnection?.Dispose();
         _dbConnection = null;
+
+        _dbGate.Dispose();
 
         if (_singleInstanceMutex is not null)
         {
@@ -174,6 +191,26 @@ public partial class App : WpfApplication
         var shelfClipboardRepo = new ShelfClipboardRepository(_dbConnection, storagePaths.ClipboardImagesDir);
         var backupService = new BackupService(_dbConnection);
 
+        _startupTaskService = new StartupTaskService();
+        _clipboardWatcherService = new ClipboardWatcherService(
+            shelfClipboardRepo,
+            storagePaths.ClipboardImagesDir,
+            PostToIslandSafely,
+            Dispatcher,
+            _dbGate);
+        _fileShelfService = new FileShelfService(
+            shelfClipboardRepo,
+            Dispatcher,
+            getDialogOwner: GetActiveDialogOwner,
+            getDragSource: () => _islandWindow,
+            dbGate: _dbGate);
+        _notificationBridgeService = new NotificationBridgeService(PostToIslandSafely);
+        _schedulerService = new SchedulerService(
+            productivityRepo,
+            calendarRepo,
+            PostToIslandSafely,
+            dbGate: _dbGate);
+
         var systemActions = new HostSystemActions(
             Dispatcher,
             setHitRects: HandleSetHitRects,
@@ -181,7 +218,9 @@ public partial class App : WpfApplication
             releaseFocus: () => _islandWindow?.ReleaseFocus(),
             openSettingsWindowAsync: OpenOrFocusSettingsWindowAsync,
             getDialogOwner: GetActiveDialogOwner,
-            getDragSource: () => _islandWindow);
+            startupTaskService: _startupTaskService,
+            onBeforeClipboardWrite: () => _clipboardWatcherService?.NotifyHostCopyStarting(),
+            onAfterClipboardWrite: seq => _clipboardWatcherService?.NotifyHostCopyCompleted(seq));
 
         var dispatcher = new HostCommandDispatcher(
             settingsRepo,
@@ -189,7 +228,7 @@ public partial class App : WpfApplication
             calendarRepo,
             shelfClipboardRepo,
             backupService,
-            fileShelfActions: systemActions,
+            fileShelfActions: _fileShelfService,
             systemWindowActions: systemActions,
             clipboardImagesDir: storagePaths.ClipboardImagesDir);
 
@@ -210,7 +249,11 @@ public partial class App : WpfApplication
             pushToIsland: (type, payload) => _islandWindow?.PostPushMessage(type, payload),
             pushToSettings: (type, payload) => _settingsWindow?.PostPushMessage(type, payload),
             getMonitors: () => Volatile.Read(ref _monitors),
-            onSettingsChanged: ApplySettingsToHost);
+            onSettingsChanged: ApplySettingsToHost,
+            dbGate: _dbGate,
+            onPomodoroLogged: (phase, completed) => _schedulerService?.NotifyPomodoroLogged(phase, completed),
+            onScheduleDataChanged: () => _schedulerService?.TriggerImmediateRefresh(),
+            getHostActivities: () => _schedulerService?.GetCurrentActivitiesSnapshot() ?? []);
 
         _currentSettings = await _coordinator.LoadSettingsAsync();
         _targetMonitor = MonitorHelper.SelectTargetMonitor(Volatile.Read(ref _monitors), _currentSettings.TargetMonitorId);
@@ -247,6 +290,9 @@ public partial class App : WpfApplication
         _audioBrightnessService.Start();
         _systemStatusService.Start();
         _privacyIndicatorService.Start();
+        _clipboardWatcherService.Start();
+        _notificationBridgeService.Start();
+        _schedulerService.Start();
         _fullscreenDetector.Start();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
@@ -374,6 +420,10 @@ public partial class App : WpfApplication
         _audioBrightnessService?.SetTargetMonitorHandle(_targetMonitor?.Handle ?? nint.Zero);
         _systemStatusService?.UpdateSettings(settings);
         _privacyIndicatorService?.UpdateSettings(settings);
+        _clipboardWatcherService?.UpdateSettings(settings);
+        _notificationBridgeService?.UpdateSettings(settings);
+        _schedulerService?.UpdateSettings(settings);
+        _schedulerService?.SetVisibilityFlags(_fullscreenDetector?.IsFullscreen == true, _isManuallyHidden);
     }
 
     private void UpdateExcludedHandles()
@@ -403,6 +453,7 @@ public partial class App : WpfApplication
         }
 
         _isSummonedOverFullscreen = false;
+        _schedulerService?.SetVisibilityFlags(isFullscreen, _isManuallyHidden);
         _islandWindow?.SetFullscreenHidden(isFullscreen && _currentSettings.FullscreenAutoHide);
         _islandWindow?.PostPushMessage("fullscreen:state", new { isFullscreen });
     }
@@ -539,6 +590,7 @@ public partial class App : WpfApplication
     private void ToggleManualHideFromHost()
     {
         _isManuallyHidden = !_isManuallyHidden;
+        _schedulerService?.SetVisibilityFlags(_fullscreenDetector?.IsFullscreen == true, _isManuallyHidden);
         _trayIconManager?.UpdateState(_isManuallyHidden, _currentSettings.DndMode, _currentSettings.PrivacyMode);
         _islandWindow?.PostPushMessage("island:command", new { command = "toggleHide" });
     }

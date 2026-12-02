@@ -512,4 +512,5 @@ export type HostPushMessage =
   | { type: 'shelf:dragState'; payload: { isDraggingOverDesktopTop: boolean } }
   | { type: 'shelf:updated'; payload: { items: FileShelfItem[] } }
   | { type: 'clipboard:updated'; payload: { items: ClipboardEntry[] } }
+  | { type: 'activities:updated'; payload: { activities: LiveActivity[] } }
   | { type: 'fullscreen:state'; payload: { isFullscreen: boolean } };

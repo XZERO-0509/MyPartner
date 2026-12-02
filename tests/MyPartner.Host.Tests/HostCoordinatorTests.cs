@@ -172,7 +172,6 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
             () => { },
             () => { },
             () => Task.CompletedTask,
-            () => null,
             () => null);
 
         var dispatcher = new HostCommandDispatcher(
@@ -210,7 +209,6 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
             () => { },
             () => { },
             () => Task.CompletedTask,
-            () => null,
             () => null);
 
         await Assert.ThrowsAsync<ArgumentException>(() =>

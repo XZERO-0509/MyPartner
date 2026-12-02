@@ -18,6 +18,7 @@ internal static class Win32Interop
     internal const uint WS_EX_TOPMOST = 0x00000008;
 
     internal static readonly nint HWND_TOPMOST = new(-1);
+    internal static readonly nint HWND_MESSAGE = new(-3);
 
     internal const uint SWP_NOSIZE = 0x0001;
     internal const uint SWP_NOMOVE = 0x0002;
@@ -27,7 +28,15 @@ internal static class Win32Interop
     internal const uint SWP_SHOWWINDOW = 0x0040;
 
     internal const int WM_HOTKEY = 0x0312;
+    internal const int WM_CLIPBOARDUPDATE = 0x031D;
     internal const int WM_DISPLAYCHANGE = 0x007E;
+
+    internal const uint CF_TEXT = 1;
+    internal const uint CF_BITMAP = 2;
+    internal const uint CF_DIB = 8;
+    internal const uint CF_UNICODETEXT = 13;
+    internal const uint CF_HDROP = 15;
+    internal const uint CF_DIBV5 = 17;
     internal const int WM_DPICHANGED = 0x02E0;
     internal const int WM_KEYDOWN = 0x0100;
     internal const int WM_KEYUP = 0x0101;
@@ -259,6 +268,44 @@ internal static class Win32Interop
     [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool UnregisterHotKey(nint hWnd, int id);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool AddClipboardFormatListener(nint hwnd);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool RemoveClipboardFormatListener(nint hwnd);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    internal static extern uint GetClipboardSequenceNumber();
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool OpenClipboard(nint hWndNewOwner);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool CloseClipboard();
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    internal static extern uint EnumClipboardFormats(uint format);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    internal static extern int GetClipboardFormatNameW(uint format, char[] lpszFormatName, int cchMaxCount);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    internal static extern nint GetClipboardData(uint uFormat);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    internal static extern nint GlobalLock(nint hMem);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GlobalUnlock(nint hMem);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    internal static extern nuint GlobalSize(nint hMem);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

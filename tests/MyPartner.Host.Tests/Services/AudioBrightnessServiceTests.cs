@@ -244,13 +244,18 @@ public sealed class AudioBrightnessServiceTests
     [Fact]
     public async Task StartAndSetTargetMonitorHandle_ProbeOffCallingThreadWithoutBlocking()
     {
+        using var probeEntered = new ManualResetEventSlim(initialState: false);
         using var gate = new ManualResetEventSlim(initialState: false);
         int callingThreadId = Environment.CurrentManagedThreadId;
         int probeThreadId = 0;
         var backend = new BlockingBrightnessBackend(
             readGate: gate,
             writeGate: null,
-            onReadThread: tid => probeThreadId = tid);
+            onReadThread: tid =>
+            {
+                probeThreadId = tid;
+                probeEntered.Set();
+            });
 
         using var service = new AudioBrightnessService(
             pushToIsland: (_, _) => { },
@@ -260,6 +265,7 @@ public sealed class AudioBrightnessServiceTests
         // Start must return immediately without blocking on DDC/CI or WMI read.
         service.Start();
         Assert.False(service.WaitForPendingProbeAsync().IsCompleted);
+        Assert.True(probeEntered.Wait(TimeSpan.FromSeconds(5)));
 
         gate.Set();
         await service.WaitForPendingProbeAsync();
@@ -267,9 +273,11 @@ public sealed class AudioBrightnessServiceTests
         Assert.NotEqual(callingThreadId, probeThreadId);
 
         // Switching to a new monitor handle also probes off-thread without blocking.
+        probeEntered.Reset();
         gate.Reset();
         service.SetTargetMonitorHandle(new nint(42));
         Assert.False(service.WaitForPendingProbeAsync().IsCompleted);
+        Assert.True(probeEntered.Wait(TimeSpan.FromSeconds(5)));
         gate.Set();
         await service.WaitForPendingProbeAsync();
     }

@@ -278,6 +278,50 @@ describe('islandStore state machine', () => {
     expect(store.getState().privacyMode).toBe(true);
   });
 
+  it('merges host activities:updated without overwriting client-owned local or smtc-media activities', () => {
+    const store = createIslandStore();
+    store.getState().applyHostMessage({
+      type: 'media:state',
+      payload: {
+        status: 'playing',
+        title: 'Midnight City',
+        artist: 'M83',
+        positionSec: 12,
+        durationSec: 243,
+      },
+    });
+    store.getState().setActivities([
+      ...store.getState().activities,
+      {
+        id: 'local-pomodoro',
+        kind: 'Pomodoro',
+        title: 'Focus',
+        isActive: true,
+        remainingSeconds: 1200,
+      },
+    ]);
+
+    store.getState().applyHostMessage({
+      type: 'activities:updated',
+      payload: {
+        activities: [
+          {
+            id: 'agenda-10-1',
+            kind: 'Agenda',
+            title: 'Standup',
+            isActive: true,
+            remainingSeconds: 300,
+          },
+        ],
+      },
+    });
+
+    const ids = store.getState().activities.map((a) => a.id);
+    expect(ids).toContain('smtc-media');
+    expect(ids).toContain('local-pomodoro');
+    expect(ids).toContain('agenda-10-1');
+  });
+
   it('guards setTyping to expanded mode, resets typing on fullscreen, and ignores duplicate fullscreen events', () => {
     const sendSpy = vi.fn().mockResolvedValue({ ok: true, type: 'island:requestFocus' });
     const store = createIslandStore({ sendCommand: sendSpy });

@@ -223,6 +223,17 @@ function clampTransientDuration(durationMs: number | undefined, fallbackMs: numb
   return Math.min(MAX_TRANSIENT_DURATION_MS, Math.max(MIN_TRANSIENT_DURATION_MS, raw));
 }
 
+function mergeHostActivities(
+  existing: readonly LiveActivity[],
+  incoming: readonly LiveActivity[],
+): LiveActivity[] {
+  const hostIds = new Set(incoming.map((a) => a.id));
+  const clientOwned = existing.filter(
+    (a) => (a.id === 'smtc-media' || a.id.startsWith('local-')) && !hostIds.has(a.id),
+  );
+  return [...clientOwned, ...incoming];
+}
+
 /**
  * Creates a standalone Zustand store managing Dynamic Island modes, hover/leave debounces,
  * focus/typing guards, interruptible transient HUDs, priority slot cycling, and Privacy Mode.
@@ -626,7 +637,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
               get().updateSettings(p.settings);
             }
             if (p.activities) {
-              get().setActivities(p.activities);
+              get().setActivities(mergeHostActivities(get().activities, p.activities));
             }
             if (p.shelfItems) {
               set({ shelfItems: p.shelfItems });
@@ -701,6 +712,9 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
             break;
           case 'clipboard:updated':
             set({ clipboardEntries: message.payload.items });
+            break;
+          case 'activities:updated':
+            get().setActivities(mergeHostActivities(get().activities, message.payload.activities));
             break;
           case 'fullscreen:state':
             get().setFullscreen(message.payload.isFullscreen);

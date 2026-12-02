@@ -1,0 +1,237 @@
+using System.IO;
+using Microsoft.Data.Sqlite;
+using MyPartner.Core.Repositories;
+using MyPartner.Core.Storage;
+using MyPartner.Host.Services;
+using Xunit;
+
+namespace MyPartner.Host.Tests.Services;
+
+public sealed class SchedulerServiceTests : IAsyncLifetime
+{
+    private string _tempDir = string.Empty;
+    private SqliteConnection _connection = null!;
+    private ProductivityRepository _productivityRepo = null!;
+    private CalendarRepository _calendarRepo = null!;
+
+    public async Task InitializeAsync()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), $"mypartner-sched-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempDir);
+        _connection = await MyPartnerDatabase.InitializeAsync(Path.Combine(_tempDir, "test.db"));
+        _productivityRepo = new ProductivityRepository(_connection);
+        _calendarRepo = new CalendarRepository(_connection);
+    }
+
+    public async Task DisposeAsync()
+    {
+        SqliteConnection.ClearPool(_connection);
+        await _connection.DisposeAsync();
+        if (Directory.Exists(_tempDir))
+        {
+            try
+            {
+                Directory.Delete(_tempDir, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    [Fact]
+    public async Task WellnessNudges_SuppressDuringDndAndFullscreenAndDeferUntilCleared()
+    {
+        DateTimeOffset now = new(2026, 12, 2, 9, 0, 0, TimeSpan.Zero);
+        List<(string Type, object Payload)> pushes = [];
+        List<SchedulerChimeKind> chimes = [];
+
+        using var scheduler = new SchedulerService(
+            _productivityRepo,
+            _calendarRepo,
+            (t, p) => pushes.Add((t, p)),
+            chimePlayer: kind => chimes.Add(kind),
+            utcNowProvider: () => now);
+
+        scheduler.UpdateSettings(HostSettingsSnapshot.Default with
+        {
+            WellnessWaterEnabled = true,
+            WellnessWaterMinutes = 30,
+            WellnessEyeBreakEnabled = false,
+            WellnessStretchEnabled = false,
+            DndMode = false,
+        });
+
+        // Baseline tick initializes wellness clocks without firing immediately.
+        await scheduler.EvaluateTickAsync(now);
+        Assert.Empty(pushes);
+
+        // Advance 31m while in Fullscreen -> suppressed & deferred.
+        now = now.AddMinutes(31);
+        scheduler.SetVisibilityFlags(isFullscreen: true, isManuallyHidden: false);
+        await scheduler.EvaluateTickAsync(now);
+        Assert.DoesNotContain(pushes, p => p.Type == "hud:transient");
+
+        // Exit fullscreen while DND is enabled -> still suppressed & deferred.
+        scheduler.SetVisibilityFlags(isFullscreen: false, isManuallyHidden: false);
+        scheduler.UpdateSettings(HostSettingsSnapshot.Default with
+        {
+            WellnessWaterEnabled = true,
+            WellnessWaterMinutes = 30,
+            WellnessEyeBreakEnabled = false,
+            WellnessStretchEnabled = false,
+            DndMode = true,
+        });
+        await scheduler.EvaluateTickAsync(now.AddSeconds(2));
+        Assert.DoesNotContain(pushes, p => p.Type == "hud:transient");
+
+        // Disable DND -> deferred water nudge fires immediately.
+        scheduler.UpdateSettings(HostSettingsSnapshot.Default with
+        {
+            WellnessWaterEnabled = true,
+            WellnessWaterMinutes = 30,
+            WellnessEyeBreakEnabled = false,
+            WellnessStretchEnabled = false,
+            DndMode = false,
+        });
+        await scheduler.EvaluateTickAsync(now.AddSeconds(4));
+
+        TransientHudPayload waterToast = Assert.IsType<TransientHudPayload>(
+            Assert.Single(pushes, p => p.Type == "hud:transient").Payload);
+        Assert.Equal("wellness", waterToast.Kind);
+        Assert.Contains("Water", waterToast.Title, StringComparison.OrdinalIgnoreCase);
+
+        // Next tick 10s later must NOT re-fire until another 30 minutes pass.
+        pushes.Clear();
+        await scheduler.EvaluateTickAsync(now.AddSeconds(14));
+        Assert.DoesNotContain(pushes, p => p.Type == "hud:transient");
+    }
+
+    [Fact]
+    public async Task CalendarReminders_UpdateLiveAgendaAndFireOncePerOccurrence()
+    {
+        DateTimeOffset now = new(2026, 12, 2, 10, 0, 0, TimeSpan.Zero);
+        List<(string Type, object Payload)> pushes = [];
+        List<SchedulerChimeKind> chimes = [];
+
+        await _calendarRepo.UpsertAsync(new CalendarEvent(
+            Id: 0,
+            Title: "Design Review",
+            Notes: "Room 4B",
+            StartAt: now.AddMinutes(10),
+            EndAt: now.AddMinutes(40),
+            Recurrence: "daily",
+            ReminderMinutes: 15,
+            Source: "local",
+            ExternalUid: null));
+
+        using var scheduler = new SchedulerService(
+            _productivityRepo,
+            _calendarRepo,
+            (t, p) => pushes.Add((t, p)),
+            chimePlayer: kind => chimes.Add(kind),
+            utcNowProvider: () => now);
+
+        // Tick 1: event starts in 10m (within 15m reminder window) -> emits Agenda live activity & 1 reminder transient + chime.
+        await scheduler.EvaluateTickAsync(now);
+
+        Assert.Contains(pushes, p => p.Type == "activities:updated");
+        var activityList = Assert.Single(scheduler.GetCurrentActivitiesSnapshot());
+        Assert.Equal("Agenda", activityList.Kind);
+        Assert.Equal("Design Review", activityList.Title);
+        Assert.Equal(600, activityList.RemainingSeconds);
+
+        Assert.Single(chimes, c => c == SchedulerChimeKind.Reminder);
+        Assert.Single(pushes, p => p.Type == "hud:transient");
+
+        // Tick 2 (1s later): must NOT duplicate reminder chime or transient for same occurrence.
+        pushes.Clear();
+        chimes.Clear();
+        await scheduler.EvaluateTickAsync(now.AddSeconds(1));
+        Assert.Empty(chimes);
+        Assert.DoesNotContain(pushes, p => p.Type == "hud:transient");
+
+        // Next day same occurrence window: fires cleanly for the new occurrence.
+        DateTimeOffset nextDay = now.AddDays(1);
+        await scheduler.EvaluateTickAsync(nextDay);
+        Assert.Single(chimes, c => c == SchedulerChimeKind.Reminder);
+    }
+
+    [Fact]
+    public async Task TimersAlarms_TriggerOnceSupportSnoozeDismissAndHonorFullscreenAudioOnly()
+    {
+        DateTimeOffset now = new(2026, 12, 2, 14, 0, 0, TimeSpan.Zero);
+        List<(string Type, object Payload)> pushes = [];
+        List<SchedulerChimeKind> chimes = [];
+
+        TimerAlarmItem alarm = await _productivityRepo.CreateTimerAlarmAsync(
+            kind: "alarm",
+            label: "Standup Alarm",
+            durationSec: null,
+            targetTime: now.AddSeconds(5),
+            enabled: true);
+
+        using var scheduler = new SchedulerService(
+            _productivityRepo,
+            _calendarRepo,
+            (t, p) => pushes.Add((t, p)),
+            chimePlayer: kind => chimes.Add(kind),
+            utcNowProvider: () => now);
+
+        // Before alarm target time -> not ringing yet.
+        await scheduler.EvaluateTickAsync(now);
+        Assert.Empty(chimes);
+
+        // Trigger while Fullscreen is active -> MUST play audio chime only and suppress visual transient.
+        scheduler.SetVisibilityFlags(isFullscreen: true, isManuallyHidden: false);
+        now = now.AddSeconds(5);
+        await scheduler.EvaluateTickAsync(now);
+
+        Assert.Single(chimes, c => c == SchedulerChimeKind.Alarm);
+        Assert.DoesNotContain(pushes, p => p.Type == "hud:transient");
+        Assert.Contains(scheduler.GetCurrentActivitiesSnapshot(), a => a.Kind == "Alarm" && a.IsActionableAlert == true);
+
+        // Snooze moves TargetTime forward by 5m and clears active ringing alert.
+        await scheduler.SnoozeAlarmAsync(alarm.Id, TimeSpan.FromMinutes(5));
+        TimerAlarmItem? snoozed = await _productivityRepo.GetTimerAlarmAsync(alarm.Id);
+        Assert.NotNull(snoozed);
+        Assert.True(snoozed!.Enabled);
+        Assert.Equal(now.AddMinutes(5), snoozed.TargetTime);
+        Assert.DoesNotContain(scheduler.GetCurrentActivitiesSnapshot(), a => a.Kind == "Alarm");
+
+        // Ring again at +5m (now visible), then Dismiss disables one-shot alarm cleanly.
+        scheduler.SetVisibilityFlags(isFullscreen: false, isManuallyHidden: false);
+        chimes.Clear();
+        now = now.AddMinutes(5);
+        await scheduler.EvaluateTickAsync(now);
+        Assert.Single(chimes, c => c == SchedulerChimeKind.Alarm);
+
+        await scheduler.DismissAlarmAsync(alarm.Id);
+        TimerAlarmItem? dismissed = await _productivityRepo.GetTimerAlarmAsync(alarm.Id);
+        Assert.NotNull(dismissed);
+        Assert.False(dismissed!.Enabled);
+        Assert.DoesNotContain(scheduler.GetCurrentActivitiesSnapshot(), a => a.Kind == "Alarm");
+    }
+
+    [Fact]
+    public void NotifyPomodoroLogged_PlaysGentleChimeOnlyWhenCompletedAndNotDnd()
+    {
+        List<SchedulerChimeKind> chimes = [];
+        using var scheduler = new SchedulerService(
+            _productivityRepo,
+            _calendarRepo,
+            (_, _) => { },
+            chimePlayer: kind => chimes.Add(kind));
+
+        scheduler.NotifyPomodoroLogged("focus", completed: false);
+        Assert.Empty(chimes);
+
+        scheduler.UpdateSettings(HostSettingsSnapshot.Default with { DndMode = true });
+        scheduler.NotifyPomodoroLogged("focus", completed: true);
+        Assert.Empty(chimes);
+
+        scheduler.UpdateSettings(HostSettingsSnapshot.Default with { DndMode = false });
+        scheduler.NotifyPomodoroLogged("focus", completed: true);
+        Assert.Single(chimes, c => c == SchedulerChimeKind.Pomodoro);
+    }
+}

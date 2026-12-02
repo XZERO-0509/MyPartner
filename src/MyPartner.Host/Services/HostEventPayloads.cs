@@ -61,3 +61,22 @@ internal sealed record SystemPulsePayload(
     bool IsCharging,
     double NetUpKbps,
     double NetDownKbps);
+
+/// <summary>
+/// Typed <c>LiveActivity</c> DTO matching <c>LiveActivity</c> in <c>types.ts</c> with PascalCase <c>Kind</c> strings.
+/// </summary>
+internal sealed record HostLiveActivityPayload(
+    string Id,
+    string Kind,
+    string Title,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Subtitle = null,
+    bool IsActive = true,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? IsPaused = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? IsActionableAlert = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    DateTimeOffset? TriggerAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? RemainingSeconds = null);
