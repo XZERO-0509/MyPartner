@@ -187,6 +187,14 @@ public interface IAlarmActions
 }
 
 /// <summary>
+/// Hardened offline PDF &amp; image schedule document scanner returning sanitized event candidates.
+/// </summary>
+public interface IScheduleDocumentScanner
+{
+    Task<MyPartner.Core.Calendar.ScheduleScanResult> PickAndScanAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>
 /// Native window, clipboard, dialog, startup, and external browser actions.
 /// </summary>
 public interface ISystemWindowActions

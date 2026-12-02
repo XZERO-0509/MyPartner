@@ -2,6 +2,15 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [1.1.0.0] - 2026-12-02
+### Added
+- **Hardened 100% Offline PDF & Photo Schedule Scanner (`DocumentScanValidator`, `ScheduleTextExtractor`, `DocumentScheduleScannerService`, `AgendaTab`):**
+  - Scan class timetables, calendars, and event schedules from local `.pdf`, `.png`, `.jpg`, `.jpeg`, `.webp`, or `.bmp` files entirely offline via Windows `PdfDocument` + `OcrEngine`.
+  - **Multi-Layer Security Hardening:** Native OS file picker only (UI cannot pass raw paths), strict symlink/reparse-point rejection, 10 MB photo / 15 MB PDF / 5-page cap, magic-byte header validation (`%PDF-`/image signatures), `ImageSanitizer` EXIF/polyglot stripping before OCR, static bitmap PDF rendering only (zero PDF JS/Action execution), OCR text sanitization stripping `<tags>`, control chars, bidi overrides, and `javascript:`/`data:`/`file:` URIs, plus a mandatory review-with-checkboxes confirmation screen before saving into SQLite.
+### Fixed
+- **Laptop Brightness via Official `System.Management` (`AudioBrightnessService`):** Replaced custom WMI COM vtable interop with `System.Management` `WmiMonitorBrightness` / `WmiMonitorBrightnessMethods` / `ManagementEventWatcher` for reliable laptop backlight detection and slider control.
+- **Zero-Blanking App/Tab Switching (`IslandWindow`, `FullscreenDetector`):** Removed `WS_EX_LAYERED` + `SWP_FRAMECHANGED` window style toggling from click-through state transitions (relying on physical `SetWindowRgn` clipping) and restricted `QUNS_BUSY` fullscreen detection so clicking other apps or browser tabs never briefly hides or flashes the Dynamic Island.
+
 ## [1.0.9.0] - 2026-12-02
 ### Fixed
 - **Laptop Display Brightness Control (`AudioBrightnessService`):** Fixed native WMI COM `VARIANT` marshaling (`[MarshalAs(UnmanagedType.Struct)]`) on `IWbemClassObject.Get/Put/Next` and corrected the WMI property query from `Levels` to `Level` (with non-`Active` fallback), restoring native laptop backlight slider detection and control.

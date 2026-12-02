@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Management;
 using System.Runtime.InteropServices;
 using MyPartner.Core.Bridge;
 using MyPartner.Host.Interop;
@@ -958,238 +959,139 @@ internal sealed class AudioBrightnessService :
     }
 
     /// <summary>
-    /// Native COM <c>IWbemLocator</c> / <c>IWbemServices</c> wrapper for <c>root\wmi</c>
-    /// (<c>WmiMonitorBrightness</c>, <c>WmiMonitorBrightnessMethods</c>, and <c>WmiMonitorBrightnessEvent</c>)
-    /// without external NuGet dependencies.
+    /// Managed <c>System.Management</c> WMI wrapper for <c>root\wmi</c>
+    /// (<c>WmiMonitorBrightness</c>, <c>WmiMonitorBrightnessMethods</c>, and <c>WmiMonitorBrightnessEvent</c>).
     /// </summary>
     internal static class WmiBrightnessInterop
     {
-        private const int WbemFlagForwardOnly = 0x20;
-        private const int WbemFlagReturnImmediately = 0x10;
-        private const int WbemTimedOut = 0x40004;
-        private const uint RpcCAuthnWinnt = 10;
-        private const uint RpcCAuthzNone = 0;
-        private const uint RpcCAuthnLevelCall = 3;
-        private const uint RpcCImpLevelImpersonate = 3;
-
-        private static readonly Guid ClsidWbemLocator = new("4590F811-1D3A-11D0-891F-00AA004B2E24");
+        private const string WmiNamespace = @"\\.\root\wmi";
 
         public static bool TryReadBrightness(out double normalizedBrightness)
         {
             normalizedBrightness = 0;
-            IWbemServices? services = null;
-            IEnumWbemClassObject? enumerator = null;
-
             try
             {
-                services = ConnectRootWmi();
-                if (services is null)
+                if (TryReadFromQuery("SELECT CurrentBrightness FROM WmiMonitorBrightness WHERE Active = TRUE", out normalizedBrightness))
                 {
-                    return false;
+                    return true;
                 }
 
-                int hr = services.ExecQuery(
-                    "WQL",
-                    "SELECT InstanceName, CurrentBrightness FROM WmiMonitorBrightness WHERE Active = TRUE",
-                    WbemFlagForwardOnly | WbemFlagReturnImmediately,
-                    nint.Zero,
-                    out enumerator);
-                if (hr < 0 || enumerator is null)
-                {
-                    return false;
-                }
+                return TryReadFromQuery("SELECT CurrentBrightness FROM WmiMonitorBrightness", out normalizedBrightness);
+            }
+            catch (Exception ex) when (ex is ManagementException or COMException or UnauthorizedAccessException or InvalidCastException or FormatException or OverflowException or PlatformNotSupportedException)
+            {
+                return false;
+            }
+        }
 
-                ApplyProxyBlanket(enumerator);
-                IWbemClassObject[] objects = new IWbemClassObject[1];
-                int nextHr = enumerator.Next(2000, 1, objects, out uint returned);
-                if (nextHr != 0 || returned == 0 || objects[0] is null)
+        private static bool TryReadFromQuery(string wql, out double normalizedBrightness)
+        {
+            normalizedBrightness = 0;
+            using var searcher = new ManagementObjectSearcher(new ManagementScope(WmiNamespace), new ObjectQuery(wql));
+            using ManagementObjectCollection results = searcher.Get();
+            foreach (ManagementBaseObject item in results)
+            {
+                using (item)
                 {
-                    ReleaseCom(enumerator);
-                    enumerator = null;
-                    int fallbackHr = services.ExecQuery(
-                        "WQL",
-                        "SELECT InstanceName, CurrentBrightness FROM WmiMonitorBrightness",
-                        WbemFlagForwardOnly | WbemFlagReturnImmediately,
-                        nint.Zero,
-                        out enumerator);
-                    if (fallbackHr < 0 || enumerator is null)
-                    {
-                        return false;
-                    }
-
-                    ApplyProxyBlanket(enumerator);
-                    nextHr = enumerator.Next(2000, 1, objects, out returned);
-                    if (nextHr != 0 || returned == 0 || objects[0] is null)
-                    {
-                        return false;
-                    }
-                }
-
-                try
-                {
-                    if (objects[0].Get("CurrentBrightness", 0, out object? rawVal, out _, out _) >= 0 && rawVal is not null)
+                    object? rawVal = item["CurrentBrightness"];
+                    if (rawVal is not null)
                     {
                         byte pct = Convert.ToByte(rawVal, CultureInfo.InvariantCulture);
                         normalizedBrightness = Math.Clamp(pct / 100.0, 0.0, 1.0);
                         return true;
                     }
                 }
-                finally
-                {
-                    ReleaseCom(objects[0]);
-                }
+            }
 
-                return false;
-            }
-            catch (Exception ex) when (ex is COMException or InvalidCastException or FormatException or OverflowException)
-            {
-                return false;
-            }
-            finally
-            {
-                ReleaseCom(enumerator);
-                ReleaseCom(services);
-            }
+            return false;
         }
 
         public static bool TrySetBrightness(double normalizedBrightness)
         {
-            IWbemServices? services = null;
-            IEnumWbemClassObject? enumerator = null;
-            IWbemClassObject? methodClass = null;
-            IWbemClassObject? inParamsDef = null;
-
             try
             {
-                services = ConnectRootWmi();
-                if (services is null)
-                {
-                    return false;
-                }
-
-                int hrQuery = services.ExecQuery(
-                    "WQL",
-                    "SELECT InstanceName, Level FROM WmiMonitorBrightness WHERE Active = TRUE",
-                    WbemFlagForwardOnly | WbemFlagReturnImmediately,
-                    nint.Zero,
-                    out enumerator);
-                if (hrQuery < 0 || enumerator is null)
-                {
-                    return false;
-                }
-
-                ApplyProxyBlanket(enumerator);
-                var targets = new List<(string InstanceName, byte[]? Levels)>();
-                IWbemClassObject[] objects = new IWbemClassObject[1];
-
-                void CollectTargets(IEnumWbemClassObject enumObj)
-                {
-                    while (enumObj.Next(2000, 1, objects, out uint returned) == 0 && returned > 0)
-                    {
-                        IWbemClassObject item = objects[0];
-                        try
-                        {
-                            if (item.Get("InstanceName", 0, out object? nameObj, out _, out _) >= 0 &&
-                                nameObj is string instanceName &&
-                                !string.IsNullOrWhiteSpace(instanceName))
-                            {
-                                byte[]? levels = null;
-                                if (item.Get("Level", 0, out object? levelsObj, out _, out _) >= 0 &&
-                                    levelsObj is byte[] byteLevels)
-                                {
-                                    levels = byteLevels;
-                                }
-
-                                targets.Add((instanceName, levels));
-                            }
-                        }
-                        finally
-                        {
-                            ReleaseCom(item);
-                        }
-                    }
-                }
-
-                CollectTargets(enumerator);
+                var targets = CollectBrightnessTargets("SELECT InstanceName, Level FROM WmiMonitorBrightness WHERE Active = TRUE");
                 if (targets.Count == 0)
                 {
-                    ReleaseCom(enumerator);
-                    enumerator = null;
-                    if (services.ExecQuery(
-                            "WQL",
-                            "SELECT InstanceName, Level FROM WmiMonitorBrightness",
-                            WbemFlagForwardOnly | WbemFlagReturnImmediately,
-                            nint.Zero,
-                            out enumerator) >= 0 &&
-                        enumerator is not null)
-                    {
-                        ApplyProxyBlanket(enumerator);
-                        CollectTargets(enumerator);
-                    }
+                    targets = CollectBrightnessTargets("SELECT InstanceName, Level FROM WmiMonitorBrightness");
                 }
 
                 if (targets.Count == 0)
-                {
-                    return false;
-                }
-
-                if (services.GetObject("WmiMonitorBrightnessMethods", 0, nint.Zero, out methodClass, nint.Zero) < 0 ||
-                    methodClass is null)
-                {
-                    return false;
-                }
-
-                if (methodClass.GetMethod("WmiSetBrightness", 0, out inParamsDef, out _) < 0 ||
-                    inParamsDef is null)
                 {
                     return false;
                 }
 
                 bool anySucceeded = false;
-                foreach ((string instanceName, byte[]? levels) in targets)
+                using var methodSearcher = new ManagementObjectSearcher(
+                    new ManagementScope(WmiNamespace),
+                    new ObjectQuery("SELECT * FROM WmiMonitorBrightnessMethods"));
+                using ManagementObjectCollection methodObjects = methodSearcher.Get();
+
+                foreach (ManagementBaseObject baseObj in methodObjects)
                 {
-                    if (inParamsDef.SpawnInstance(0, out IWbemClassObject? inParams) < 0 || inParams is null)
+                    using (baseObj)
                     {
-                        continue;
-                    }
-
-                    try
-                    {
-                        byte targetLevel = ScaleToWmiBrightness(normalizedBrightness, levels);
-                        object timeoutVal = (int)0;
-                        object brightnessVal = targetLevel;
-                        _ = inParams.Put("Timeout", 0, ref timeoutVal, 0);
-                        _ = inParams.Put("Brightness", 0, ref brightnessVal, 0);
-
-                        string escaped = instanceName.Replace("\\", "\\\\", StringComparison.Ordinal)
-                                                     .Replace("'", "\\'", StringComparison.Ordinal);
-                        string objectPath = $"WmiMonitorBrightnessMethods.InstanceName='{escaped}'";
-                        if (services.ExecMethod(objectPath, "WmiSetBrightness", 0, nint.Zero, inParams, out IWbemClassObject? outParams, nint.Zero) >= 0)
+                        if (baseObj is not ManagementObject mo)
                         {
-                            anySucceeded = true;
+                            continue;
                         }
 
-                        ReleaseCom(outParams);
-                    }
-                    finally
-                    {
-                        ReleaseCom(inParams);
+                        string? instanceName = mo["InstanceName"] as string;
+                        byte[]? levels = null;
+                        bool matched = false;
+                        foreach ((string targetName, byte[]? targetLevels) in targets)
+                        {
+                            if (string.Equals(targetName, instanceName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                levels = targetLevels;
+                                matched = true;
+                                break;
+                            }
+                        }
+
+                        if (!matched && targets.Count == 1)
+                        {
+                            levels = targets[0].Levels;
+                            matched = true;
+                        }
+
+                        if (!matched)
+                        {
+                            continue;
+                        }
+
+                        byte targetLevel = ScaleToWmiBrightness(normalizedBrightness, levels);
+                        _ = mo.InvokeMethod("WmiSetBrightness", new object[] { (uint)0, targetLevel });
+                        anySucceeded = true;
                     }
                 }
 
                 return anySucceeded;
             }
-            catch (Exception ex) when (ex is COMException or InvalidCastException or FormatException or OverflowException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is ManagementException or COMException or UnauthorizedAccessException or InvalidCastException or FormatException or OverflowException or PlatformNotSupportedException)
             {
                 return false;
             }
-            finally
+        }
+
+        private static List<(string InstanceName, byte[]? Levels)> CollectBrightnessTargets(string wql)
+        {
+            var targets = new List<(string InstanceName, byte[]? Levels)>();
+            using var searcher = new ManagementObjectSearcher(new ManagementScope(WmiNamespace), new ObjectQuery(wql));
+            using ManagementObjectCollection results = searcher.Get();
+            foreach (ManagementBaseObject item in results)
             {
-                ReleaseCom(inParamsDef);
-                ReleaseCom(methodClass);
-                ReleaseCom(enumerator);
-                ReleaseCom(services);
+                using (item)
+                {
+                    if (item["InstanceName"] is string instanceName && !string.IsNullOrWhiteSpace(instanceName))
+                    {
+                        byte[]? levels = item["Level"] as byte[];
+                        targets.Add((instanceName, levels));
+                    }
+                }
             }
+
+            return targets;
         }
 
         public static IDisposable? SubscribeExternalChanges(Action<double> onExternalBrightnessChanged)
@@ -1197,78 +1099,6 @@ internal sealed class AudioBrightnessService :
             var watcher = new WmiBrightnessEventSubscription(onExternalBrightnessChanged);
             watcher.Start();
             return watcher;
-        }
-
-        private static IWbemServices? ConnectRootWmi()
-        {
-            IWbemLocator? locator = null;
-            try
-            {
-                Type? locatorType = Type.GetTypeFromCLSID(ClsidWbemLocator);
-                if (locatorType is null)
-                {
-                    return null;
-                }
-
-                locator = Activator.CreateInstance(locatorType) as IWbemLocator;
-                if (locator is null)
-                {
-                    return null;
-                }
-
-                int hr = locator.ConnectServer(
-                    @"root\wmi",
-                    null,
-                    null,
-                    null,
-                    0,
-                    null,
-                    nint.Zero,
-                    out IWbemServices? services);
-
-                if (hr < 0 || services is null)
-                {
-                    return null;
-                }
-
-                ApplyProxyBlanket(services);
-                return services;
-            }
-            catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException)
-            {
-                return null;
-            }
-            finally
-            {
-                ReleaseCom(locator);
-            }
-        }
-
-        private static void ApplyProxyBlanket(object comObject)
-        {
-            _ = Win32Interop.CoSetProxyBlanket(
-                comObject,
-                RpcCAuthnWinnt,
-                RpcCAuthzNone,
-                nint.Zero,
-                RpcCAuthnLevelCall,
-                RpcCImpLevelImpersonate,
-                nint.Zero,
-                0);
-        }
-
-        private static void ReleaseCom(object? obj)
-        {
-            if (obj is not null && Marshal.IsComObject(obj))
-            {
-                try
-                {
-                    _ = Marshal.ReleaseComObject(obj);
-                }
-                catch (COMException)
-                {
-                }
-            }
         }
 
         internal sealed class WmiBrightnessEventSubscription : IDisposable
@@ -1319,91 +1149,46 @@ internal sealed class AudioBrightnessService :
                         RunNativeWmiLoop();
                     }
                 }
-                catch (Exception ex) when (ex is FormatException
+                catch (Exception ex) when (ex is ManagementException
+                                               or FormatException
                                                or OverflowException
                                                or ObjectDisposedException
                                                or UnauthorizedAccessException
                                                or COMException
                                                or InvalidCastException
-                                               or OperationCanceledException)
+                                               or OperationCanceledException
+                                               or PlatformNotSupportedException)
                 {
                     System.Diagnostics.Debug.WriteLine($"WmiBrightnessWatcher stopped safely: {ex.Message}");
                 }
                 catch (Exception ex)
                 {
-                    // Guard raw Thread against any WMI/COM/conversion/disposal errors so host never crashes.
                     System.Diagnostics.Debug.WriteLine($"WmiBrightnessWatcher stopped safely: {ex.Message}");
                 }
             }
 
             private void RunNativeWmiLoop()
             {
-                IWbemServices? services = null;
-                IEnumWbemClassObject? enumerator = null;
+                var query = new EventQuery("SELECT * FROM WmiMonitorBrightnessEvent");
+                var options = new EventWatcherOptions(null, TimeSpan.FromSeconds(1), 1);
+                using var watcher = new ManagementEventWatcher(new ManagementScope(WmiNamespace), query, options);
 
-                try
+                while (!_token.IsCancellationRequested)
                 {
-                    services = ConnectRootWmi();
-                    if (services is null || _token.IsCancellationRequested)
+                    try
                     {
-                        return;
-                    }
-
-                    int hr = services.ExecNotificationQuery(
-                        "WQL",
-                        "SELECT * FROM WmiMonitorBrightnessEvent",
-                        WbemFlagForwardOnly | WbemFlagReturnImmediately,
-                        nint.Zero,
-                        out enumerator);
-
-                    if (hr < 0 || enumerator is null)
-                    {
-                        return;
-                    }
-
-                    ApplyProxyBlanket(enumerator);
-                    IWbemClassObject[] objects = new IWbemClassObject[1];
-
-                    while (!_token.IsCancellationRequested)
-                    {
-                        int nextHr = enumerator.Next(1000, 1, objects, out uint returned);
-                        if (_token.IsCancellationRequested)
+                        using ManagementBaseObject ev = watcher.WaitForNextEvent();
+                        object? rawVal = ev["Brightness"];
+                        if (rawVal is not null)
                         {
-                            break;
-                        }
-
-                        if (nextHr == WbemTimedOut)
-                        {
-                            continue;
-                        }
-
-                        if (nextHr != 0 || returned == 0 || objects[0] is null)
-                        {
-                            break;
-                        }
-
-                        try
-                        {
-                            if (objects[0].Get("Brightness", 0, out object? rawVal, out _, out _) >= 0 && rawVal is not null)
-                            {
-                                byte pct = Convert.ToByte(rawVal, CultureInfo.InvariantCulture);
-                                _onChanged(Math.Clamp(pct / 100.0, 0.0, 1.0));
-                            }
-                        }
-                        catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException)
-                        {
-                            // Skip malformed event payload without crashing background watcher thread.
-                        }
-                        finally
-                        {
-                            ReleaseCom(objects[0]);
+                            byte pct = Convert.ToByte(rawVal, CultureInfo.InvariantCulture);
+                            _onChanged(Math.Clamp(pct / 100.0, 0.0, 1.0));
                         }
                     }
-                }
-                finally
-                {
-                    ReleaseCom(enumerator);
-                    ReleaseCom(services);
+                    catch (ManagementException ex) when (ex.ErrorCode == ManagementStatus.Timedout)
+                    {
+                        // Periodic wakeup to inspect _token cleanly.
+                    }
                 }
             }
 
@@ -1422,89 +1207,6 @@ internal sealed class AudioBrightnessService :
                     Volatile.Write(ref _ctsDisposed, 1);
                 }
             }
-        }
-
-        [ComImport]
-        [Guid("DC12A687-737F-11CF-884D-00AA004B2E24")]
-        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IWbemLocator
-        {
-            [PreserveSig]
-            int ConnectServer(
-                [MarshalAs(UnmanagedType.BStr)] string strNetworkResource,
-                [MarshalAs(UnmanagedType.BStr)] string? strUser,
-                [MarshalAs(UnmanagedType.BStr)] string? strPassword,
-                [MarshalAs(UnmanagedType.BStr)] string? strLocale,
-                int lSecurityFlags,
-                [MarshalAs(UnmanagedType.BStr)] string? strAuthority,
-                nint pCtx,
-                out IWbemServices? ppNamespace);
-        }
-
-        [ComImport]
-        [Guid("9556DC99-828C-11CF-A37E-00AA003240C7")]
-        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IWbemServices
-        {
-            [PreserveSig] int OpenNamespace([MarshalAs(UnmanagedType.BStr)] string strNamespace, int lFlags, nint pCtx, out IWbemServices? ppWorkingNamespace, nint ppResult);
-            [PreserveSig] int CancelAsyncCall(nint pSink);
-            [PreserveSig] int QueryObjectSink(int lFlags, out nint ppResponseHandler);
-            [PreserveSig] int GetObject([MarshalAs(UnmanagedType.BStr)] string strObjectPath, int lFlags, nint pCtx, out IWbemClassObject? ppObject, nint ppCallResult);
-            [PreserveSig] int GetObjectAsync([MarshalAs(UnmanagedType.BStr)] string strObjectPath, int lFlags, nint pCtx, nint pResponseHandler);
-            [PreserveSig] int PutClass(IWbemClassObject pObject, int lFlags, nint pCtx, nint ppCallResult);
-            [PreserveSig] int PutClassAsync(IWbemClassObject pObject, int lFlags, nint pCtx, nint pResponseHandler);
-            [PreserveSig] int DeleteClass([MarshalAs(UnmanagedType.BStr)] string strClass, int lFlags, nint pCtx, nint ppCallResult);
-            [PreserveSig] int DeleteClassAsync([MarshalAs(UnmanagedType.BStr)] string strClass, int lFlags, nint pCtx, nint pResponseHandler);
-            [PreserveSig] int CreateClassEnum([MarshalAs(UnmanagedType.BStr)] string strSuperclass, int lFlags, nint pCtx, out IEnumWbemClassObject? ppEnum);
-            [PreserveSig] int CreateClassEnumAsync([MarshalAs(UnmanagedType.BStr)] string strSuperclass, int lFlags, nint pCtx, nint pResponseHandler);
-            [PreserveSig] int PutInstance(IWbemClassObject pInst, int lFlags, nint pCtx, nint ppCallResult);
-            [PreserveSig] int PutInstanceAsync(IWbemClassObject pInst, int lFlags, nint pCtx, nint pResponseHandler);
-            [PreserveSig] int DeleteInstance([MarshalAs(UnmanagedType.BStr)] string strObjectPath, int lFlags, nint pCtx, nint ppCallResult);
-            [PreserveSig] int DeleteInstanceAsync([MarshalAs(UnmanagedType.BStr)] string strObjectPath, int lFlags, nint pCtx, nint pResponseHandler);
-            [PreserveSig] int CreateInstanceEnum([MarshalAs(UnmanagedType.BStr)] string strFilter, int lFlags, nint pCtx, out IEnumWbemClassObject? ppEnum);
-            [PreserveSig] int CreateInstanceEnumAsync([MarshalAs(UnmanagedType.BStr)] string strFilter, int lFlags, nint pCtx, nint pResponseHandler);
-            [PreserveSig] int ExecQuery([MarshalAs(UnmanagedType.BStr)] string strQueryLanguage, [MarshalAs(UnmanagedType.BStr)] string strQuery, int lFlags, nint pCtx, out IEnumWbemClassObject? ppEnum);
-            [PreserveSig] int ExecQueryAsync([MarshalAs(UnmanagedType.BStr)] string strQueryLanguage, [MarshalAs(UnmanagedType.BStr)] string strQuery, int lFlags, nint pCtx, nint pResponseHandler);
-            [PreserveSig] int ExecNotificationQuery([MarshalAs(UnmanagedType.BStr)] string strQueryLanguage, [MarshalAs(UnmanagedType.BStr)] string strQuery, int lFlags, nint pCtx, out IEnumWbemClassObject? ppEnum);
-            [PreserveSig] int ExecNotificationQueryAsync([MarshalAs(UnmanagedType.BStr)] string strQueryLanguage, [MarshalAs(UnmanagedType.BStr)] string strQuery, int lFlags, nint pCtx, nint pResponseHandler);
-            [PreserveSig] int ExecMethod([MarshalAs(UnmanagedType.BStr)] string strObjectPath, [MarshalAs(UnmanagedType.BStr)] string strMethodName, int lFlags, nint pCtx, IWbemClassObject? pInParams, out IWbemClassObject? ppOutParams, nint ppCallResult);
-            [PreserveSig] int ExecMethodAsync([MarshalAs(UnmanagedType.BStr)] string strObjectPath, [MarshalAs(UnmanagedType.BStr)] string strMethodName, int lFlags, nint pCtx, IWbemClassObject? pInParams, nint pResponseHandler);
-        }
-
-        [ComImport]
-        [Guid("027947E1-D731-11CE-A357-000000000001")]
-        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IEnumWbemClassObject
-        {
-            [PreserveSig] int Reset();
-            [PreserveSig] int Next(int lTimeout, uint uCount, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] IWbemClassObject[] apObjects, out uint puReturned);
-            [PreserveSig] int NextAsync(uint uCount, nint pSink);
-            [PreserveSig] int Clone(out IEnumWbemClassObject ppEnum);
-            [PreserveSig] int Skip(int lTimeout, uint nCount);
-        }
-
-        [ComImport]
-        [Guid("DC12A681-737F-11CF-884D-00AA004B2E24")]
-        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IWbemClassObject
-        {
-            [PreserveSig] int GetQualifierSet(out nint ppQualSet);
-            [PreserveSig] int Get([MarshalAs(UnmanagedType.LPWStr)] string wszName, int lFlags, [MarshalAs(UnmanagedType.Struct)] out object? pVal, out int pType, out int plFlavor);
-            [PreserveSig] int Put([MarshalAs(UnmanagedType.LPWStr)] string wszName, int lFlags, [In, MarshalAs(UnmanagedType.Struct)] ref object pVal, int lType);
-            [PreserveSig] int Delete([MarshalAs(UnmanagedType.LPWStr)] string wszName);
-            [PreserveSig] int GetNames([MarshalAs(UnmanagedType.LPWStr)] string? wszQualifierName, int lFlags, nint pQualifierVal, out nint pNames);
-            [PreserveSig] int BeginEnumeration(int lEnumFlags);
-            [PreserveSig] int Next(int lFlags, [MarshalAs(UnmanagedType.BStr)] out string strName, [MarshalAs(UnmanagedType.Struct)] out object pVal, out int pType, out int plFlavor);
-            [PreserveSig] int EndEnumeration();
-            [PreserveSig] int GetPropertyQualifierSet([MarshalAs(UnmanagedType.LPWStr)] string wszProperty, out nint ppQualSet);
-            [PreserveSig] int Clone(out IWbemClassObject ppCopy);
-            [PreserveSig] int GetObjectText(int lFlags, [MarshalAs(UnmanagedType.BStr)] out string pstrObjectText);
-            [PreserveSig] int SpawnDerivedClass(int lFlags, out IWbemClassObject ppNewClass);
-            [PreserveSig] int SpawnInstance(int lFlags, out IWbemClassObject? ppNewInstance);
-            [PreserveSig] int CompareTo(int lFlags, IWbemClassObject pCompareTo);
-            [PreserveSig] int GetPropertyOrigin([MarshalAs(UnmanagedType.LPWStr)] string wszName, [MarshalAs(UnmanagedType.BStr)] out string pstrClassName);
-            [PreserveSig] int InheritsFrom([MarshalAs(UnmanagedType.LPWStr)] string strAncestor);
-            [PreserveSig] int GetMethod([MarshalAs(UnmanagedType.LPWStr)] string wszName, int lFlags, out IWbemClassObject? ppInSignature, out IWbemClassObject? ppOutSignature);
         }
     }
 }

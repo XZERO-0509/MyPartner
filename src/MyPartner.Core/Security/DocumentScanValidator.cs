@@ -1,0 +1,172 @@
+using System.IO;
+
+namespace MyPartner.Core.Security;
+
+/// <summary>
+/// Supported safe document types for offline schedule scanning.
+/// </summary>
+public enum DocumentScanKind
+{
+    Pdf = 1,
+    Image = 2,
+}
+
+/// <summary>
+/// Result of path, symlink, size, extension, and magic-byte validation for a schedule scan file.
+/// </summary>
+public sealed record DocumentScanValidationResult(
+    bool IsValid,
+    DocumentScanKind Kind,
+    string CanonicalPath,
+    long FileSizeBytes,
+    string? RejectionReason);
+
+/// <summary>
+/// Enforces strict local-path, reparse-point, size, extension, and magic-byte validation
+/// on untrusted PDF and photo files prior to isolated rasterization/OCR.
+/// </summary>
+public static class DocumentScanValidator
+{
+    public const int MaxImageBytes = 10 * 1024 * 1024;
+    public const int MaxPdfBytes = 15 * 1024 * 1024;
+    public const int MaxPdfPages = 5;
+
+    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+        ".bmp",
+    };
+
+    private static DocumentScanValidationResult Reject(string reason) =>
+        new(false, default, string.Empty, 0, reason);
+
+    /// <summary>
+    /// Validates a file on disk against local-path, symlink/reparse-point, extension, size,
+    /// and magic-byte signature policies.
+    /// </summary>
+    public static DocumentScanValidationResult ValidateFile(string? rawPath)
+    {
+        PathValidationResult pathCheck = FilePathValidator.ValidateLocalPath(rawPath);
+        if (!pathCheck.IsValid)
+        {
+            return Reject(pathCheck.RejectionReason ?? "Invalid file path.");
+        }
+
+        string canonical = pathCheck.CanonicalPath;
+        if (!File.Exists(canonical))
+        {
+            return Reject("Selected file does not exist.");
+        }
+
+        try
+        {
+            FileAttributes attrs = File.GetAttributes(canonical);
+            if ((attrs & FileAttributes.ReparsePoint) != 0)
+            {
+                return Reject("Symlinks and reparse points are not allowed.");
+            }
+
+            var info = new FileInfo(canonical);
+            if (info.Length <= 0)
+            {
+                return Reject("Selected file is empty.");
+            }
+
+            string ext = info.Extension;
+            bool isPdfExt = string.Equals(ext, ".pdf", StringComparison.OrdinalIgnoreCase);
+            bool isImgExt = ImageExtensions.Contains(ext);
+            if (!isPdfExt && !isImgExt)
+            {
+                return Reject($"Unsupported file extension '{ext}'. Only PDF, PNG, JPG, WEBP, and BMP are allowed.");
+            }
+
+            long maxBytes = isPdfExt ? MaxPdfBytes : MaxImageBytes;
+            if (info.Length > maxBytes)
+            {
+                return Reject($"File size exceeds the {(maxBytes / (1024 * 1024))} MB safety limit.");
+            }
+
+            byte[] header = new byte[Math.Min(16, (int)info.Length)];
+            using FileStream fs = new(canonical, FileMode.Open, FileAccess.Read, FileShare.Read);
+            int read = fs.Read(header, 0, header.Length);
+            ReadOnlySpan<byte> span = header.AsSpan(0, read);
+
+            if (isPdfExt)
+            {
+                if (!HasPdfSignature(span))
+                {
+                    return Reject("File header does not match a valid PDF signature (%PDF-).");
+                }
+
+                return new DocumentScanValidationResult(true, DocumentScanKind.Pdf, canonical, info.Length, null);
+            }
+
+            if (!HasSupportedImageSignature(ext, span))
+            {
+                return Reject("File header does not match the image format signature.");
+            }
+
+            return new DocumentScanValidationResult(true, DocumentScanKind.Image, canonical, info.Length, null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return Reject($"Unable to read selected file: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Validates PDF or image magic bytes directly (useful for testing in-memory buffers).
+    /// </summary>
+    public static bool HasPdfSignature(ReadOnlySpan<byte> header)
+    {
+        // Allow optional UTF-8 BOM or leading whitespace only in rare malformed headers, within first 8 bytes.
+        int start = 0;
+        if (header.Length >= 3 && header[0] == 0xEF && header[1] == 0xBB && header[2] == 0xBF)
+        {
+            start = 3;
+        }
+
+        ReadOnlySpan<byte> slice = header[start..];
+        return slice.Length >= 5 &&
+               slice[0] == (byte)'%' &&
+               slice[1] == (byte)'P' &&
+               slice[2] == (byte)'D' &&
+               slice[3] == (byte)'F' &&
+               slice[4] == (byte)'-';
+    }
+
+    public static bool HasSupportedImageSignature(string extension, ReadOnlySpan<byte> header)
+    {
+        if (string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase))
+        {
+            return header.Length >= 8 &&
+                   header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47 &&
+                   header[4] == 0x0D && header[5] == 0x0A && header[6] == 0x1A && header[7] == 0x0A;
+        }
+
+        if (string.Equals(extension, ".jpg", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(extension, ".jpeg", StringComparison.OrdinalIgnoreCase))
+        {
+            return header.Length >= 3 &&
+                   header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF;
+        }
+
+        if (string.Equals(extension, ".bmp", StringComparison.OrdinalIgnoreCase))
+        {
+            return header.Length >= 2 &&
+                   header[0] == (byte)'B' && header[1] == (byte)'M';
+        }
+
+        if (string.Equals(extension, ".webp", StringComparison.OrdinalIgnoreCase))
+        {
+            return header.Length >= 12 &&
+                   header[0] == (byte)'R' && header[1] == (byte)'I' && header[2] == (byte)'F' && header[3] == (byte)'F' &&
+                   header[8] == (byte)'W' && header[9] == (byte)'E' && header[10] == (byte)'B' && header[11] == (byte)'P';
+        }
+
+        return false;
+    }
+}

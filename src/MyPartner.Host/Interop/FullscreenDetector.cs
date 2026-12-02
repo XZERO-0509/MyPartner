@@ -133,12 +133,16 @@ internal sealed class FullscreenDetector : IDisposable
             fg.MonitorHandle == targetMonitor.Handle ||
             RectsIntersect(fg.Bounds, mon);
 
-        bool qunsFullscreen = quns is
-            Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_BUSY or
+        bool exclusiveQuns = quns is
             Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN or
             Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_PRESENTATION_MODE;
 
-        if (qunsFullscreen && onTargetMonitor && (coversTargetMonitor || fg.MonitorHandle == targetMonitor.Handle))
+        if (exclusiveQuns && onTargetMonitor && (coversTargetMonitor || fg.MonitorHandle == targetMonitor.Handle))
+        {
+            return true;
+        }
+
+        if (quns == Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_BUSY && coversTargetMonitor)
         {
             return true;
         }

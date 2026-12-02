@@ -30,6 +30,7 @@ public sealed class HostCommandDispatcher
     private IFileShelfActions? _fileShelfActions;
     private ISystemWindowActions? _systemWindowActions;
     private IAlarmActions? _alarmActions;
+    private IScheduleDocumentScanner? _scheduleDocumentScanner;
 
     public HostCommandDispatcher(
         SettingsRepository settingsRepository,
@@ -78,6 +79,9 @@ public sealed class HostCommandDispatcher
 
     public void BindAlarmActions(IAlarmActions actions) =>
         _alarmActions = actions ?? throw new ArgumentNullException(nameof(actions));
+
+    public void BindScheduleDocumentScanner(IScheduleDocumentScanner scanner) =>
+        _scheduleDocumentScanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
 
     /// <summary>
     /// Validates and routes <paramref name="envelope"/> against <see cref="BridgeSecurityGuard"/>,
@@ -129,6 +133,7 @@ public sealed class HostCommandDispatcher
                     => await HandleClipboardCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "data:crud" => await RunWithDbGateAsync(() => HandleDataCrudAsync(envelope, source, cancellationToken), cancellationToken).ConfigureAwait(false),
                 "calendar:importIcs" => await HandleImportIcsAsync(envelope, source, cancellationToken).ConfigureAwait(false),
+                "calendar:scanDocument" => await HandleScanDocumentAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "alarm:snooze" or "alarm:dismiss" => await HandleAlarmCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "app:openSettingsWindow" or "app:setStartup" or "app:exportBackup" or "app:importBackup" or "app:openExternalLink"
                     => await HandleAppCommandAsync(envelope, source, cancellationToken).ConfigureAwait(false),
@@ -1047,6 +1052,25 @@ public sealed class HostCommandDispatcher
                 truncated = parsed.Truncated,
                 warnings = parsed.Warnings,
             });
+    }
+
+    private async Task<BridgeResponse> HandleScanDocumentAsync(
+        BridgeEnvelope envelope,
+        CancellationToken cancellationToken)
+    {
+        // Reject any arbitrary path or file content passed from the UI renderer; only the native OS picker is trusted.
+        if (HasProperty(envelope.Payload, "filePath"))
+        {
+            return UnauthorizedSource(envelope, "Direct 'filePath' access is prohibited in calendar:scanDocument.");
+        }
+
+        if (_scheduleDocumentScanner is null)
+        {
+            return ServiceUnavailable(envelope, nameof(IScheduleDocumentScanner));
+        }
+
+        ScheduleScanResult result = await _scheduleDocumentScanner.PickAndScanAsync(cancellationToken).ConfigureAwait(false);
+        return BridgeResponse.Success(envelope.Id, envelope.Type, result);
     }
 
     private async Task<IcsParseResult> ParseIcsFromValidatedFileAsync(string rawPath, CancellationToken cancellationToken)

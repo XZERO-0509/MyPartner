@@ -22,6 +22,7 @@ export const ALLOWED_BRIDGE_COMMANDS = [
   'clipboard:clearUnpinned',
   'data:crud',
   'calendar:importIcs',
+  'calendar:scanDocument',
   'alarm:snooze',
   'alarm:dismiss',
   'app:openSettingsWindow',
@@ -141,6 +142,22 @@ export interface ClipboardEntry {
   imagePath?: string | null;
   pinned: boolean;
   createdAt: string;
+}
+
+export interface ScannedScheduleCandidate {
+  title: string;
+  notes: string;
+  startAt: string;
+  endAt: string;
+  recurrence: string;
+}
+
+export interface ScheduleScanResult {
+  cancelled: boolean;
+  fileName?: string | null;
+  events: ScannedScheduleCandidate[];
+  warnings: string[];
+  truncated: boolean;
 }
 
 export interface BackupImportResult {
@@ -467,6 +484,7 @@ export interface BridgeCommandPayloadMap {
   'clipboard:clearUnpinned': Record<string, never>;
   'data:crud': DataCrudPayload;
   'calendar:importIcs': { icsContent?: string };
+  'calendar:scanDocument': Record<string, never>;
   'alarm:snooze': { alarmId: number; snoozeMinutes?: number };
   'alarm:dismiss': { alarmId: number };
   'app:openSettingsWindow': Record<string, never>;
@@ -500,6 +518,7 @@ export interface BridgeCommandResponseMap {
     warnings?: string[];
     cancelled?: boolean;
   };
+  'calendar:scanDocument': ScheduleScanResult;
   'alarm:snooze': { alarmId: number; snoozeMinutes: number };
   'alarm:dismiss': { alarmId: number };
   'app:openSettingsWindow': undefined;

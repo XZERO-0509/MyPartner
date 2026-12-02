@@ -1466,6 +1466,69 @@ describe('Dynamic Island UI Components', () => {
     unmount();
   });
 
+  it('scans PDF/photo schedule into review list before importing selected events in AgendaTab', async () => {
+    const sendSpy = vi.spyOn(hostBridge, 'send').mockImplementation(async (type, payload) => {
+      if (type === 'calendar:scanDocument') {
+        return {
+          id: 'scan-1',
+          type,
+          ok: true,
+          data: {
+            cancelled: false,
+            fileName: 'jadwal.pdf',
+            warnings: [],
+            truncated: false,
+            events: [
+              {
+                title: 'Kuliah Algoritma',
+                notes: 'Senin 08.00 - 10.30 Kuliah Algoritma',
+                startAt: '2026-12-07T08:00:00.000Z',
+                endAt: '2026-12-07T10:30:00.000Z',
+                recurrence: 'weekly',
+              },
+            ],
+          } as never,
+        };
+      }
+      if (
+        type === 'data:crud' &&
+        (payload as { entity?: string; action?: string }).entity === 'calendar' &&
+        (payload as { action?: string }).action === 'occurrences'
+      ) {
+        return { id: 'occ-1', type, ok: true, data: [] as never };
+      }
+      return { id: 'ok-1', type, ok: true, data: {} as never };
+    });
+
+    const { unmount } = render(<AgendaTab />);
+    fireEvent.click(screen.getByRole('button', { name: /scan pdf\/photo/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('scanned-schedule-review')).toBeTruthy();
+      expect(screen.getByText('Kuliah Algoritma')).toBeTruthy();
+    });
+
+    // Ensure calendar:create is NOT dispatched before user clicks "Import Selected".
+    expect(sendSpy).not.toHaveBeenCalledWith(
+      'data:crud',
+      expect.objectContaining({ entity: 'calendar', action: 'create' }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /import selected/i }));
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith(
+        'data:crud',
+        expect.objectContaining({
+          entity: 'calendar',
+          action: 'create',
+          title: 'Kuliah Algoritma',
+          recurrence: 'weekly',
+        }),
+      );
+    });
+    unmount();
+  });
+
   it('contains zero unsafe DOM sinks across all UI source files', () => {
     const currentDir = dirname(fileURLToPath(import.meta.url));
     const srcRoot = resolve(currentDir, '..');

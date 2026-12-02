@@ -14,7 +14,7 @@ import { createIslandStore } from '../state/islandStore';
 import { parseSafeMarkdown } from '../utils/safeMarkdown';
 
 describe('bridge contract & hostBridge', () => {
-  it('defines the exact 25 allowlisted commands from BridgeSecurityGuard', () => {
+  it('defines the exact 26 allowlisted commands from BridgeSecurityGuard', () => {
     const expected = [
       'island:setHitRects',
       'island:requestFocus',
@@ -34,6 +34,7 @@ describe('bridge contract & hostBridge', () => {
       'clipboard:clearUnpinned',
       'data:crud',
       'calendar:importIcs',
+      'calendar:scanDocument',
       'alarm:snooze',
       'alarm:dismiss',
       'app:openSettingsWindow',
@@ -42,7 +43,7 @@ describe('bridge contract & hostBridge', () => {
       'app:importBackup',
       'app:openExternalLink',
     ];
-    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(25);
+    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(26);
     expect([...ALLOWED_BRIDGE_COMMANDS].sort()).toEqual([...expected].sort());
   });
 

@@ -4,11 +4,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Edit3,
+  FileScan,
   FileUp,
   Trash2,
 } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
-import type { CalendarOccurrence } from '../../bridge/types';
+import type { CalendarOccurrence, ScannedScheduleCandidate } from '../../bridge/types';
 import { islandStore, useIslandStore } from '../../state/islandStore';
 import { formatLocalDateKey, formatTimeShort } from '../../utils/formatters';
 
@@ -47,6 +48,13 @@ export function AgendaTab() {
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingEventId, setEditingEventId] = useState<number | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [scanBusy, setScanBusy] = useState(false);
+  const [scanReview, setScanReview] = useState<{
+    fileName?: string | null;
+    events: ScannedScheduleCandidate[];
+    selected: boolean[];
+    warnings: string[];
+  } | null>(null);
 
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
@@ -212,6 +220,70 @@ export function AgendaTab() {
     }
   };
 
+  const handleScanDocument = async () => {
+    setScanBusy(true);
+    setStatusMessage(null);
+    try {
+      const res = await hostBridge.send('calendar:scanDocument', {});
+      if (!res.ok) {
+        setStatusMessage(res.errorMessage ?? 'Document scan failed');
+        return;
+      }
+
+      if (!res.data || res.data.cancelled) {
+        return;
+      }
+
+      if (res.data.events.length === 0) {
+        setStatusMessage(
+          res.data.warnings?.[0] ?? 'No date/time schedule entries found in document.',
+        );
+        return;
+      }
+
+      setScanReview({
+        fileName: res.data.fileName,
+        events: res.data.events,
+        selected: res.data.events.map(() => true),
+        warnings: res.data.warnings ?? [],
+      });
+    } finally {
+      setScanBusy(false);
+    }
+  };
+
+  const handleConfirmScannedImport = async () => {
+    if (!scanReview) {
+      return;
+    }
+
+    let imported = 0;
+    for (let i = 0; i < scanReview.events.length; i += 1) {
+      if (!scanReview.selected[i]) {
+        continue;
+      }
+
+      const ev = scanReview.events[i]!;
+      const res = await hostBridge.send('data:crud', {
+        entity: 'calendar',
+        action: 'create',
+        title: ev.title,
+        notes: ev.notes,
+        startAt: ev.startAt,
+        endAt: ev.endAt,
+        recurrence: ev.recurrence || 'none',
+        reminderMinutes: 15,
+      });
+      if (res.ok) {
+        imported += 1;
+      }
+    }
+
+    setScanReview(null);
+    setStatusMessage(`Added ${imported} scanned event(s) to Agenda`);
+    await loadOccurrences();
+  };
+
   const handleDeleteEvent = async (eventId: number) => {
     await hostBridge.send('data:crud', {
       entity: 'calendar',
@@ -253,6 +325,15 @@ export function AgendaTab() {
         </div>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={scanBusy}
+            onClick={() => void handleScanDocument()}
+            className="inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-50 px-2 py-1 text-[10.5px] font-medium text-white/85"
+          >
+            <FileScan className="h-3 w-3" />
+            <span>{scanBusy ? 'Scanning…' : 'Scan PDF/Photo'}</span>
+          </button>
           <button
             type="button"
             onClick={() => void handleImportIcs()}
@@ -328,6 +409,73 @@ export function AgendaTab() {
           })}
         </div>
       </div>
+
+      {/* Scanned PDF/Photo Schedule Review Panel */}
+      {scanReview && (
+        <div
+          data-testid="scanned-schedule-review"
+          className="rounded-xl border border-[#0A84FF]/40 bg-[#0A84FF]/10 p-2.5 space-y-2"
+        >
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-white truncate">
+              Review Scanned Schedule{scanReview.fileName ? ` — ${scanReview.fileName}` : ''}
+            </span>
+            <span className="text-[10px] text-white/60 shrink-0">
+              {scanReview.events.length} found
+            </span>
+          </div>
+
+          <div className="space-y-1 max-h-[116px] overflow-y-auto island-scroll">
+            {scanReview.events.map((ev, idx) => (
+              <label
+                key={`${ev.startAt}-${idx}`}
+                className="flex items-start gap-2 rounded-lg bg-black/35 px-2 py-1.5 text-[11px] cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={scanReview.selected[idx] ?? false}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setScanReview((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            selected: prev.selected.map((v, j) => (j === idx ? checked : v)),
+                          }
+                        : null,
+                    );
+                  }}
+                  className="mt-0.5 accent-[#0A84FF]"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium text-white truncate">{ev.title}</div>
+                  <div className="text-[10px] text-white/55 tabular-nums">
+                    {formatLocalDateKey(new Date(ev.startAt))} · {formatTimeShort(ev.startAt)} – {formatTimeShort(ev.endAt)}
+                    {ev.recurrence === 'weekly' ? ' · Weekly' : ''}
+                  </div>
+                </div>
+              </label>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => setScanReview(null)}
+              className="px-2 py-1 rounded-lg text-[10.5px] text-white/70 hover:text-white"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleConfirmScannedImport()}
+              className="px-2.5 py-1 rounded-lg bg-[#0A84FF] hover:bg-[#1e90ff] text-[10.5px] font-semibold text-white"
+            >
+              Import Selected
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Quick-Add / Edit Event Form */}
       {showAddForm && (

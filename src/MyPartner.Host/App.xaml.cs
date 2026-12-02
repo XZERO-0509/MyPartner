@@ -260,6 +260,7 @@ public partial class App : WpfApplication
         dispatcher.BindAudioControlService(_audioBrightnessService);
         dispatcher.BindDisplayBrightnessService(_audioBrightnessService);
         dispatcher.BindAlarmActions(_schedulerService);
+        dispatcher.BindScheduleDocumentScanner(new DocumentScheduleScannerService(Dispatcher, GetActiveDialogOwner));
 
         Volatile.Write(ref _monitors, MonitorHelper.EnumerateMonitors());
         _coordinator = new HostSessionCoordinator(

@@ -146,5 +146,13 @@ public sealed class MonitorAndFullscreenTests
             Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_ACCEPTS_NOTIFICATIONS,
             ownProcessId: 1234,
             excludedHwnds: new HashSet<nint>()));
+
+        // QUNS_BUSY alone without covering the monitor must NOT falsely hide the Island when clicking apps/tabs.
+        Assert.False(FullscreenDetector.EvaluateFullscreen(
+            maximizedBrowserOnPrimary,
+            PrimaryMonitor,
+            Win32Interop.QUERY_USER_NOTIFICATION_STATE.QUNS_BUSY,
+            ownProcessId: 1234,
+            excludedHwnds: new HashSet<nint>()));
     }
 }

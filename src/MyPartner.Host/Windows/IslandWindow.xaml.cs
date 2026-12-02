@@ -223,23 +223,13 @@ internal partial class IslandWindow : Window
         _ = Win32Interop.DwmSetWindowAttribute(_hwnd, Win32Interop.DWMWA_BORDER_COLOR, ref borderNone, sizeof(uint));
 
         uint exStyle = Win32Interop.GetWindowExStyle(_hwnd);
-        exStyle |= Win32Interop.WS_EX_LAYERED
-            | Win32Interop.WS_EX_TOOLWINDOW
+        exStyle |= Win32Interop.WS_EX_TOOLWINDOW
             | Win32Interop.WS_EX_NOACTIVATE
-            | Win32Interop.WS_EX_TRANSPARENT
             | Win32Interop.WS_EX_TOPMOST;
+        exStyle &= ~(Win32Interop.WS_EX_LAYERED | Win32Interop.WS_EX_TRANSPARENT);
         Win32Interop.SetWindowExStyle(_hwnd, exStyle);
-        _ = Win32Interop.SetLayeredWindowAttributes(_hwnd, 0, 255, Win32Interop.LWA_ALPHA);
-        _ = Win32Interop.SetWindowPos(
-            _hwnd,
-            0,
-            0,
-            0,
-            0,
-            0,
-            Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOZORDER | Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_FRAMECHANGED);
         _isNoActivate = true;
-        _isClickThrough = true;
+        _isClickThrough = false;
 
         _hwndSource?.AddHook(WndProc);
 
@@ -505,34 +495,26 @@ internal partial class IslandWindow : Window
 
     private void SetClickThrough(bool clickThrough)
     {
-        if (_isClickThrough == clickThrough || _hwnd == 0)
-        {
-            return;
-        }
-
+        // Window hit-testing is physically clipped to active pill/card pixels via ApplyWindowHitRegion (SetWindowRgn),
+        // avoiding WS_EX_LAYERED / SWP_FRAMECHANGED toggles that cause WebView2 DWM redraw flicker on app/tab switches.
         _isClickThrough = clickThrough;
-        uint exStyle = Win32Interop.GetWindowExStyle(_hwnd) | Win32Interop.WS_EX_LAYERED;
-        if (clickThrough)
-        {
-            exStyle |= Win32Interop.WS_EX_TRANSPARENT;
-        }
-        else
-        {
-            exStyle &= ~Win32Interop.WS_EX_TRANSPARENT;
-        }
-
-        Win32Interop.SetWindowExStyle(_hwnd, exStyle);
-        _ = Win32Interop.SetWindowPos(
-            _hwnd,
-            0,
-            0,
-            0,
-            0,
-            0,
-            Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOZORDER | Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_FRAMECHANGED);
     }
 
-    private void RestoreNoActivate() => SetNoActivate(true);
+    private void RestoreNoActivate()
+    {
+        SetNoActivate(true);
+        if (_hwnd != 0)
+        {
+            _ = Win32Interop.SetWindowPos(
+                _hwnd,
+                Win32Interop.HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOACTIVATE);
+        }
+    }
 
     private void SetNoActivate(bool noActivate)
     {
