@@ -216,6 +216,7 @@ public sealed class AudioBrightnessServiceTests
             enableAudioHardware: false);
 
         service.Start();
+        await service.WaitForPendingProbeAsync();
         Assert.True(service.IsBrightnessSupported);
 
         // Host-initiated set brightness should not trigger an external HUD echo.
@@ -240,12 +241,240 @@ public sealed class AudioBrightnessServiceTests
         Assert.Empty(pushes);
     }
 
+    [Fact]
+    public async Task StartAndSetTargetMonitorHandle_ProbeOffCallingThreadWithoutBlocking()
+    {
+        using var gate = new ManualResetEventSlim(initialState: false);
+        int callingThreadId = Environment.CurrentManagedThreadId;
+        int probeThreadId = 0;
+        var backend = new BlockingBrightnessBackend(
+            readGate: gate,
+            writeGate: null,
+            onReadThread: tid => probeThreadId = tid);
+
+        using var service = new AudioBrightnessService(
+            pushToIsland: (_, _) => { },
+            brightnessBackend: backend,
+            enableAudioHardware: false);
+
+        // Start must return immediately without blocking on DDC/CI or WMI read.
+        service.Start();
+        Assert.False(service.WaitForPendingProbeAsync().IsCompleted);
+
+        gate.Set();
+        await service.WaitForPendingProbeAsync();
+        Assert.True(service.IsBrightnessSupported);
+        Assert.NotEqual(callingThreadId, probeThreadId);
+
+        // Switching to a new monitor handle also probes off-thread without blocking.
+        gate.Reset();
+        service.SetTargetMonitorHandle(new nint(42));
+        Assert.False(service.WaitForPendingProbeAsync().IsCompleted);
+        gate.Set();
+        await service.WaitForPendingProbeAsync();
+    }
+
+    [Fact]
+    public async Task SetBrightnessAsync_SerializesAndCoalescesConcurrentCallsSoLatestWins()
+    {
+        using var firstWriteEntered = new ManualResetEventSlim(initialState: false);
+        using var releaseFirstWrite = new ManualResetEventSlim(initialState: false);
+        var backend = new BlockingBrightnessBackend(
+            readGate: null,
+            writeGate: (val, _) =>
+            {
+                if (Math.Abs(val - 0.20) < 0.01)
+                {
+                    firstWriteEntered.Set();
+                    releaseFirstWrite.Wait(TimeSpan.FromSeconds(5));
+                }
+            },
+            onReadThread: null);
+
+        using var service = new AudioBrightnessService(
+            pushToIsland: (_, _) => { },
+            brightnessBackend: backend,
+            enableAudioHardware: false);
+
+        Task t1 = service.SetBrightnessAsync(0.20);
+        Assert.True(firstWriteEntered.Wait(TimeSpan.FromSeconds(5)));
+
+        // Rapid slider drags queued while first write is in flight.
+        Task t2 = service.SetBrightnessAsync(0.50);
+        Task t3 = service.SetBrightnessAsync(0.85);
+
+        releaseFirstWrite.Set();
+        await Task.WhenAll(t1, t2, t3);
+
+        Assert.Equal(0.85, backend.CurrentBrightness, precision: 2);
+        Assert.Equal(0.85, backend.WriteHistory[^1], precision: 2);
+        Assert.DoesNotContain(backend.WriteHistory, v => Math.Abs(v - 0.50) < 0.01);
+    }
+
+    [Fact]
+    public async Task Dispose_WhilePendingBrightnessWritesWait_CompletesWithoutException()
+    {
+        using var writeStarted = new ManualResetEventSlim(initialState: false);
+        using var releaseWrite = new ManualResetEventSlim(initialState: false);
+        var backend = new BlockingBrightnessBackend(
+            readGate: null,
+            writeGate: (_, _) =>
+            {
+                writeStarted.Set();
+                releaseWrite.Wait(TimeSpan.FromSeconds(5));
+            },
+            onReadThread: null);
+
+        var service = new AudioBrightnessService((_, _) => { }, backend, enableAudioHardware: false);
+        Task t1 = service.SetBrightnessAsync(0.30);
+        Assert.True(writeStarted.Wait(TimeSpan.FromSeconds(5)));
+        Task t2 = service.SetBrightnessAsync(0.90);
+
+        Task disposeTask = Task.Run(() => service.Dispose());
+        releaseWrite.Set();
+
+        await Task.WhenAll(t1, t2, disposeTask);
+    }
+
+    [Fact]
+    public async Task SetTargetMonitorHandle_ConcurrentSwitch_IgnoresStaleProbeResult()
+    {
+        using var firstProbeEntered = new ManualResetEventSlim(initialState: false);
+        using var releaseFirstProbe = new ManualResetEventSlim(initialState: false);
+        var backend = new MonitorSpecificBrightnessBackend(handle =>
+        {
+            if (handle == new nint(10))
+            {
+                firstProbeEntered.Set();
+                releaseFirstProbe.Wait(TimeSpan.FromSeconds(5));
+                return (Supported: true, Brightness: 0.45);
+            }
+
+            return (Supported: false, Brightness: 0.0);
+        });
+
+        using var service = new AudioBrightnessService(
+            pushToIsland: (_, _) => { },
+            brightnessBackend: backend,
+            enableAudioHardware: false);
+
+        service.SetTargetMonitorHandle(new nint(10));
+        Assert.True(firstProbeEntered.Wait(TimeSpan.FromSeconds(5)));
+
+        // Switch target monitor while monitor 10 probe is blocked; monitor 20 does not support DDC/CI.
+        service.SetTargetMonitorHandle(new nint(20));
+
+        releaseFirstProbe.Set();
+        await service.WaitForPendingProbeAsync();
+
+        Assert.False(service.IsBrightnessSupported);
+    }
+
+    [Theory]
+    [InlineData(typeof(FormatException))]
+    [InlineData(typeof(OverflowException))]
+    [InlineData(typeof(ObjectDisposedException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public void WmiBrightnessEventSubscription_HandlesThreadExceptionsWithoutCrashingHost(Type exceptionType)
+    {
+        using var entered = new ManualResetEventSlim(initialState: false);
+        Exception toThrow = exceptionType == typeof(ObjectDisposedException)
+            ? new ObjectDisposedException("WmiTest")
+            : (Exception)Activator.CreateInstance(exceptionType, "Simulated WMI error")!;
+
+        using var subscription = new AudioBrightnessService.WmiBrightnessInterop.WmiBrightnessEventSubscription(
+            onChanged: _ => { },
+            loopOverride: (_, _) =>
+            {
+                entered.Set();
+                throw toThrow;
+            });
+
+        subscription.Start();
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+        subscription.Dispose();
+        Assert.True(subscription.IsCancellationSourceDisposed);
+    }
+
+    [Fact]
+    public void WmiBrightnessEventSubscription_DisposeDoesNotDisposeCtsWhenJoinTimesOut()
+    {
+        using var loopStarted = new ManualResetEventSlim(initialState: false);
+        using var releaseLoop = new ManualResetEventSlim(initialState: false);
+        using var loopExited = new ManualResetEventSlim(initialState: false);
+        bool tokenCancelledAfterTimeout = false;
+
+        var subscription = new AudioBrightnessService.WmiBrightnessInterop.WmiBrightnessEventSubscription(
+            onChanged: _ => { },
+            loopOverride: (token, _) =>
+            {
+                loopStarted.Set();
+                releaseLoop.Wait(TimeSpan.FromSeconds(5));
+                tokenCancelledAfterTimeout = token.IsCancellationRequested;
+                loopExited.Set();
+            },
+            joinTimeoutMs: 25);
+
+        subscription.Start();
+        Assert.True(loopStarted.Wait(TimeSpan.FromSeconds(5)));
+
+        // Dispose while thread is still blocked; Join times out so _cts must remain undisposed.
+        subscription.Dispose();
+        Assert.False(subscription.IsCancellationSourceDisposed);
+
+        releaseLoop.Set();
+        Assert.True(loopExited.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(tokenCancelledAfterTimeout);
+    }
+
     private sealed class UnsupportedBrightnessBackend : AudioBrightnessService.IBrightnessBackend
     {
         public bool TryReadBrightness(nint preferredMonitorHandle, out double normalizedBrightness)
         {
             normalizedBrightness = 0;
             return false;
+        }
+
+        public bool TrySetBrightness(nint preferredMonitorHandle, double normalizedBrightness) => false;
+
+        public IDisposable? SubscribeExternalChanges(Action<double> onExternalBrightnessChanged) => null;
+    }
+
+    private sealed class BlockingBrightnessBackend(
+        ManualResetEventSlim? readGate,
+        Action<double, nint>? writeGate,
+        Action<int>? onReadThread) : AudioBrightnessService.IBrightnessBackend
+    {
+        public List<double> WriteHistory { get; } = [];
+        public double CurrentBrightness { get; private set; } = 0.50;
+
+        public bool TryReadBrightness(nint preferredMonitorHandle, out double normalizedBrightness)
+        {
+            onReadThread?.Invoke(Environment.CurrentManagedThreadId);
+            readGate?.Wait(TimeSpan.FromSeconds(5));
+            normalizedBrightness = CurrentBrightness;
+            return true;
+        }
+
+        public bool TrySetBrightness(nint preferredMonitorHandle, double normalizedBrightness)
+        {
+            writeGate?.Invoke(normalizedBrightness, preferredMonitorHandle);
+            CurrentBrightness = normalizedBrightness;
+            WriteHistory.Add(normalizedBrightness);
+            return true;
+        }
+
+        public IDisposable? SubscribeExternalChanges(Action<double> onExternalBrightnessChanged) => null;
+    }
+
+    private sealed class MonitorSpecificBrightnessBackend(
+        Func<nint, (bool Supported, double Brightness)> onRead) : AudioBrightnessService.IBrightnessBackend
+    {
+        public bool TryReadBrightness(nint preferredMonitorHandle, out double normalizedBrightness)
+        {
+            (bool supported, double brightness) = onRead(preferredMonitorHandle);
+            normalizedBrightness = brightness;
+            return supported;
         }
 
         public bool TrySetBrightness(nint preferredMonitorHandle, double normalizedBrightness) => false;

@@ -145,6 +145,127 @@ public sealed class MediaSessionServiceTests
         Assert.Equal("stopped", Assert.IsType<MediaStatePayload>(pushes[0].Payload).Status);
     }
 
+    [Fact]
+    public void SessionAttachmentCoordinator_ReplacesSessionWithSameAumidAndDetachesPrevious()
+    {
+        var session1 = new FakeSession("SpotifyAB.SpotifyMusic");
+        var session2 = new FakeSession("SpotifyAB.SpotifyMusic");
+
+        var coordinator = new MediaSessionService.SessionAttachmentCoordinator<FakeSession>(
+            attachHandlers: s => s.Attach(),
+            detachHandlers: s => s.Detach());
+
+        Assert.True(coordinator.AttachOrReplace(session1));
+        Assert.Equal(1, session1.AttachCount);
+        Assert.Equal(0, session1.DetachCount);
+
+        // Same AUMID, same reference -> no-op.
+        Assert.False(coordinator.AttachOrReplace(session1));
+        Assert.Equal(1, session1.AttachCount);
+
+        // Same AUMID, new session instance -> must switch, detach session1, and attach session2.
+        Assert.True(coordinator.AttachOrReplace(session2));
+        Assert.Equal(1, session1.DetachCount);
+        Assert.Equal(1, session2.AttachCount);
+        Assert.Equal(0, session2.DetachCount);
+        Assert.Same(session2, coordinator.Current);
+
+        // Clearing active session detaches session2 and transitions cleanly to null.
+        Assert.True(coordinator.AttachOrReplace(null));
+        Assert.Equal(1, session2.DetachCount);
+        Assert.Null(coordinator.Current);
+        Assert.False(coordinator.AttachOrReplace(null));
+
+        // Re-attaching after clearing works, and DetachAllAndDispose cleans up.
+        Assert.True(coordinator.AttachOrReplace(session2));
+        Assert.Equal(2, session2.AttachCount);
+        coordinator.DetachAllAndDispose();
+        Assert.Equal(2, session2.DetachCount);
+        Assert.Null(coordinator.Current);
+    }
+
+    [Fact]
+    public async Task SessionAttachmentCoordinator_ConcurrentAttachAndDisposeNeverLeavesDanglingHandlers()
+    {
+        var sessions = Enumerable.Range(0, 40)
+            .Select(i => new FakeSession($"App.{i % 3}"))
+            .ToArray();
+
+        var coordinator = new MediaSessionService.SessionAttachmentCoordinator<FakeSession>(
+            attachHandlers: s => s.Attach(),
+            detachHandlers: s => s.Detach());
+
+        Task workers = Task.WhenAll(Enumerable.Range(0, 4).Select(worker => Task.Run(() =>
+        {
+            for (int i = 0; i < sessions.Length; i++)
+            {
+                coordinator.AttachOrReplace(sessions[(i + worker) % sessions.Length]);
+            }
+        })));
+
+        await Task.Delay(5);
+        coordinator.DetachAllAndDispose();
+        await workers;
+
+        Assert.Null(coordinator.Current);
+        foreach (FakeSession session in sessions)
+        {
+            Assert.Equal(session.AttachCount, session.DetachCount);
+        }
+    }
+
+    [Fact]
+    public async Task Dispose_DuringConcurrentUpdates_CompletesCleanlyWithoutObjectDisposedException()
+    {
+        for (int iteration = 0; iteration < 10; iteration++)
+        {
+            using var service = new MediaSessionService((_, _) => { });
+            Task spam = Task.Run(() =>
+            {
+                for (int i = 0; i < 20; i++)
+                {
+                    service.UpdateSettings(HostSettingsSnapshot.Default with { ModuleMediaEnabled = i % 2 == 0 });
+                    service.PublishCurrentState();
+                }
+            });
+
+            service.Dispose();
+            await spam;
+        }
+    }
+
+    [Fact]
+    public async Task RefreshCurrentSessionAsync_ConcurrentWithDispose_NeverThrowsObjectDisposedException()
+    {
+        for (int iteration = 0; iteration < 15; iteration++)
+        {
+            using var service = new MediaSessionService((_, _) => { });
+            Task refreshes = Task.WhenAll(Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+                service.RefreshCurrentSessionAsync(
+                    recheckSession: i % 2 == 0,
+                    forceReloadArtwork: i % 3 == 0,
+                    CancellationToken.None))));
+
+            if (iteration % 2 == 0)
+            {
+                await Task.Yield();
+            }
+
+            service.Dispose();
+            await refreshes;
+        }
+    }
+
+    private sealed class FakeSession(string aumid)
+    {
+        public string SourceAppUserModelId { get; } = aumid;
+        public int AttachCount { get; private set; }
+        public int DetachCount { get; private set; }
+
+        public void Attach() => AttachCount++;
+        public void Detach() => DetachCount++;
+    }
+
     private static byte[] CreatePngBytes(int width, int height, Func<int, int, (byte R, byte G, byte B, byte A)> pixelFactory)
     {
         int stride = width * 4;

@@ -21,13 +21,21 @@ internal sealed class AudioBrightnessService :
     private readonly bool _enableAudioHardware;
     private readonly Guid _hostAudioEventContext = Guid.NewGuid();
     private readonly object _stateLock = new();
+    private readonly SemaphoreSlim _brightnessGate = new(1, 1);
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly CancellationToken _lifeToken;
 
     private CoreAudioEndpointClient? _audioClient;
     private IDisposable? _brightnessWatchSubscription;
 
+    private int _inFlightBrightnessOps;
+    private long _brightnessSetSeq;
+    private long _probeSeq;
+    private Task _lastProbeTask = Task.CompletedTask;
+    private bool _hasProbedBrightness;
     private bool _systemHudEnabled = true;
     private bool _started;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     private double _lastVolume = -1;
     private bool _lastMuted;
@@ -50,6 +58,7 @@ internal sealed class AudioBrightnessService :
         _pushToIsland = pushToIsland ?? throw new ArgumentNullException(nameof(pushToIsland));
         _brightnessBackend = brightnessBackend ?? throw new ArgumentNullException(nameof(brightnessBackend));
         _enableAudioHardware = enableAudioHardware;
+        _lifeToken = _disposeCts.Token;
     }
 
     public bool IsBrightnessSupported => _isBrightnessSupported;
@@ -100,7 +109,25 @@ internal sealed class AudioBrightnessService :
             }
         }
 
-        RefreshBrightnessSupport();
+        nint initialMonitor;
+        long probeSeq = 0;
+        bool shouldProbe = false;
+        lock (_stateLock)
+        {
+            if (!_hasProbedBrightness)
+            {
+                _hasProbedBrightness = true;
+                shouldProbe = true;
+                probeSeq = ++_probeSeq;
+            }
+
+            initialMonitor = _targetMonitorHandle;
+        }
+
+        if (shouldProbe)
+        {
+            TrackProbeTask(RefreshBrightnessSupportAsync(initialMonitor, probeSeq));
+        }
 
         try
         {
@@ -139,17 +166,38 @@ internal sealed class AudioBrightnessService :
 
     public void SetTargetMonitorHandle(nint monitorHandle)
     {
+        long probeSeq;
         lock (_stateLock)
         {
-            if (_disposed)
+            if (_disposed || (_hasProbedBrightness && _targetMonitorHandle == monitorHandle))
             {
                 return;
             }
 
             _targetMonitorHandle = monitorHandle;
+            _hasProbedBrightness = true;
+            probeSeq = ++_probeSeq;
         }
 
-        RefreshBrightnessSupport();
+        TrackProbeTask(RefreshBrightnessSupportAsync(monitorHandle, probeSeq));
+    }
+
+    internal Task WaitForPendingProbeAsync()
+    {
+        lock (_stateLock)
+        {
+            return _lastProbeTask;
+        }
+    }
+
+    private void TrackProbeTask(Task probeTask)
+    {
+        lock (_stateLock)
+        {
+            _lastProbeTask = _lastProbeTask.IsCompleted
+                ? probeTask
+                : Task.WhenAll(_lastProbeTask, probeTask);
+        }
     }
 
     public Task SetVolumeAsync(double normalizedVolume, CancellationToken cancellationToken = default)
@@ -248,6 +296,7 @@ internal sealed class AudioBrightnessService :
         double clamped = ClampNormalized(normalizedBrightness);
 
         nint targetHandle;
+        long sequence;
         lock (_stateLock)
         {
             if (_disposed)
@@ -255,20 +304,60 @@ internal sealed class AudioBrightnessService :
                 return Task.CompletedTask;
             }
 
+            sequence = ++_brightnessSetSeq;
             targetHandle = _targetMonitorHandle;
             _lastHostSetBrightness = clamped;
             _suppressBrightnessUntilTickMs = Environment.TickCount64 + 800;
         }
 
-        return Task.Run(() =>
+        return SetBrightnessSerializedAsync(targetHandle, clamped, sequence, cancellationToken);
+    }
+
+    private async Task SetBrightnessSerializedAsync(
+        nint targetHandle,
+        double clamped,
+        long sequence,
+        CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _inFlightBrightnessOps);
+        bool gateAcquired = false;
+        CancellationTokenSource? linkedCts = null;
+
+        try
         {
-            if (_disposed || cancellationToken.IsCancellationRequested)
+            if (_disposed || _lifeToken.IsCancellationRequested)
             {
                 return;
             }
 
-            try
+            CancellationToken effectiveToken = _lifeToken;
+            if (cancellationToken.CanBeCanceled)
             {
+                linkedCts = CancellationTokenSource.CreateLinkedTokenSource(_lifeToken, cancellationToken);
+                effectiveToken = linkedCts.Token;
+            }
+
+            await _brightnessGate.WaitAsync(effectiveToken).ConfigureAwait(false);
+            gateAcquired = true;
+
+            if (_disposed || effectiveToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            // Coalesce superseded rapid slider drags while preserving strict serialized execution order.
+            if (sequence != Volatile.Read(ref _brightnessSetSeq))
+            {
+                return;
+            }
+
+            await Task.Run(() =>
+            {
+                if (_disposed || effectiveToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
                 bool applied = _brightnessBackend.TrySetBrightness(targetHandle, clamped);
                 bool supported = applied || _brightnessBackend.TryReadBrightness(targetHandle, out _);
                 _isBrightnessSupported = supported;
@@ -280,13 +369,41 @@ internal sealed class AudioBrightnessService :
                         _lastBrightness = clamped;
                     }
                 }
-            }
-            catch (Exception ex)
+            }, effectiveToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !_disposed)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            // Service disposed during pending brightness update.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Service disposed during pending brightness update.
+        }
+        catch (Exception ex)
+        {
+            _isBrightnessSupported = false;
+            System.Diagnostics.Debug.WriteLine($"Display SetBrightness failed safely: {ex.Message}");
+        }
+        finally
+        {
+            if (gateAcquired)
             {
-                _isBrightnessSupported = false;
-                System.Diagnostics.Debug.WriteLine($"Display SetBrightness failed safely: {ex.Message}");
+                try
+                {
+                    _brightnessGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
             }
-        }, cancellationToken);
+
+            linkedCts?.Dispose();
+            _ = Interlocked.Decrement(ref _inFlightBrightnessOps);
+        }
     }
 
     internal static double ClampNormalized(double value) =>
@@ -378,36 +495,71 @@ internal sealed class AudioBrightnessService :
         return Math.Abs(targetBrightness - reportedBrightness) <= 0.025;
     }
 
-    private void RefreshBrightnessSupport()
+    internal Task RefreshBrightnessSupportAsync(nint targetHandle, long probeSeq)
     {
-        nint targetHandle;
-        lock (_stateLock)
+        return Task.Run(async () =>
         {
-            if (_disposed)
+            Interlocked.Increment(ref _inFlightBrightnessOps);
+            bool gateAcquired = false;
+            try
             {
-                return;
-            }
-
-            targetHandle = _targetMonitorHandle;
-        }
-
-        try
-        {
-            bool supported = _brightnessBackend.TryReadBrightness(targetHandle, out double current);
-            _isBrightnessSupported = supported;
-            if (supported)
-            {
-                lock (_stateLock)
+                if (_disposed || _lifeToken.IsCancellationRequested || probeSeq != Volatile.Read(ref _probeSeq))
                 {
-                    _lastBrightness = current;
+                    return;
+                }
+
+                await _brightnessGate.WaitAsync(_lifeToken).ConfigureAwait(false);
+                gateAcquired = true;
+
+                if (_disposed || _lifeToken.IsCancellationRequested || probeSeq != Volatile.Read(ref _probeSeq))
+                {
+                    return;
+                }
+
+                bool supported = _brightnessBackend.TryReadBrightness(targetHandle, out double current);
+                if (probeSeq != Volatile.Read(ref _probeSeq))
+                {
+                    return;
+                }
+
+                _isBrightnessSupported = supported;
+                if (supported)
+                {
+                    lock (_stateLock)
+                    {
+                        _lastBrightness = current;
+                    }
                 }
             }
-        }
-        catch (Exception ex)
-        {
-            _isBrightnessSupported = false;
-            System.Diagnostics.Debug.WriteLine($"Brightness probe failed safely: {ex.Message}");
-        }
+            catch (OperationCanceledException)
+            {
+                // Shutdown.
+            }
+            catch (ObjectDisposedException)
+            {
+                // Shutdown.
+            }
+            catch (Exception ex)
+            {
+                _isBrightnessSupported = false;
+                System.Diagnostics.Debug.WriteLine($"Brightness probe failed safely: {ex.Message}");
+            }
+            finally
+            {
+                if (gateAcquired)
+                {
+                    try
+                    {
+                        _brightnessGate.Release();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                    }
+                }
+
+                _ = Interlocked.Decrement(ref _inFlightBrightnessOps);
+            }
+        });
     }
 
     private void OnCoreAudioVolumeChanged(CoreAudioVolumeNotification notification)
@@ -532,6 +684,7 @@ internal sealed class AudioBrightnessService :
     {
         CoreAudioEndpointClient? client;
         IDisposable? brightnessWatch;
+        Task pendingProbe;
 
         lock (_stateLock)
         {
@@ -545,7 +698,10 @@ internal sealed class AudioBrightnessService :
             _audioClient = null;
             brightnessWatch = _brightnessWatchSubscription;
             _brightnessWatchSubscription = null;
+            pendingProbe = _lastProbeTask;
         }
+
+        _disposeCts.Cancel();
 
         if (client is not null)
         {
@@ -555,6 +711,23 @@ internal sealed class AudioBrightnessService :
         }
 
         brightnessWatch?.Dispose();
+
+        bool probeCompleted = true;
+        try
+        {
+            probeCompleted = pendingProbe.Wait(TimeSpan.FromMilliseconds(500));
+        }
+        catch (Exception ex) when (ex is AggregateException or OperationCanceledException or ObjectDisposedException)
+        {
+            probeCompleted = true;
+        }
+
+        bool opsDrained = SpinWait.SpinUntil(() => Volatile.Read(ref _inFlightBrightnessOps) == 0, TimeSpan.FromMilliseconds(500));
+        if (probeCompleted && opsDrained)
+        {
+            _disposeCts.Dispose();
+            _brightnessGate.Dispose();
+        }
     }
 
     internal interface IBrightnessBackend
@@ -725,7 +898,7 @@ internal sealed class AudioBrightnessService :
     /// (<c>WmiMonitorBrightness</c>, <c>WmiMonitorBrightnessMethods</c>, and <c>WmiMonitorBrightnessEvent</c>)
     /// without external NuGet dependencies.
     /// </summary>
-    private static class WmiBrightnessInterop
+    internal static class WmiBrightnessInterop
     {
         private const int WbemFlagForwardOnly = 0x20;
         private const int WbemFlagReturnImmediately = 0x10;
@@ -903,7 +1076,7 @@ internal sealed class AudioBrightnessService :
 
                 return anySucceeded;
             }
-            catch (Exception ex) when (ex is COMException or InvalidCastException)
+            catch (Exception ex) when (ex is COMException or InvalidCastException or FormatException or OverflowException or UnauthorizedAccessException)
             {
                 return false;
             }
@@ -958,7 +1131,7 @@ internal sealed class AudioBrightnessService :
                 ApplyProxyBlanket(services);
                 return services;
             }
-            catch (COMException)
+            catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException)
             {
                 return null;
             }
@@ -995,17 +1168,29 @@ internal sealed class AudioBrightnessService :
             }
         }
 
-        private sealed class WmiBrightnessEventSubscription : IDisposable
+        internal sealed class WmiBrightnessEventSubscription : IDisposable
         {
             private readonly Action<double> _onChanged;
+            private readonly Action<CancellationToken, Action<double>>? _loopOverride;
+            private readonly int _joinTimeoutMs;
             private readonly CancellationTokenSource _cts = new();
+            private readonly CancellationToken _token;
             private Thread? _thread;
-            private bool _disposed;
+            private int _disposed;
+            private int _ctsDisposed;
 
-            public WmiBrightnessEventSubscription(Action<double> onChanged)
+            public WmiBrightnessEventSubscription(
+                Action<double> onChanged,
+                Action<CancellationToken, Action<double>>? loopOverride = null,
+                int joinTimeoutMs = 1500)
             {
-                _onChanged = onChanged;
+                _onChanged = onChanged ?? throw new ArgumentNullException(nameof(onChanged));
+                _loopOverride = loopOverride;
+                _joinTimeoutMs = Math.Max(0, joinTimeoutMs);
+                _token = _cts.Token;
             }
+
+            internal bool IsCancellationSourceDisposed => Volatile.Read(ref _ctsDisposed) == 1;
 
             public void Start()
             {
@@ -1020,13 +1205,43 @@ internal sealed class AudioBrightnessService :
 
             private void RunLoop()
             {
+                try
+                {
+                    if (_loopOverride is not null)
+                    {
+                        _loopOverride(_token, _onChanged);
+                    }
+                    else
+                    {
+                        RunNativeWmiLoop();
+                    }
+                }
+                catch (Exception ex) when (ex is FormatException
+                                               or OverflowException
+                                               or ObjectDisposedException
+                                               or UnauthorizedAccessException
+                                               or COMException
+                                               or InvalidCastException
+                                               or OperationCanceledException)
+                {
+                    System.Diagnostics.Debug.WriteLine($"WmiBrightnessWatcher stopped safely: {ex.Message}");
+                }
+                catch (Exception ex)
+                {
+                    // Guard raw Thread against any WMI/COM/conversion/disposal errors so host never crashes.
+                    System.Diagnostics.Debug.WriteLine($"WmiBrightnessWatcher stopped safely: {ex.Message}");
+                }
+            }
+
+            private void RunNativeWmiLoop()
+            {
                 IWbemServices? services = null;
                 IEnumWbemClassObject? enumerator = null;
 
                 try
                 {
                     services = ConnectRootWmi();
-                    if (services is null || _cts.IsCancellationRequested)
+                    if (services is null || _token.IsCancellationRequested)
                     {
                         return;
                     }
@@ -1046,10 +1261,10 @@ internal sealed class AudioBrightnessService :
                     ApplyProxyBlanket(enumerator);
                     IWbemClassObject[] objects = new IWbemClassObject[1];
 
-                    while (!_cts.IsCancellationRequested)
+                    while (!_token.IsCancellationRequested)
                     {
                         int nextHr = enumerator.Next(1000, 1, objects, out uint returned);
-                        if (_cts.IsCancellationRequested)
+                        if (_token.IsCancellationRequested)
                         {
                             break;
                         }
@@ -1072,15 +1287,15 @@ internal sealed class AudioBrightnessService :
                                 _onChanged(Math.Clamp(pct / 100.0, 0.0, 1.0));
                             }
                         }
+                        catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException)
+                        {
+                            // Skip malformed event payload without crashing background watcher thread.
+                        }
                         finally
                         {
                             ReleaseCom(objects[0]);
                         }
                     }
-                }
-                catch (Exception ex) when (ex is COMException or OperationCanceledException or InvalidCastException)
-                {
-                    // Desktop or unsupported WMI brightness provider exits quietly.
                 }
                 finally
                 {
@@ -1091,15 +1306,18 @@ internal sealed class AudioBrightnessService :
 
             public void Dispose()
             {
-                if (_disposed)
+                if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 {
                     return;
                 }
 
-                _disposed = true;
                 _cts.Cancel();
-                _ = _thread?.Join(TimeSpan.FromMilliseconds(1500));
-                _cts.Dispose();
+                bool joined = _thread?.Join(TimeSpan.FromMilliseconds(_joinTimeoutMs)) ?? true;
+                if (joined)
+                {
+                    _cts.Dispose();
+                    Volatile.Write(ref _ctsDisposed, 1);
+                }
             }
         }
 

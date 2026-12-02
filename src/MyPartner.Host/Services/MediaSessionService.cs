@@ -35,13 +35,15 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationToken _lifeToken;
     private readonly object _stateLock = new();
+    private readonly SessionAttachmentCoordinator<GlobalSystemMediaTransportControlsSession> _sessionCoordinator;
 
     private GlobalSystemMediaTransportControlsSessionManager? _sessionManager;
-    private GlobalSystemMediaTransportControlsSession? _currentSession;
 
+    private int _inFlightRefreshes;
     private bool _moduleEnabled = true;
-    private bool _disposed;
+    private volatile bool _disposed;
     private bool _started;
+    private Task? _initTask;
     private Task? _progressLoopTask;
 
     private string _cachedArtKey = string.Empty;
@@ -59,6 +61,9 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
     {
         _pushToIsland = pushToIsland ?? throw new ArgumentNullException(nameof(pushToIsland));
         _lifeToken = _disposeCts.Token;
+        _sessionCoordinator = new SessionAttachmentCoordinator<GlobalSystemMediaTransportControlsSession>(
+            attachHandlers: AttachSessionHandlers,
+            detachHandlers: DetachSessionHandlers);
     }
 
     public void Start()
@@ -71,9 +76,8 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
             }
 
             _started = true;
+            _initTask = InitializeAndRunAsync(_lifeToken);
         }
-
-        _ = InitializeAndRunAsync(_lifeToken);
     }
 
     public void UpdateSettings(HostSettingsSnapshot settings)
@@ -109,7 +113,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
         }
         else if (shouldRefresh && _started)
         {
-            _ = RefreshCurrentSessionAsync(forceReloadArtwork: true, _lifeToken);
+            _ = RefreshCurrentSessionAsync(recheckSession: true, forceReloadArtwork: true, _lifeToken);
         }
     }
 
@@ -422,21 +426,27 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
                 return;
             }
 
-            lock (_stateLock)
-            {
-                if (_disposed)
-                {
-                    return;
-                }
-
-                _sessionManager = manager;
-            }
-
             manager.CurrentSessionChanged += OnCurrentSessionChanged;
             manager.SessionsChanged += OnSessionsChanged;
 
-            AttachCurrentSession(ResolveActiveSession(manager));
-            await RefreshCurrentSessionAsync(forceReloadArtwork: true, cancellationToken).ConfigureAwait(false);
+            bool registered = false;
+            lock (_stateLock)
+            {
+                if (!_disposed)
+                {
+                    _sessionManager = manager;
+                    registered = true;
+                }
+            }
+
+            if (!registered)
+            {
+                manager.CurrentSessionChanged -= OnCurrentSessionChanged;
+                manager.SessionsChanged -= OnSessionsChanged;
+                return;
+            }
+
+            await RefreshCurrentSessionAsync(recheckSession: true, forceReloadArtwork: true, cancellationToken).ConfigureAwait(false);
 
             _progressLoopTask = RunProgressLoopAsync(cancellationToken);
             await _progressLoopTask.ConfigureAwait(false);
@@ -491,15 +501,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
             return;
         }
 
-        try
-        {
-            AttachCurrentSession(ResolveActiveSession(sender));
-            _ = RefreshCurrentSessionAsync(forceReloadArtwork: true, _lifeToken);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"SMTC CurrentSessionChanged failed: {ex.Message}");
-        }
+        _ = RefreshCurrentSessionAsync(recheckSession: true, forceReloadArtwork: true, _lifeToken);
     }
 
     private void OnSessionsChanged(GlobalSystemMediaTransportControlsSessionManager sender, SessionsChangedEventArgs args)
@@ -509,70 +511,75 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
             return;
         }
 
-        try
-        {
-            GlobalSystemMediaTransportControlsSession? resolved = ResolveActiveSession(sender);
-            bool switched;
-            lock (_stateLock)
-            {
-                switched = !ReferenceEquals(_currentSession, resolved) &&
-                           !string.Equals(_currentSession?.SourceAppUserModelId, resolved?.SourceAppUserModelId, StringComparison.Ordinal);
-            }
-
-            if (switched)
-            {
-                AttachCurrentSession(resolved);
-            }
-
-            _ = RefreshCurrentSessionAsync(forceReloadArtwork: switched, _lifeToken);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"SMTC SessionsChanged failed: {ex.Message}");
-        }
+        _ = RefreshCurrentSessionAsync(recheckSession: true, forceReloadArtwork: false, _lifeToken);
     }
 
     private void OnSessionMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args)
     {
-        if (_disposed)
+        if (_disposed || !ReferenceEquals(sender, _sessionCoordinator.Current))
         {
             return;
         }
 
-        _ = RefreshCurrentSessionAsync(forceReloadArtwork: true, _lifeToken);
+        _ = RefreshCurrentSessionAsync(recheckSession: false, forceReloadArtwork: true, _lifeToken);
     }
 
     private void OnSessionPlaybackInfoChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args)
     {
-        if (_disposed)
+        if (_disposed || !ReferenceEquals(sender, _sessionCoordinator.Current))
         {
             return;
         }
 
-        _ = RefreshCurrentSessionAsync(forceReloadArtwork: false, _lifeToken);
+        _ = RefreshCurrentSessionAsync(recheckSession: false, forceReloadArtwork: false, _lifeToken);
     }
 
     private void OnSessionTimelinePropertiesChanged(GlobalSystemMediaTransportControlsSession sender, TimelinePropertiesChangedEventArgs args)
     {
-        if (_disposed)
+        if (_disposed || !ReferenceEquals(sender, _sessionCoordinator.Current))
         {
             return;
         }
 
-        _ = RefreshCurrentSessionAsync(forceReloadArtwork: false, _lifeToken);
+        _ = RefreshCurrentSessionAsync(recheckSession: false, forceReloadArtwork: false, _lifeToken);
     }
 
-    private async Task RefreshCurrentSessionAsync(bool forceReloadArtwork, CancellationToken cancellationToken)
+    internal async Task RefreshCurrentSessionAsync(
+        bool recheckSession,
+        bool forceReloadArtwork,
+        CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref _inFlightRefreshes);
         bool gateAcquired = false;
         try
         {
+            if (_disposed || cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             await _refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             gateAcquired = true;
 
             if (_disposed || cancellationToken.IsCancellationRequested)
             {
                 return;
+            }
+
+            bool switchedSession = false;
+            if (recheckSession)
+            {
+                GlobalSystemMediaTransportControlsSessionManager? manager;
+                lock (_stateLock)
+                {
+                    manager = _disposed ? null : _sessionManager;
+                }
+
+                if (manager is not null)
+                {
+                    GlobalSystemMediaTransportControlsSession? resolved = ResolveActiveSession(manager);
+                    switchedSession = _sessionCoordinator.AttachOrReplace(resolved);
+                }
             }
 
             GlobalSystemMediaTransportControlsSession? session = GetActiveSessionSnapshot();
@@ -631,7 +638,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
             bool needsThumbnailRead;
             lock (_stateLock)
             {
-                needsThumbnailRead = forceReloadArtwork || !string.Equals(_cachedArtKey, trackKey, StringComparison.Ordinal);
+                needsThumbnailRead = forceReloadArtwork || switchedSession || !string.Equals(_cachedArtKey, trackKey, StringComparison.Ordinal);
                 artDataUrl = _cachedArtDataUrl;
                 accentColor = _cachedAccentColor;
             }
@@ -722,6 +729,10 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
         {
             // Normal shutdown or cancellation.
         }
+        catch (ObjectDisposedException)
+        {
+            // Disposed concurrently during shutdown.
+        }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"MediaSessionService refresh failed: {ex.Message}");
@@ -730,8 +741,17 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
         {
             if (gateAcquired)
             {
-                _refreshGate.Release();
+                try
+                {
+                    _refreshGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Gate disposed during shutdown.
+                }
             }
+
+            _ = Interlocked.Decrement(ref _inFlightRefreshes);
         }
     }
 
@@ -758,49 +778,22 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
         return _latestState with { PositionSec = posSec, DurationSec = durSec };
     }
 
-    private void AttachCurrentSession(GlobalSystemMediaTransportControlsSession? nextSession)
+    private void AttachSessionHandlers(GlobalSystemMediaTransportControlsSession session)
     {
-        GlobalSystemMediaTransportControlsSession? previous;
-        lock (_stateLock)
+        try
         {
-            if (_disposed)
-            {
-                return;
-            }
-
-            previous = _currentSession;
-            if (ReferenceEquals(previous, nextSession))
-            {
-                return;
-            }
-
-            _currentSession = nextSession;
+            session.MediaPropertiesChanged += OnSessionMediaPropertiesChanged;
+            session.PlaybackInfoChanged += OnSessionPlaybackInfoChanged;
+            session.TimelinePropertiesChanged += OnSessionTimelinePropertiesChanged;
         }
-
-        DetachSessionHandlers(previous);
-
-        if (nextSession is not null && !_disposed)
+        catch (Exception ex) when (IsExpectedWinRtException(ex))
         {
-            try
-            {
-                nextSession.MediaPropertiesChanged += OnSessionMediaPropertiesChanged;
-                nextSession.PlaybackInfoChanged += OnSessionPlaybackInfoChanged;
-                nextSession.TimelinePropertiesChanged += OnSessionTimelinePropertiesChanged;
-            }
-            catch (Exception ex) when (IsExpectedWinRtException(ex))
-            {
-                System.Diagnostics.Debug.WriteLine($"SMTC session subscribe failed: {ex.Message}");
-            }
+            System.Diagnostics.Debug.WriteLine($"SMTC session subscribe failed: {ex.Message}");
         }
     }
 
-    private void DetachSessionHandlers(GlobalSystemMediaTransportControlsSession? session)
+    private void DetachSessionHandlers(GlobalSystemMediaTransportControlsSession session)
     {
-        if (session is null)
-        {
-            return;
-        }
-
         try
         {
             session.MediaPropertiesChanged -= OnSessionMediaPropertiesChanged;
@@ -815,10 +808,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
 
     private GlobalSystemMediaTransportControlsSession? GetActiveSessionSnapshot()
     {
-        lock (_stateLock)
-        {
-            return _disposed ? null : _currentSession;
-        }
+        return _disposed ? null : _sessionCoordinator.Current;
     }
 
     private static GlobalSystemMediaTransportControlsSession? ResolveActiveSession(
@@ -922,7 +912,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
     public void Dispose()
     {
         GlobalSystemMediaTransportControlsSessionManager? manager;
-        GlobalSystemMediaTransportControlsSession? session;
+        Task? initTask;
 
         lock (_stateLock)
         {
@@ -934,12 +924,11 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
             _disposed = true;
             manager = _sessionManager;
             _sessionManager = null;
-            session = _currentSession;
-            _currentSession = null;
+            initTask = _initTask;
         }
 
         _disposeCts.Cancel();
-        DetachSessionHandlers(session);
+        _sessionCoordinator.DetachAllAndDispose();
 
         if (manager is not null)
         {
@@ -954,19 +943,102 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
             }
         }
 
-        if (_progressLoopTask is not null)
+        bool initCompleted = WaitTaskCompleted(initTask, TimeSpan.FromMilliseconds(500));
+        bool loopCompleted = WaitTaskCompleted(Volatile.Read(ref _progressLoopTask), TimeSpan.FromMilliseconds(500));
+        bool refreshesDrained = SpinWait.SpinUntil(() => Volatile.Read(ref _inFlightRefreshes) == 0, TimeSpan.FromMilliseconds(500));
+        if (initCompleted && loopCompleted && refreshesDrained)
         {
-            try
+            _disposeCts.Dispose();
+            _refreshGate.Dispose();
+        }
+    }
+
+    private static bool WaitTaskCompleted(Task? task, TimeSpan timeout)
+    {
+        if (task is null)
+        {
+            return true;
+        }
+
+        try
+        {
+            return task.Wait(timeout);
+        }
+        catch (Exception ex) when (ex is AggregateException or OperationCanceledException or ObjectDisposedException)
+        {
+            return true;
+        }
+    }
+
+    internal sealed class SessionAttachmentCoordinator<TSession> where TSession : class
+    {
+        private readonly object _lock = new();
+        private readonly Action<TSession> _attachHandlers;
+        private readonly Action<TSession> _detachHandlers;
+        private TSession? _current;
+        private bool _disposed;
+
+        public SessionAttachmentCoordinator(Action<TSession> attachHandlers, Action<TSession> detachHandlers)
+        {
+            _attachHandlers = attachHandlers ?? throw new ArgumentNullException(nameof(attachHandlers));
+            _detachHandlers = detachHandlers ?? throw new ArgumentNullException(nameof(detachHandlers));
+        }
+
+        public TSession? Current
+        {
+            get
             {
-                _ = _progressLoopTask.Wait(TimeSpan.FromMilliseconds(250));
-            }
-            catch (Exception ex) when (ex is AggregateException or OperationCanceledException or ObjectDisposedException)
-            {
+                lock (_lock)
+                {
+                    return _disposed ? null : _current;
+                }
             }
         }
 
-        _disposeCts.Dispose();
-        _refreshGate.Dispose();
+        public bool AttachOrReplace(TSession? nextSession)
+        {
+            lock (_lock)
+            {
+                if (_disposed || ReferenceEquals(_current, nextSession))
+                {
+                    return false;
+                }
+
+                TSession? previous = _current;
+                _current = nextSession;
+
+                if (previous is not null)
+                {
+                    _detachHandlers(previous);
+                }
+
+                if (nextSession is not null && !_disposed)
+                {
+                    _attachHandlers(nextSession);
+                }
+
+                return true;
+            }
+        }
+
+        public void DetachAllAndDispose()
+        {
+            lock (_lock)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+                TSession? previous = _current;
+                _current = null;
+                if (previous is not null)
+                {
+                    _detachHandlers(previous);
+                }
+            }
+        }
     }
 
     private struct ColorBucket

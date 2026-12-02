@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using MyPartner.Host.Interop;
 using Windows.Devices.Enumeration;
@@ -28,11 +29,17 @@ internal sealed class SystemStatusService : IDisposable
         "System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#True";
 
     private readonly Action<string, object> _pushToIsland;
+    private readonly Dispatcher? _uiDispatcher;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationToken _lifeToken;
     private readonly object _stateLock = new();
     private readonly BatteryMonitorState _batteryState = new();
+    private readonly CapsLockMonitorState _capsLockState = new();
     private readonly Dictionary<string, BluetoothDeviceState> _bluetoothDevices = new(StringComparer.OrdinalIgnoreCase);
+
+    private Win32Interop.LowLevelKeyboardProc? _keyboardHookProc;
+    private nint _keyboardHookHandle;
+    private int _capsCheckQueued;
 
     private CoreAudioEndpointClient? _captureAudioClient;
     private DeviceWatcher? _bluetoothWatcher;
@@ -41,10 +48,8 @@ internal sealed class SystemStatusService : IDisposable
 
     private bool _systemHudEnabled = true;
     private bool _started;
-    private bool _disposed;
+    private volatile bool _disposed;
 
-    private bool _lastCapsLock;
-    private bool _hasCapsBaseline;
     private bool _lastMicMuted;
     private bool _hasMicBaseline;
 
@@ -60,11 +65,11 @@ internal sealed class SystemStatusService : IDisposable
 
     private SystemPulsePayload? _latestPulse;
     private Task? _pulseLoopTask;
-    private Task? _keyPollTask;
 
-    public SystemStatusService(Action<string, object> pushToIsland)
+    public SystemStatusService(Action<string, object> pushToIsland, Dispatcher? uiDispatcher = null)
     {
         _pushToIsland = pushToIsland ?? throw new ArgumentNullException(nameof(pushToIsland));
+        _uiDispatcher = uiDispatcher;
         _lifeToken = _disposeCts.Token;
     }
 
@@ -80,15 +85,26 @@ internal sealed class SystemStatusService : IDisposable
             _started = true;
         }
 
-        // Baseline Caps Lock without emitting a startup toast.
-        _lastCapsLock = IsCapsLockOn();
-        _hasCapsBaseline = true;
-
         // Baseline Battery without emitting a startup toast.
         BatterySnapshot initialBattery = ReadCurrentBatterySnapshot();
         _ = _batteryState.ProcessSample(initialBattery);
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
-        _powerEventsSubscribed = true;
+
+        bool keepPowerSubscription = false;
+        lock (_stateLock)
+        {
+            if (!_disposed)
+            {
+                _powerEventsSubscribed = true;
+                keepPowerSubscription = true;
+            }
+        }
+
+        if (!keepPowerSubscription)
+        {
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            return;
+        }
 
         // Baseline CPU & Network counters so first pulse sample is accurate.
         if (TryReadSystemTimes(out ulong idle, out ulong kernel, out ulong user))
@@ -105,10 +121,10 @@ internal sealed class SystemStatusService : IDisposable
         _prevNetTimestamp = Stopwatch.GetTimestamp();
         _hasNetBaseline = true;
 
+        StartCapsLockKeyboardHook();
         StartMicMuteMonitor();
         StartBluetoothWatcher();
 
-        _keyPollTask = RunCapsLockLoopAsync(_lifeToken);
         _pulseLoopTask = RunSystemPulseLoopAsync(_lifeToken);
     }
 
@@ -632,47 +648,104 @@ internal sealed class SystemStatusService : IDisposable
         }
     }
 
-    private async Task RunCapsLockLoopAsync(CancellationToken cancellationToken)
+    private void StartCapsLockKeyboardHook()
     {
-        try
+        if (_uiDispatcher is null || _uiDispatcher.HasShutdownStarted || _uiDispatcher.HasShutdownFinished)
         {
-            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(125));
-            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            return;
+        }
+
+        void InstallOnUiThread()
+        {
+            lock (_stateLock)
             {
-                bool current = IsCapsLockOn();
-                TransientHudPayload? hud = null;
-
-                lock (_stateLock)
+                if (_disposed || _keyboardHookHandle != 0)
                 {
-                    if (_disposed)
-                    {
-                        break;
-                    }
-
-                    if (_hasCapsBaseline && current != _lastCapsLock && _systemHudEnabled)
-                    {
-                        hud = new TransientHudPayload(
-                            Kind: "keyState",
-                            Label: current ? "Caps Lock On" : "Caps Lock Off");
-                    }
-
-                    _lastCapsLock = current;
-                    _hasCapsBaseline = true;
+                    return;
                 }
 
-                if (hud is not null)
+                _ = _capsLockState.ProcessSample(IsCapsLockOn(), systemHudEnabled: false);
+
+                _keyboardHookProc = OnLowLevelKeyboardProc;
+                nint hMod = Win32Interop.GetModuleHandleW(null);
+                nint hook = Win32Interop.SetWindowsHookExW(Win32Interop.WH_KEYBOARD_LL, _keyboardHookProc, hMod, 0);
+                if (hook != 0)
                 {
-                    SafePush("hud:transient", hud);
+                    _keyboardHookHandle = hook;
                 }
             }
         }
-        catch (OperationCanceledException)
+
+        if (_uiDispatcher.CheckAccess())
         {
-            // Normal shutdown.
+            InstallOnUiThread();
+        }
+        else
+        {
+            _ = _uiDispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(InstallOnUiThread));
+        }
+    }
+
+    internal static bool ShouldEvaluateCapsLockForHookEvent(int nCode, int msg, uint vkCode) =>
+        nCode >= 0 &&
+        vkCode == Win32Interop.VK_CAPITAL &&
+        msg is Win32Interop.WM_KEYDOWN or Win32Interop.WM_SYSKEYDOWN or Win32Interop.WM_KEYUP or Win32Interop.WM_SYSKEYUP;
+
+    private nint OnLowLevelKeyboardProc(int nCode, nint wParam, nint lParam)
+    {
+        nint currentHook = Volatile.Read(ref _keyboardHookHandle);
+        try
+        {
+            if (nCode >= 0 && !_disposed && lParam != 0)
+            {
+                int msg = unchecked((int)wParam.ToInt64());
+                uint vkCode = unchecked((uint)Marshal.ReadInt32(lParam));
+                if (ShouldEvaluateCapsLockForHookEvent(nCode, msg, vkCode) &&
+                    _uiDispatcher is not null &&
+                    !_uiDispatcher.HasShutdownStarted &&
+                    !_uiDispatcher.HasShutdownFinished &&
+                    Interlocked.Exchange(ref _capsCheckQueued, 1) == 0)
+                {
+                    DispatcherOperation op = _uiDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(EvaluateCapsLockOnUiThread));
+                    if (op.Status == DispatcherOperationStatus.Aborted)
+                    {
+                        Interlocked.Exchange(ref _capsCheckQueued, 0);
+                    }
+                }
+            }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"CapsLock monitor failed: {ex.Message}");
+            Interlocked.Exchange(ref _capsCheckQueued, 0);
+            System.Diagnostics.Debug.WriteLine($"Low-level keyboard hook callback error: {ex.Message}");
+        }
+
+        return Win32Interop.CallNextHookEx(currentHook, nCode, wParam, lParam);
+    }
+
+    private void EvaluateCapsLockOnUiThread()
+    {
+        Interlocked.Exchange(ref _capsCheckQueued, 0);
+        if (_disposed)
+        {
+            return;
+        }
+
+        bool current = IsCapsLockOn();
+        TransientHudPayload? hud;
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            hud = _capsLockState.ProcessSample(current, _systemHudEnabled);
+        }
+
+        if (hud is not null)
+        {
+            SafePush("hud:transient", hud);
         }
     }
 
@@ -951,6 +1024,8 @@ internal sealed class SystemStatusService : IDisposable
     {
         CoreAudioEndpointClient? captureClient;
         DeviceWatcher? watcher;
+        nint hook;
+        bool unhookPowerEvents;
 
         lock (_stateLock)
         {
@@ -964,15 +1039,22 @@ internal sealed class SystemStatusService : IDisposable
             _captureAudioClient = null;
             watcher = _bluetoothWatcher;
             _bluetoothWatcher = null;
-        }
-
-        if (_powerEventsSubscribed)
-        {
-            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            hook = Interlocked.Exchange(ref _keyboardHookHandle, 0);
+            unhookPowerEvents = _powerEventsSubscribed;
             _powerEventsSubscribed = false;
         }
 
+        if (unhookPowerEvents)
+        {
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        }
+
         _disposeCts.Cancel();
+
+        if (hook != 0)
+        {
+            _ = Win32Interop.UnhookWindowsHookEx(hook);
+        }
 
         if (watcher is not null)
         {
@@ -986,24 +1068,57 @@ internal sealed class SystemStatusService : IDisposable
             captureClient.Dispose();
         }
 
-        WaitTaskSafely(_keyPollTask);
-        WaitTaskSafely(_pulseLoopTask);
-        _disposeCts.Dispose();
+        if (WaitTaskSafely(_pulseLoopTask))
+        {
+            _disposeCts.Dispose();
+        }
     }
 
-    private static void WaitTaskSafely(Task? task)
+    private static bool WaitTaskSafely(Task? task)
     {
         if (task is null)
         {
-            return;
+            return true;
         }
 
         try
         {
-            _ = task.Wait(TimeSpan.FromMilliseconds(250));
+            return task.Wait(TimeSpan.FromMilliseconds(500));
         }
         catch (Exception ex) when (ex is AggregateException or OperationCanceledException or ObjectDisposedException)
         {
+            return true;
+        }
+    }
+
+    internal sealed class CapsLockMonitorState
+    {
+        private bool _hasBaseline;
+        private bool _lastCapsLock;
+
+        public TransientHudPayload? ProcessSample(bool currentCapsLock, bool systemHudEnabled)
+        {
+            if (!_hasBaseline)
+            {
+                _hasBaseline = true;
+                _lastCapsLock = currentCapsLock;
+                return null;
+            }
+
+            if (currentCapsLock == _lastCapsLock)
+            {
+                return null;
+            }
+
+            _lastCapsLock = currentCapsLock;
+            if (!systemHudEnabled)
+            {
+                return null;
+            }
+
+            return new TransientHudPayload(
+                Kind: "keyState",
+                Label: currentCapsLock ? "Caps Lock On" : "Caps Lock Off");
         }
     }
 

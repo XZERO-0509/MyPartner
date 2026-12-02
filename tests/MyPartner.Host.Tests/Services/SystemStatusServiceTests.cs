@@ -1,3 +1,4 @@
+using MyPartner.Host.Interop;
 using MyPartner.Host.Services;
 using Xunit;
 using FormsBatteryChargeStatus = System.Windows.Forms.BatteryChargeStatus;
@@ -163,5 +164,68 @@ public sealed class SystemStatusServiceTests
         Assert.InRange(pulse.BatteryPercent, 0, 100);
         Assert.True(pulse.NetUpKbps >= 0.0);
         Assert.True(pulse.NetDownKbps >= 0.0);
+    }
+
+    [Fact]
+    public void CapsLockMonitorState_DetectsTransitionsSuppressesRepeatsAndRespectsHudToggle()
+    {
+        var state = new SystemStatusService.CapsLockMonitorState();
+
+        // Initial baseline never emits startup toast.
+        Assert.Null(state.ProcessSample(currentCapsLock: false, systemHudEnabled: true));
+
+        // Unchanged state does not emit.
+        Assert.Null(state.ProcessSample(currentCapsLock: false, systemHudEnabled: true));
+
+        // Flip ON emits Caps Lock On.
+        TransientHudPayload? onHud = state.ProcessSample(currentCapsLock: true, systemHudEnabled: true);
+        Assert.NotNull(onHud);
+        Assert.Equal("keyState", onHud!.Kind);
+        Assert.Equal("Caps Lock On", onHud.Label);
+
+        // Key auto-repeat while held does not duplicate toast.
+        Assert.Null(state.ProcessSample(currentCapsLock: true, systemHudEnabled: true));
+
+        // Flip OFF while HUD disabled updates state cleanly without emitting.
+        Assert.Null(state.ProcessSample(currentCapsLock: false, systemHudEnabled: false));
+        Assert.Null(state.ProcessSample(currentCapsLock: false, systemHudEnabled: true));
+
+        // Flip ON again while HUD enabled emits Caps Lock On.
+        TransientHudPayload? onAgain = state.ProcessSample(currentCapsLock: true, systemHudEnabled: true);
+        Assert.NotNull(onAgain);
+        Assert.Equal("Caps Lock On", onAgain!.Label);
+
+        // Flip OFF emits Caps Lock Off.
+        TransientHudPayload? offHud = state.ProcessSample(currentCapsLock: false, systemHudEnabled: true);
+        Assert.NotNull(offHud);
+        Assert.Equal("Caps Lock Off", offHud!.Label);
+    }
+
+    [Theory]
+    [InlineData(0, Win32Interop.WM_KEYDOWN, (uint)Win32Interop.VK_CAPITAL, true)]
+    [InlineData(0, Win32Interop.WM_SYSKEYDOWN, (uint)Win32Interop.VK_CAPITAL, true)]
+    [InlineData(0, Win32Interop.WM_KEYUP, (uint)Win32Interop.VK_CAPITAL, true)]
+    [InlineData(0, Win32Interop.WM_SYSKEYUP, (uint)Win32Interop.VK_CAPITAL, true)]
+    [InlineData(-1, Win32Interop.WM_KEYDOWN, (uint)Win32Interop.VK_CAPITAL, false)]
+    [InlineData(0, Win32Interop.WM_KEYDOWN, 0x41u, false)]
+    [InlineData(0, 0x0200, (uint)Win32Interop.VK_CAPITAL, false)]
+    public void ShouldEvaluateCapsLockForHookEvent_MatchesOnlyCapsLockKeyTransitions(
+        int nCode,
+        int msg,
+        uint vkCode,
+        bool expected)
+    {
+        Assert.Equal(expected, SystemStatusService.ShouldEvaluateCapsLockForHookEvent(nCode, msg, vkCode));
+    }
+
+    [Fact]
+    public void StartAndDispose_WithoutUiDispatcher_CompletesCleanlyAndIdempotently()
+    {
+        using var service = new SystemStatusService((_, _) => { });
+        service.Start();
+        service.UpdateSettings(HostSettingsSnapshot.Default with { SystemHudEnabled = false });
+        service.PublishCurrentState();
+        service.Dispose();
+        service.Dispose();
     }
 }

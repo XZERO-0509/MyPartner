@@ -29,6 +29,12 @@ internal static class Win32Interop
     internal const int WM_HOTKEY = 0x0312;
     internal const int WM_DISPLAYCHANGE = 0x007E;
     internal const int WM_DPICHANGED = 0x02E0;
+    internal const int WM_KEYDOWN = 0x0100;
+    internal const int WM_KEYUP = 0x0101;
+    internal const int WM_SYSKEYDOWN = 0x0104;
+    internal const int WM_SYSKEYUP = 0x0105;
+
+    internal const int WH_KEYBOARD_LL = 13;
 
     internal const int VK_LBUTTON = 0x01;
     internal const int VK_RBUTTON = 0x02;
@@ -160,6 +166,18 @@ internal static class Win32Interop
         public string szPhysicalMonitorDescription;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct KBDLLHOOKSTRUCT
+    {
+        public uint vkCode;
+        public uint scanCode;
+        public uint flags;
+        public uint time;
+        public nuint dwExtraInfo;
+    }
+
+    internal delegate nint LowLevelKeyboardProc(int nCode, nint wParam, nint lParam);
+
     internal delegate bool MonitorEnumProc(nint hMonitor, nint hdcMonitor, ref RECT lprcMonitor, nint dwData);
 
     [DllImport("dwmapi.dll", ExactSpelling = true)]
@@ -195,6 +213,19 @@ internal static class Win32Interop
 
     [DllImport("user32.dll", ExactSpelling = true)]
     internal static extern short GetKeyState(int nVirtKey);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    internal static extern nint SetWindowsHookExW(int idHook, LowLevelKeyboardProc lpfn, nint hMod, uint dwThreadId);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool UnhookWindowsHookEx(nint hhk);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    internal static extern nint CallNextHookEx(nint hhk, int nCode, nint wParam, nint lParam);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern nint GetModuleHandleW(string? lpModuleName);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     internal static extern nint GetForegroundWindow();

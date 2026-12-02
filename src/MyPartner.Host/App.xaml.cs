@@ -195,7 +195,7 @@ public partial class App : WpfApplication
 
         _mediaSessionService = new MediaSessionService(PostToIslandSafely);
         _audioBrightnessService = new AudioBrightnessService(PostToIslandSafely);
-        _systemStatusService = new SystemStatusService(PostToIslandSafely);
+        _systemStatusService = new SystemStatusService(PostToIslandSafely, Dispatcher);
         _privacyIndicatorService = new PrivacyIndicatorService(PostToIslandSafely);
 
         dispatcher.BindMediaControlService(_mediaSessionService);
