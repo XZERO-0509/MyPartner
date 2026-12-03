@@ -56,6 +56,7 @@ MyPartner/
 │   ├── Install-MyPartner.ps1  # Automated prerequisite check, build, register & launch script
 │   ├── New-DevCert.ps1        # Local development certificate helper
 │   ├── Register-SparsePackage.ps1
+│   ├── Uninstall-MyPartner.ps1 # One-command clean uninstaller script
 │   └── Update-MyPartner.ps1   # One-command git pull + rebuild + update script
 ├── src/
 │   ├── MyPartner.Core/        # Domain logic, SQLite repositories, security guards, OCR schedule parser
@@ -69,6 +70,7 @@ MyPartner/
 ├── .gitignore
 ├── CHANGELOG.md
 ├── install.cmd                # One-command cross-laptop Windows installer launcher
+├── uninstall.cmd              # One-command Windows uninstaller launcher
 ├── update.cmd                 # One-command cross-laptop updater launcher
 └── MyPartner.sln
 ```
@@ -168,12 +170,33 @@ After building UI + Host (`npm --prefix src\MyPartner.UI run build` then `dotnet
 
 ### Uninstall
 
+Run the 1-command uninstaller from the repository root (stops `MyPartner.Host`, unregisters the Sparse Package, and cleans `%LOCALAPPDATA%\MyPartnerApp` if staged):
+
+```powershell
+.\uninstall.cmd
+```
+
+Optional flags:
+
+```powershell
+# Also delete unpackaged local data (%LOCALAPPDATA%\MyPartner)
+.\uninstall.cmd -RemoveData
+
+# Also remove a custom install directory (e.g., C:\Apps\MyPartner)
+.\uninstall.cmd -InstallDir C:\Apps\MyPartner
+```
+
+<details>
+<summary>Manual uninstall fallback</summary>
+
 1. Right-click the **MyPartner** icon in the System Tray → **Quit**.
 2. Unregister the Sparse Package:
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Unregister
    ```
 3. Delete `C:\Apps\MyPartner` or `%LOCALAPPDATA%\MyPartnerApp` (if used) and optionally remove `%LOCALAPPDATA%\MyPartner\`.
+
+</details>
 
 ---
 
@@ -283,10 +306,15 @@ Skrip `install.cmd` otomatis mengecek dependensi, membuild React UI **sebelum** 
 - **Jendela terbuka kosong / blank:** `dotnet build` dijalankan sebelum `npm run build`. Jalankan ulang `.\install.cmd`.
 - **Folder repo berada di `OneDrive`:** Windows AppX sering menolak registrasi di dalam folder sinkronisasi OneDrive. Gunakan `.\install.cmd` atau `-InstallDir C:\Apps\MyPartner`.
 - **Ikon Start Menu masih abu-abu:** Jalankan `Stop-Process -Name explorer -Force`.
-- **Uninstall:** Tutup MyPartner lewat **klik kanan ikon System Tray → Quit**, lalu jalankan:
+- **Uninstall instan (1 perintah):** Jalankan dari folder repo untuk menghentikan `MyPartner.Host`, mencopot Sparse Package, dan menghapus folder staging `%LOCALAPPDATA%\MyPartnerApp` (bila ada):
   ```powershell
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Unregister
+  .\uninstall.cmd
+  # Tambah -RemoveData untuk ikut menghapus data lokal (%LOCALAPPDATA%\MyPartner)
+  .\uninstall.cmd -RemoveData
+  # Tambah -InstallDir bila memakai folder instalasi custom
+  .\uninstall.cmd -InstallDir C:\Apps\MyPartner
   ```
+  _(Fallback manual: **klik kanan ikon System Tray → Quit**, lalu `powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Unregister`)_.
 
 ---
 
@@ -364,10 +392,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparseP
 - **`ExecutionPolicy` エラー：** `.\install.cmd` または `-ExecutionPolicy Bypass` 付きで実行してください。
 - **`0x80073CFF` エラー：** Windows の **開発者モード** をオンにするか、`.\install.cmd -Portable` を使用してください。
 - **OneDrive フォルダ内での失敗：** `.\install.cmd`（自動で `%LOCALAPPDATA%\MyPartnerApp` に配置）または `-InstallDir C:\Apps\MyPartner` を使用してください。
-- **アンインストール：** トレイアイコン右クリック → **Quit** 後、以下を実行：
+- **ワンコマンド・アンインストール：** リポジトリルートから以下を実行（`MyPartner.Host` の停止、Sparse Package の登録解除、`%LOCALAPPDATA%\MyPartnerApp` の削除を自動実行）：
   ```powershell
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Unregister
+  .\uninstall.cmd
+  # ローカルデータ (%LOCALAPPDATA%\MyPartner) も削除する場合
+  .\uninstall.cmd -RemoveData
+  # カスタムインストール先を指定した場合
+  .\uninstall.cmd -InstallDir C:\Apps\MyPartner
   ```
+  _（手動手順：トレイアイコン右クリック → **Quit** 後、`powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Unregister`）_
 
 ---
 
@@ -467,7 +500,12 @@ Sau đó mở **Start Menu**, tìm **MyPartner** để chạy, và **nhấp đú
 - **Lỗi thiếu `.NET 9 SDK`:** Kiểm tra bằng `dotnet --list-sdks` — cần bản **SDK 9.x**, không phải chỉ Runtime.
 - **Cửa sổ trống trắng khi mở:** Do build `.NET` trước khi build React UI; hãy chạy lại `.\install.cmd`.
 - **Thư mục mã nguồn nằm trong `OneDrive`:** Windows AppX hay từ chối đăng ký trong OneDrive; dùng `.\install.cmd` hoặc `-InstallDir C:\Apps\MyPartner`.
-- **Gỡ cài đặt:** Chuột phải biểu tượng **MyPartner** ở System Tray → **Quit**, rồi chạy:
+- **Gỡ cài đặt nhanh (1 lệnh):** Chạy từ thư mục repo để tự động dừng `MyPartner.Host`, hủy đăng ký Sparse Package và dọn `%LOCALAPPDATA%\MyPartnerApp` (nếu có):
   ```powershell
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Unregister
+  .\uninstall.cmd
+  # Thêm -RemoveData để xóa luôn dữ liệu cục bộ (%LOCALAPPDATA%\MyPartner)
+  .\uninstall.cmd -RemoveData
+  # Thêm -InstallDir nếu bạn dùng thư mục cài đặt tùy chọn
+  .\uninstall.cmd -InstallDir C:\Apps\MyPartner
   ```
+  _(Cách thủ công: chuột phải biểu tượng System Tray → **Quit**, rồi chạy `powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Unregister`)_.

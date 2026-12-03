@@ -116,13 +116,29 @@ public sealed class AppxManifestTests
         string repoRoot = ResolveRepoRoot();
         string newCertPath = Path.Combine(repoRoot, "packaging", "New-DevCert.ps1");
         string registerPath = Path.Combine(repoRoot, "packaging", "Register-SparsePackage.ps1");
+        string installPs1Path = Path.Combine(repoRoot, "packaging", "Install-MyPartner.ps1");
+        string updatePs1Path = Path.Combine(repoRoot, "packaging", "Update-MyPartner.ps1");
+        string uninstallPs1Path = Path.Combine(repoRoot, "packaging", "Uninstall-MyPartner.ps1");
+        string installCmdPath = Path.Combine(repoRoot, "install.cmd");
+        string updateCmdPath = Path.Combine(repoRoot, "update.cmd");
+        string uninstallCmdPath = Path.Combine(repoRoot, "uninstall.cmd");
 
         Assert.True(File.Exists(newCertPath));
         Assert.True(File.Exists(registerPath));
+        Assert.True(File.Exists(installPs1Path));
+        Assert.True(File.Exists(updatePs1Path));
+        Assert.True(File.Exists(uninstallPs1Path));
+        Assert.True(File.Exists(installCmdPath));
+        Assert.True(File.Exists(updateCmdPath));
+        Assert.True(File.Exists(uninstallCmdPath));
 
         string registerScript = File.ReadAllText(registerPath);
         Assert.Contains("ExternalLocation", registerScript, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("icacls $manifestDir", registerScript, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("icacls $resolvedManifestPath", registerScript, StringComparison.OrdinalIgnoreCase);
+
+        string uninstallScript = File.ReadAllText(uninstallPs1Path);
+        Assert.Contains("-Unregister", uninstallScript, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Test-SafeDeleteTarget", uninstallScript, StringComparison.OrdinalIgnoreCase);
     }
 }

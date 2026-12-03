@@ -2,6 +2,14 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [1.1.7.0] - 2026-12-03
+### Added
+- **1-Command Instant Uninstaller (`uninstall.cmd`, `packaging/Uninstall-MyPartner.ps1`, `AppxManifestTests`, `README.md`):**
+  - Added `uninstall.cmd` and `packaging/Uninstall-MyPartner.ps1` to cleanly stop `MyPartner.Host`, unregister the `MyPartner.Desktop` sparse package, and remove staged OneDrive binaries in `%LOCALAPPDATA%\MyPartnerApp` without touching repository source files.
+  - Added guarded `-InstallDir` cleanup (only deletes directories outside the repository root containing `MyPartner.Host.exe`) and `-RemoveData` support for clearing unpackaged `%LOCALAPPDATA%\MyPartner` data.
+  - Updated English, Bahasa Indonesia, Japanese, and Vietnamese `README.md` documentation with 1-command uninstall usage and optional flags.
+  - Expanded `AppxManifestTests.PackagingScripts_ExistAndDoNotEmbedHardcodedPfxPasswords` to verify all installer, updater, and uninstaller scripts exist.
+
 ## [1.1.6.0] - 2026-12-03
 ### Added
 - **Direct Install/Data Folder Shortcuts & 1-Click Update in Settings and System Tray (`HostCommandDispatcher`, `BridgeSecurityGuard`, `HostSessionCoordinator`, `HostSystemActions`, `TrayIconManager`, `DataBackupSection`, `Install-MyPartner.ps1`, `README.md`):**
