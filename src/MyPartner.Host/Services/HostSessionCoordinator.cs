@@ -101,6 +101,30 @@ internal sealed class HostSessionCoordinator
                 ct).ConfigureAwait(false);
         }, cancellationToken);
 
+    public Task<object> BuildSettingsBootstrapPayloadAsync(CancellationToken cancellationToken = default) =>
+        RunTrackedAsync(async ct =>
+        {
+            StartupTaskStatus? startupStatus = await TryGetStartupStatusAsync(ct).ConfigureAwait(false);
+            return await RunWithDbGateAsync(
+                () => BuildSettingsBootstrapPayloadCoreAsync(startupStatus, ct),
+                ct).ConfigureAwait(false);
+        }, cancellationToken);
+
+    internal static bool IsCommandAllowedForWindow(string commandType, HostOriginWindow originWindow) =>
+        originWindow switch
+        {
+            HostOriginWindow.Island => commandType is not ("app:setStartup" or "app:exportBackup" or "app:importBackup"),
+            HostOriginWindow.Settings => commandType is
+                "data:crud" or
+                "app:setStartup" or
+                "app:exportBackup" or
+                "app:importBackup" or
+                "calendar:importIcs" or
+                "clipboard:clearUnpinned" or
+                "shelf:removeItem",
+            _ => false,
+        };
+
     public Task<BridgeResponse> HandleWebMessageAsync(
         string rawJson,
         HostOriginWindow originWindow,
@@ -110,6 +134,15 @@ internal sealed class HostSessionCoordinator
             if (!BridgeEnvelope.TryParse(rawJson, out BridgeEnvelope? envelope, out string? error) || envelope is null)
             {
                 return BridgeResponse.Failure(null, "bridge:error", "invalid_envelope", error ?? "Invalid bridge message.");
+            }
+
+            if (!IsCommandAllowedForWindow(envelope.Type, originWindow))
+            {
+                return BridgeResponse.Failure(
+                    envelope.Id,
+                    envelope.Type,
+                    "unauthorized_window",
+                    $"Command '{envelope.Type}' is not permitted from the {originWindow} window.");
             }
 
             BridgeResponse response = await _dispatcher.DispatchAsync(envelope, CommandSource.WebViewUi, ct).ConfigureAwait(false);
@@ -261,6 +294,26 @@ internal sealed class HostSessionCoordinator
         return reconciled;
     }
 
+    private async Task<object> BuildSettingsBootstrapPayloadCoreAsync(
+        StartupTaskStatus? startupStatus,
+        CancellationToken cancellationToken)
+    {
+        HostSettingsSnapshot settings = await LoadSettingsCoreAsync(cancellationToken).ConfigureAwait(false);
+        HostSettingsSnapshot reconciled = await ReconcileStartupSettingCoreAsync(startupStatus, settings, cancellationToken).ConfigureAwait(false);
+        if (!ReferenceEquals(reconciled, settings) && reconciled.StartupEnabled != settings.StartupEnabled)
+        {
+            _onSettingsChanged(reconciled);
+        }
+
+        settings = reconciled;
+        IReadOnlyList<DisplayMonitorInfo> monitors = _getMonitors();
+        return new
+        {
+            settings,
+            monitors = monitors.Select(static m => m.ToBridgeDescriptor()).ToArray(),
+        };
+    }
+
     private async Task<object> BuildBootstrapPayloadCoreAsync(
         StartupTaskStatus? startupStatus,
         CancellationToken cancellationToken)
@@ -391,7 +444,7 @@ internal sealed class HostSessionCoordinator
                 {
                     StartupTaskStatus? startupStatus = await TryGetStartupStatusAsync(cancellationToken).ConfigureAwait(false);
                     object bootstrap = await RunWithDbGateAsync(
-                        () => BuildBootstrapPayloadCoreAsync(startupStatus, cancellationToken),
+                        () => BuildSettingsBootstrapPayloadCoreAsync(startupStatus, cancellationToken),
                         cancellationToken).ConfigureAwait(false);
                     _pushToSettings("app:bootstrap", bootstrap);
                 }
@@ -473,8 +526,13 @@ internal sealed class HostSessionCoordinator
                 _onSettingsChanged(snapshot);
                 _onScheduleDataChanged?.Invoke();
 
+                object settingsBootstrap = new
+                {
+                    settings = snapshot,
+                    monitors = _getMonitors().Select(static m => m.ToBridgeDescriptor()).ToArray(),
+                };
                 _pushToIsland("app:bootstrap", fullBootstrap);
-                _pushToSettings("app:bootstrap", fullBootstrap);
+                _pushToSettings("app:bootstrap", settingsBootstrap);
                 break;
             }
             case "shelf:pickFiles" or "shelf:removeItem":

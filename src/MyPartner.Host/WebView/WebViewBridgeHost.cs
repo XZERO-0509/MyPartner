@@ -27,6 +27,7 @@ internal sealed class WebViewBridgeHost : IDisposable
     };
 
     private const int MaxPendingOutboundMessages = 64;
+    internal const int MaxInboundWebMessageChars = 2 * 1024 * 1024;
 
     private readonly WpfWebView2 _webView;
     private readonly Dispatcher _dispatcher;
@@ -109,7 +110,11 @@ internal sealed class WebViewBridgeHost : IDisposable
 
         ConfigureSecuritySettings(_core.Settings);
 
+        _core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
         _core.NavigationStarting += OnNavigationStarting;
+        _core.FrameNavigationStarting += OnFrameNavigationStarting;
+        _core.DownloadStarting += OnDownloadStarting;
+        _core.WebResourceRequested += OnWebResourceRequested;
         _core.NewWindowRequested += OnNewWindowRequested;
         _core.PermissionRequested += OnPermissionRequested;
         _core.WebMessageReceived += OnWebMessageReceived;
@@ -179,6 +184,58 @@ internal sealed class WebViewBridgeHost : IDisposable
         }
     }
 
+    private void OnFrameNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        if (!BridgeSecurityGuard.IsTrustedSource(e.Uri, _expectedOrigin))
+        {
+            e.Cancel = true;
+        }
+    }
+
+    private static void OnDownloadStarting(object? sender, CoreWebView2DownloadStartingEventArgs e)
+    {
+        e.Cancel = true;
+        e.Handled = true;
+    }
+
+    internal static bool IsAllowedWebResourceUri(string? uri, string expectedOrigin, bool allowLoopbackWebSocket = false)
+    {
+        if (BridgeSecurityGuard.IsTrustedSource(uri, expectedOrigin))
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(uri) &&
+            Uri.TryCreate(uri, UriKind.Absolute, out Uri? parsed))
+        {
+            if (string.Equals(parsed.Scheme, "data", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(parsed.Scheme, "blob", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (allowLoopbackWebSocket &&
+                parsed.IsLoopback &&
+                (string.Equals(parsed.Scheme, "ws", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(parsed.Scheme, "wss", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void OnWebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        if (_core is null || IsAllowedWebResourceUri(e.Request.Uri, _expectedOrigin, allowLoopbackWebSocket: _isDevServer))
+        {
+            return;
+        }
+
+        e.Response = _core.Environment.CreateWebResourceResponse(null, 403, "Forbidden", "Content-Type: text/plain");
+    }
+
     private static void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
         e.Handled = true;
@@ -228,6 +285,17 @@ internal sealed class WebViewBridgeHost : IDisposable
                 return;
             }
 
+            if (rawJson.Length > MaxInboundWebMessageChars)
+            {
+                BridgeResponse tooLarge = BridgeResponse.Failure(
+                    id: null,
+                    type: "bridge:error",
+                    errorCode: "payload_too_large",
+                    errorMessage: "Bridge message exceeds maximum allowed size.");
+                PostRawJson(JsonSerializer.Serialize(tooLarge, BridgeJsonOptions));
+                return;
+            }
+
             BridgeResponse response = await _handleWebMessageAsync(rawJson, cancellationToken).ConfigureAwait(false);
             if (_disposed || cancellationToken.IsCancellationRequested)
             {
@@ -264,11 +332,12 @@ internal sealed class WebViewBridgeHost : IDisposable
                     type = parsed.Type;
                 }
 
+                Debug.WriteLine($"WebView bridge dispatch exception: {ex.Message}");
                 BridgeResponse fallback = BridgeResponse.Failure(
                     id: id,
                     type: type,
                     errorCode: "host_error",
-                    errorMessage: ex.Message);
+                    errorMessage: "An internal host error occurred.");
                 string responseJson = JsonSerializer.Serialize(fallback, BridgeJsonOptions);
                 PostRawJson(responseJson);
             }
@@ -489,6 +558,9 @@ internal sealed class WebViewBridgeHost : IDisposable
         if (_core is not null)
         {
             _core.NavigationStarting -= OnNavigationStarting;
+            _core.FrameNavigationStarting -= OnFrameNavigationStarting;
+            _core.DownloadStarting -= OnDownloadStarting;
+            _core.WebResourceRequested -= OnWebResourceRequested;
             _core.NewWindowRequested -= OnNewWindowRequested;
             _core.PermissionRequested -= OnPermissionRequested;
             _core.WebMessageReceived -= OnWebMessageReceived;

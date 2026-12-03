@@ -764,7 +764,7 @@ internal sealed class SchedulerService : IAlarmActions, IDisposable
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    private static DateTimeOffset? ComputeNextAlarmOccurrence(
+    internal static DateTimeOffset? ComputeNextAlarmOccurrence(
         DateTimeOffset? currentTarget,
         string? recurrenceJson,
         DateTimeOffset now)
@@ -778,9 +778,14 @@ internal sealed class SchedulerService : IAlarmActions, IDisposable
         if (string.Equals(trimmed, "daily", StringComparison.OrdinalIgnoreCase))
         {
             DateTimeOffset next = currentTarget.Value;
-            while (next <= now)
+            if (next <= now)
             {
-                next = next.AddDays(1);
+                long wholeDaysBehind = (long)Math.Floor((now - next).TotalDays);
+                next = next.AddDays(wholeDaysBehind + 1);
+                while (next <= now)
+                {
+                    next = next.AddDays(1);
+                }
             }
 
             return next;
@@ -803,7 +808,13 @@ internal sealed class SchedulerService : IAlarmActions, IDisposable
                 if (days.Count > 0)
                 {
                     DateTimeOffset candidate = currentTarget.Value;
-                    for (int i = 0; i < 370; i++)
+                    if (candidate < now.AddDays(-1))
+                    {
+                        long wholeDaysBehind = (long)Math.Floor((now - candidate).TotalDays);
+                        candidate = candidate.AddDays(wholeDaysBehind - 1);
+                    }
+
+                    for (int i = 0; i < 14; i++)
                     {
                         candidate = candidate.AddDays(1);
                         if (candidate > now && days.Contains(candidate.LocalDateTime.DayOfWeek))

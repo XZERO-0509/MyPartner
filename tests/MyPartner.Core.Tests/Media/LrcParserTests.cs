@@ -74,4 +74,30 @@ public sealed class LrcParserTests
         Assert.Equal(2, LrcParser.FindActiveLineIndex(lines, 40.0));
         Assert.Equal(-1, LrcParser.FindActiveLineIndex([], 10.0));
     }
+
+    [Fact]
+    public void Parse_NonLatinScriptsFullWidthBracketsInlineKaraokeAndNfdNormalization()
+    {
+        // NFD decomposed Vietnamese ("La\u0323c tro\u0302i"), full-width CJK LRC tags, Japanese/Korean/Thai/Cyrillic, and inline karaoke tags
+        string vietnameseNfd = "La\u0323c tro\u0302i giu\u0303a do\u0300i";
+        string lrc = $"""
+            ［ar：YOASOBI］
+            ［00：05.12］<00:05.12>無敵の笑顔で<00:07.80>荒らすメディア
+            [00:12.50]{vietnameseNfd}
+            [00:18.00]사랑을 했다 우리가 만나
+            [00:24.25]ฉันรักเธอที่สุดในโลก
+            [00:30.00]Снег кружится летает
+            """;
+
+        ParsedLyrics parsed = LrcParser.Parse(lrc);
+
+        Assert.True(parsed.IsSynced);
+        Assert.Equal(5, parsed.Lines.Count);
+        Assert.Equal(5.12, parsed.Lines[0].TimeSec);
+        Assert.Equal("無敵の笑顔で荒らすメディア", parsed.Lines[0].Text);
+        Assert.Equal(vietnameseNfd.Normalize(System.Text.NormalizationForm.FormC), parsed.Lines[1].Text);
+        Assert.Equal("사랑을 했다 우리가 만나", parsed.Lines[2].Text);
+        Assert.Equal("ฉันรักเธอที่สุดในโลก", parsed.Lines[3].Text);
+        Assert.Equal("Снег кружится летает", parsed.Lines[4].Text);
+    }
 }

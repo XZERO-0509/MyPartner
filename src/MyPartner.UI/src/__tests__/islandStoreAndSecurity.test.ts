@@ -631,7 +631,7 @@ describe('safeMarkdown & strict CSP', () => {
 
   it('enforces the exact strict connect-src none CSP meta tag in island.html and settings.html', () => {
     const expectedCsp =
-      "default-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline';";
+      "default-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline';";
     const currentDir = dirname(fileURLToPath(import.meta.url));
     const uiRoot = resolve(currentDir, '../..');
     const islandHtml = readFileSync(resolve(uiRoot, 'island.html'), 'utf8');

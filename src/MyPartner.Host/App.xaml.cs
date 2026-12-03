@@ -401,7 +401,7 @@ public partial class App : WpfApplication
             (rawJson, ct) => _coordinator.HandleWebMessageAsync(rawJson, HostOriginWindow.Settings, ct),
             onInitialLoadCompletedAsync: async () =>
             {
-                object bootstrap = await _coordinator.BuildBootstrapPayloadAsync();
+                object bootstrap = await _coordinator.BuildSettingsBootstrapPayloadAsync();
                 settingsWindow.PostPushMessage("app:bootstrap", bootstrap);
             },
             shutdownToken: _shutdownCts.Token);

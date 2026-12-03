@@ -291,6 +291,37 @@ public sealed class ScheduleScannerSecurityTests : IDisposable
         Assert.Contains("情報処理", result.Events[1].Title, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ValidateAndReadFile_ReadsValidFilesAndSanitizerStripsFullwidthSpacedAndNestedPayloads()
+    {
+        string validPdf = Path.Combine(_tempDir, "atomic.pdf");
+        byte[] pdfBytes = "%PDF-1.7\n1 0 obj\n<<>>\nendobj"u8.ToArray();
+        File.WriteAllBytes(validPdf, pdfBytes);
+
+        (DocumentScanValidationResult okVal, byte[]? okBytes) = DocumentScanValidator.ValidateAndReadFile(validPdf);
+        Assert.True(okVal.IsValid);
+        Assert.Equal(DocumentScanKind.Pdf, okVal.Kind);
+        Assert.Equal(pdfBytes, okBytes);
+
+        string fakePng = Path.Combine(_tempDir, "spoof.png");
+        File.WriteAllText(fakePng, "not-a-png");
+        (DocumentScanValidationResult badVal, byte[]? badBytes) = DocumentScanValidator.ValidateAndReadFile(fakePng);
+        Assert.False(badVal.IsValid);
+        Assert.Null(badBytes);
+
+        var refTime = new DateTimeOffset(2026, 12, 2, 10, 0, 0, TimeSpan.FromHours(9));
+        string obfuscated =
+            "2026-12-05 10:00 - 11:00 ＜ｓｃｒｉｐｔ＞alert(1)＜/ｓｃｒｉｐｔ＞ " +
+            "ｊａｖａｓｃｒｉｐｔ：evil() j a v a s c r i p t :bad() <<script>script>Agenda Aman";
+
+        ScheduleScanResult scan = ScheduleTextExtractor.Extract(obfuscated, refTime, "obf.pdf");
+        ScannedScheduleCandidate ev = Assert.Single(scan.Events);
+        Assert.DoesNotContain("<script>", ev.Title, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("javascript:", ev.Title, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<", ev.Title, StringComparison.Ordinal);
+        Assert.Contains("Agenda Aman", ev.Title, StringComparison.Ordinal);
+    }
+
     private static OcrLayoutLine Rect(string text, double left, double top, double right, double bottom) =>
         new(text, left, top, right - left, bottom - top);
 }

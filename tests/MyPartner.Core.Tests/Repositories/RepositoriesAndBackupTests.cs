@@ -592,4 +592,55 @@ public sealed class RepositoriesAndBackupTests : IDisposable
             Assert.Equal("Valid Event", importedEvent.Title);
         }
     }
+
+    [Fact]
+    public async Task SettingsRepository_RejectsOversizedKeysAndValues()
+    {
+        (SqliteConnection conn, _) = await CreateInitializedDbAsync();
+        await using (conn)
+        {
+            SettingsRepository repo = new(conn);
+            using JsonDocument okDoc = JsonDocument.Parse("true");
+            string overlongKey = new('k', SettingsRepository.MaxKeyLength + 1);
+            await Assert.ThrowsAsync<ArgumentException>(() => repo.SetAsync(overlongKey, okDoc.RootElement.Clone()));
+
+            string hugeValue = JsonSerializer.Serialize(new string('v', SettingsRepository.MaxValueJsonBytes + 10));
+            using JsonDocument hugeDoc = JsonDocument.Parse(hugeValue);
+            await Assert.ThrowsAsync<ArgumentException>(() => repo.SetAsync("validKey", hugeDoc.RootElement.Clone()));
+        }
+    }
+
+    [Fact]
+    public async Task BackupImport_CapsExcessTimersAndSettingsAndRecordsReason()
+    {
+        (SqliteConnection conn, _) = await CreateInitializedDbAsync();
+        await using (conn)
+        {
+            var settings = new Dictionary<string, object>();
+            for (int i = 0; i < BackupService.MaxBackupSettings + 10; i++)
+            {
+                settings[$"k{i}"] = i;
+            }
+
+            var timers = Enumerable.Range(0, BackupService.MaxBackupTimersAlarms + 10)
+                .Select(i => new { kind = "timer", label = $"T{i}", durationSec = 60 })
+                .ToArray();
+
+            string json = JsonSerializer.Serialize(new
+            {
+                version = 1,
+                settings,
+                timersAlarms = timers,
+            });
+
+            BackupService service = new(conn);
+            BackupImportResult result = await service.ImportJsonAsync(json);
+
+            Assert.True(result.Success);
+            Assert.Equal(BackupService.MaxBackupSettings, result.ImportedSettings);
+            Assert.Equal(BackupService.MaxBackupTimersAlarms, result.ImportedTimersAlarms);
+            Assert.Contains(result.SkippedReasons, r => r.Contains("Truncated backup settings", StringComparison.Ordinal));
+            Assert.Contains(result.SkippedReasons, r => r.Contains("Truncated backup timers/alarms", StringComparison.Ordinal));
+        }
+    }
 }

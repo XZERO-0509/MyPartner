@@ -20,6 +20,10 @@ namespace MyPartner.Host.Services;
 /// </summary>
 internal sealed class FileShelfService : IFileShelfActions
 {
+    private static readonly string ExplorerExePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+        "explorer.exe");
+
     private readonly ShelfClipboardRepository _repository;
     private readonly Dispatcher _dispatcher;
     private readonly Func<Window?> _getDialogOwner;
@@ -220,7 +224,7 @@ internal sealed class FileShelfService : IFileShelfActions
 
     private void RevealCanonicalPathInExplorer(string canonicalPath) =>
         StartProcessGuarded(
-            new ProcessStartInfo("explorer.exe")
+            new ProcessStartInfo(ExplorerExePath)
             {
                 Arguments = $"/select,\"{canonicalPath}\"",
                 UseShellExecute = false,

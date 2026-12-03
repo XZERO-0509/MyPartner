@@ -586,5 +586,15 @@ describe('SettingsApp & 5 Settings Sections', () => {
     fireEvent.change(langSelect, { target: { value: 'ja' } });
     expect(screen.getByRole('button', { name: /動作とモニター/i })).toBeTruthy();
     expect(screen.getByRole('heading', { name: /外観/i })).toBeTruthy();
+
+    fireEvent.change(langSelect, { target: { value: 'vi' } });
+    expect(sendSpy).toHaveBeenCalledWith('data:crud', {
+      entity: 'settings',
+      action: 'set',
+      key: 'language',
+      value: 'vi',
+    });
+    expect(screen.getByRole('button', { name: /Hành vi & Màn hình/i })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Giao diện/i })).toBeTruthy();
   });
 });

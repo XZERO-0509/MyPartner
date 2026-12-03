@@ -13,7 +13,8 @@ public static class ImageSanitizer
 {
     private const int DefaultMaxDimension = 512;
     private const int DefaultMaxInputBytes = 5_242_880;
-    private const int MaxDecodeDimension = 16_384;
+    private const int MaxDecodeDimension = 8_192;
+    private const long MaxDecodePixels = 25_000_000;
 
     /// <summary>
     /// Decodes a raster image payload and re-encodes it as clean PNG bytes within the specified bounds.
@@ -57,7 +58,8 @@ public static class ImageSanitizer
             if (frame.PixelWidth <= 0 ||
                 frame.PixelHeight <= 0 ||
                 frame.PixelWidth > MaxDecodeDimension ||
-                frame.PixelHeight > MaxDecodeDimension)
+                frame.PixelHeight > MaxDecodeDimension ||
+                (long)frame.PixelWidth * frame.PixelHeight > MaxDecodePixels)
             {
                 return null;
             }
@@ -78,7 +80,8 @@ public static class ImageSanitizer
                                       or IOException
                                       or COMException
                                       or NullReferenceException
-                                      or ArgumentException)
+                                      or ArgumentException
+                                      or OutOfMemoryException)
         {
             return null;
         }

@@ -29,6 +29,23 @@ export interface CompactViewProps {
   activeLyricDurationSec?: number;
 }
 
+function splitGraphemes(text: string): string[] {
+  if (!text) {
+    return [];
+  }
+  const intlWithSegmenter = Intl as typeof Intl & {
+    Segmenter?: new (
+      locales?: string | string[],
+      options?: { granularity: 'grapheme' | 'word' | 'sentence' },
+    ) => { segment: (input: string) => Iterable<{ segment: string }> };
+  };
+  if (typeof intlWithSegmenter.Segmenter === 'function') {
+    const segmenter = new intlWithSegmenter.Segmenter(undefined, { granularity: 'grapheme' });
+    return Array.from(segmenter.segment(text), (part) => part.segment);
+  }
+  return Array.from(text);
+}
+
 function TypingLyricLine({
   text,
   lineDurationSec,
@@ -36,20 +53,22 @@ function TypingLyricLine({
   text: string;
   lineDurationSec?: number;
 }) {
+  const graphemes = splitGraphemes(text);
+  const totalUnits = graphemes.length;
   const [visibleCount, setVisibleCount] = useState(1);
   const viewportRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setVisibleCount(Math.min(1, text.length));
-    if (text.length <= 1) {
+    setVisibleCount(Math.min(1, totalUnits));
+    if (totalUnits <= 1) {
       return;
     }
 
     const budgetMs = Math.min(2400, Math.max(800, (lineDurationSec ?? 3.5) * 1000 * 0.65));
-    const stepMs = Math.max(18, Math.min(45, Math.round(budgetMs / text.length)));
+    const stepMs = Math.max(18, Math.min(45, Math.round(budgetMs / totalUnits)));
     const timer = setInterval(() => {
       setVisibleCount((prev) => {
-        if (prev >= text.length) {
+        if (prev >= totalUnits) {
           clearInterval(timer);
           return prev;
         }
@@ -58,7 +77,7 @@ function TypingLyricLine({
     }, stepMs);
 
     return () => clearInterval(timer);
-  }, [text, lineDurationSec]);
+  }, [text, totalUnits, lineDurationSec]);
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -67,7 +86,7 @@ function TypingLyricLine({
     }
   }, [visibleCount, text]);
 
-  const isTyping = visibleCount < text.length;
+  const isTyping = visibleCount < totalUnits;
 
   return (
     <div
@@ -76,7 +95,7 @@ function TypingLyricLine({
       title={text}
       className="lyric-typing-viewport overflow-hidden whitespace-nowrap max-w-[320px] text-[12px] font-medium text-white"
     >
-      <span>{text.slice(0, visibleCount)}</span>
+      <span>{graphemes.slice(0, visibleCount).join('')}</span>
       {isTyping && <span className="lyric-typing-cursor" aria-hidden="true" />}
     </div>
   );

@@ -184,7 +184,7 @@ export function DataBackupSection({ language = 'en', onSettingsReload }: DataBac
 
       <SettingCard
         title={t(language, 'data.calendarBackupCard')}
-        description="All imports and exports stay 100% offline with strict schema and path validation."
+        description="All imports and exports stay 100% offline with strict schema and path validation. Note: exported JSON backups contain unencrypted Scratchpad notes—store backup files securely."
       >
         <div className="flex flex-wrap gap-2.5">
           <button

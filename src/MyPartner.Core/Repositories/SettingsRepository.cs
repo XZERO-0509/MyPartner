@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
@@ -8,6 +9,9 @@ namespace MyPartner.Core.Repositories;
 /// </summary>
 public sealed class SettingsRepository
 {
+    public const int MaxKeyLength = 128;
+    public const int MaxValueJsonBytes = 16_384;
+
     private readonly SqliteConnection _connection;
 
     public SettingsRepository(SqliteConnection connection)
@@ -79,6 +83,16 @@ public sealed class SettingsRepository
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        if (key.Length > MaxKeyLength)
+        {
+            throw new ArgumentException($"Setting key exceeds {MaxKeyLength} characters.", nameof(key));
+        }
+
+        string rawJson = value.GetRawText();
+        if (Encoding.UTF8.GetByteCount(rawJson) > MaxValueJsonBytes)
+        {
+            throw new ArgumentException($"Setting value JSON exceeds {MaxValueJsonBytes} bytes.", nameof(value));
+        }
 
         await using SqliteCommand command = _connection.CreateCommand();
         command.Transaction = transaction;
@@ -90,7 +104,7 @@ public sealed class SettingsRepository
                 updated_at = excluded.updated_at;
             """;
         command.Parameters.AddWithValue("@key", key);
-        command.Parameters.AddWithValue("@valueJson", value.GetRawText());
+        command.Parameters.AddWithValue("@valueJson", rawJson);
         command.Parameters.AddWithValue("@updatedAt", SqliteTimestamp.FormatUtc(DateTimeOffset.UtcNow));
 
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);

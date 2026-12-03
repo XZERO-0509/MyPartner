@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -8,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using MyPartner.Core.Media;
+using MyPartner.Core.Security;
 
 namespace MyPartner.Host.Services;
 
@@ -19,12 +21,19 @@ internal sealed partial class LyricsService : IDisposable
 {
     private const long MaxResponseBytes = 1_048_576;
     private const int MaxMemoryCacheEntries = 64;
+    private const int MaxDiskCacheFiles = 256;
 
-    [GeneratedRegex(@"\s*[\(\[](?:(?:feat\.?|ft\.?|with)\b[^)\]]*|official\s+(?:music\s+)?video[^)\]]*|official\s+audio[^)\]]*|lyric\s+video[^)\]]*|audio|lyrics?|remaster(?:ed)?[^)\]]*|deluxe[^)\]]*|live[^)\]]*)[\)\]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\s*[\(\[\uFF08\u3010\uFF3B](?:(?:feat\.?|ft\.?|with)\b[^\)\]\uFF09\u3011\uFF3D]*|official\s+(?:music\s+)?video[^\)\]\uFF09\u3011\uFF3D]*|official\s+audio[^\)\]\uFF09\u3011\uFF3D]*|lyric\s+video[^\)\]\uFF09\u3011\uFF3D]*|audio|lyrics?|remaster(?:ed)?[^\)\]\uFF09\u3011\uFF3D]*|deluxe[^\)\]\uFF09\u3011\uFF3D]*|live[^\)\]\uFF09\u3011\uFF3D]*|(?:japanese|korean|chinese|english|full|short|tv|movie|anime|game)\s*(?:ver\.?|version|size|edit)[^\)\]\uFF09\u3011\uFF3D]*|(?:[^\)\]\uFF09\u3011\uFF3D]*\s)?from\s+[^\)\]\uFF09\u3011\uFF3D]+|ost[^\)\]\uFF09\u3011\uFF3D]*|remix[^\)\]\uFF09\u3011\uFF3D]*|acoustic[^\)\]\uFF09\u3011\uFF3D]*|instrumental[^\)\]\uFF09\u3011\uFF3D]*|sped\s+up[^\)\]\uFF09\u3011\uFF3D]*|slowed[^\)\]\uFF09\u3011\uFF3D]*)[\)\]\uFF09\u3011\uFF3D]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TitleParenTagRegex();
 
-    [GeneratedRegex(@"\s+-\s+(?:remaster(?:ed)?.*|radio\s+edit|single\s+version|acoustic.*|live.*|mono.*|stereo.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\s+[\-\u2013\u2014]\s+(?:remaster(?:ed)?.*|radio\s+edit|single\s+version|acoustic.*|live.*|mono.*|stereo.*|from\s+the\s+first\s+take.*|from\s+.*|tv\s*size.*|movie\s+ver\.?.*|anime\s+ver\.?.*|(?:japanese|korean|chinese|english)\s+ver\.?.*|remix.*|instrumental.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TitleDashSuffixRegex();
+
+    [GeneratedRegex(@"\s*[\(\[\uFF08\u3010\uFF3B]([^\)\]\uFF09\u3011\uFF3D]+)[\)\]\uFF09\u3011\uFF3D]", RegexOptions.CultureInvariant)]
+    private static partial Regex AnyParenBlockRegex();
+
+    [GeneratedRegex(@"^(?:feat\.?|ft\.?|with\b|official\b|lyric|audio|remaster|deluxe|live\b|ver\.?|version\b|from\b|ost\b|remix\b|acoustic\b|instrumental\b|tv\s*size|movie\s*ver|anime\s*ver|sped\s*up|slowed)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex GenericTagContentRegex();
 
     [GeneratedRegex(@"\s+(?:feat\.?|ft\.?)\s+.*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ArtistFeatRegex();
@@ -44,8 +53,10 @@ internal sealed partial class LyricsService : IDisposable
 
     private CancellationTokenSource? _activeLookupCts;
     private string _currentTrackKey = string.Empty;
+    private bool _lastLookupHadDuration;
     private MediaLyricsPayload _latestPayload = new(string.Empty, "none", false, [], "none");
     private bool _enabled = true;
+    private bool _privacyMode;
     private volatile bool _disposed;
 
     public LyricsService(
@@ -75,6 +86,7 @@ internal sealed partial class LyricsService : IDisposable
     private static SocketsHttpHandler CreateIpv4PreferredHandler() => new()
     {
         ConnectTimeout = TimeSpan.FromSeconds(5),
+        AllowAutoRedirect = false,
         AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
         ConnectCallback = async (context, cancellationToken) =>
         {
@@ -117,6 +129,7 @@ internal sealed partial class LyricsService : IDisposable
         ArgumentNullException.ThrowIfNull(settings);
 
         bool nextEnabled = settings.ModuleMediaEnabled && settings.LyricsEnabled;
+        bool nextPrivacyMode = settings.PrivacyMode;
         bool turnedOff = false;
 
         lock (_lookupLock)
@@ -131,10 +144,23 @@ internal sealed partial class LyricsService : IDisposable
                 turnedOff = true;
                 CancelActiveLookupLocked();
                 _currentTrackKey = string.Empty;
+                _lastLookupHadDuration = false;
                 _latestPayload = new MediaLyricsPayload(string.Empty, "none", false, [], "none");
+            }
+            else if (!_privacyMode && nextPrivacyMode)
+            {
+                CancelActiveLookupLocked();
+                if (string.Equals(_latestPayload.Status, "loading", StringComparison.Ordinal))
+                {
+                    turnedOff = true;
+                    _currentTrackKey = string.Empty;
+                    _lastLookupHadDuration = false;
+                    _latestPayload = new MediaLyricsPayload(string.Empty, "none", false, [], "none");
+                }
             }
 
             _enabled = nextEnabled;
+            _privacyMode = nextPrivacyMode;
         }
 
         if (turnedOff)
@@ -177,6 +203,7 @@ internal sealed partial class LyricsService : IDisposable
 
             CancelActiveLookupLocked();
             _currentTrackKey = string.Empty;
+            _lastLookupHadDuration = false;
             _latestPayload = new MediaLyricsPayload(string.Empty, "none", false, [], "none");
         }
 
@@ -197,6 +224,7 @@ internal sealed partial class LyricsService : IDisposable
         }
 
         CancellationToken lookupToken;
+        bool hasDuration = double.IsFinite(durationSec) && durationSec >= 5;
         lock (_lookupLock)
         {
             if (_disposed || !_enabled)
@@ -204,13 +232,21 @@ internal sealed partial class LyricsService : IDisposable
                 return;
             }
 
-            if (string.Equals(_currentTrackKey, trackKey, StringComparison.Ordinal) &&
-                _latestPayload.Status is "ready" or "loading" or "notFound")
+            if (string.Equals(_currentTrackKey, trackKey, StringComparison.Ordinal))
             {
-                return;
+                if (_latestPayload.Status is "ready" or "loading")
+                {
+                    return;
+                }
+
+                if (_latestPayload.Status == "notFound" && (_lastLookupHadDuration || !hasDuration))
+                {
+                    return;
+                }
             }
 
             _currentTrackKey = trackKey;
+            _lastLookupHadDuration = hasDuration;
             CancelActiveLookupLocked();
             _activeLookupCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
             lookupToken = _activeLookupCts.Token;
@@ -260,9 +296,23 @@ internal sealed partial class LyricsService : IDisposable
                 return;
             }
 
+            bool privacyMode;
+            lock (_lookupLock)
+            {
+                privacyMode = _privacyMode;
+            }
+
+            if (privacyMode)
+            {
+                EmitNotFound(trackKey, cancellationToken);
+                return;
+            }
+
             // 4. Online zero-credit lookup via LRCLIB
             EmitLoading(trackKey, cancellationToken);
+            IReadOnlyList<string> titleVariants = BuildTitleSearchVariants(title, effectiveTitle);
             LrcFetchResult fetchResult = await FetchFromLrcLibAsync(
+                title,
                 effectiveTitle,
                 effectiveArtist,
                 albumTitle,
@@ -280,6 +330,19 @@ internal sealed partial class LyricsService : IDisposable
                     effectiveTitle,
                     effectiveArtist,
                     cancellationToken).ConfigureAwait(false);
+                if (ovhResult.Entry is null && titleVariants.Count > 1)
+                {
+                    string fallbackVariant = titleVariants.FirstOrDefault(v =>
+                        !string.Equals(v, effectiveTitle, StringComparison.OrdinalIgnoreCase)) ?? string.Empty;
+                    if (!string.IsNullOrWhiteSpace(fallbackVariant))
+                    {
+                        ovhResult = await FetchFromLyricsOvhAsync(
+                            fallbackVariant,
+                            effectiveArtist,
+                            cancellationToken).ConfigureAwait(false);
+                    }
+                }
+
                 if (cancellationToken.IsCancellationRequested || _disposed)
                 {
                     return;
@@ -321,26 +384,38 @@ internal sealed partial class LyricsService : IDisposable
         }
     }
 
-    internal static string NormalizeTitle(string raw)
+    internal static string NormalizeUnicodeInput(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
         {
             return string.Empty;
         }
 
-        string cleaned = TitleParenTagRegex().Replace(raw, string.Empty);
+        string normalized = raw.Normalize(NormalizationForm.FormC).Replace('\u3000', ' ');
+        return Regex.Replace(normalized.Trim(), @"\s+", " ");
+    }
+
+    internal static string NormalizeTitle(string raw)
+    {
+        string unicode = NormalizeUnicodeInput(raw);
+        if (unicode.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        string cleaned = TitleParenTagRegex().Replace(unicode, string.Empty);
         cleaned = TitleDashSuffixRegex().Replace(cleaned, string.Empty);
-        return Regex.Replace(cleaned.Trim(), @"\s+", " ");
+        return NormalizeUnicodeInput(cleaned);
     }
 
     internal static string NormalizePrimaryArtist(string raw)
     {
-        if (string.IsNullOrWhiteSpace(raw))
+        string text = NormalizeUnicodeInput(raw);
+        if (text.Length == 0)
         {
             return string.Empty;
         }
 
-        string text = raw.Trim();
         // Spotify SMTC frequently appends album title with em-dash or en-dash: "Artist — Album"
         int dashIdx = text.IndexOf(" \u2014 ", StringComparison.Ordinal);
         if (dashIdx < 0)
@@ -354,8 +429,79 @@ internal sealed partial class LyricsService : IDisposable
         }
 
         text = ArtistFeatRegex().Replace(text, string.Empty).Trim();
-        string[] split = text.Split([',', ';', '&'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string[] split = text.Split([',', ';', '&', '\u3001', '\uFF0F', '/', '\u00D7'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return split.Length > 0 ? split[0] : text;
+    }
+
+    internal static string FoldLatinDiacritics(string raw)
+    {
+        string normalized = NormalizeUnicodeInput(raw);
+        if (normalized.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        string preMapped = normalized.Replace('\u0110', 'D').Replace('\u0111', 'd');
+        string decomposed = preMapped.Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(decomposed.Length);
+        foreach (char ch in decomposed)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark)
+            {
+                sb.Append(ch);
+            }
+        }
+
+        return NormalizeUnicodeInput(sb.ToString().Normalize(NormalizationForm.FormC));
+    }
+
+    internal static IReadOnlyList<string> BuildTitleSearchVariants(string rawTitle, string normalizedTitle)
+    {
+        var variants = new List<string>(4);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void TryAdd(string? candidate)
+        {
+            if (variants.Count >= 4 || string.IsNullOrWhiteSpace(candidate))
+            {
+                return;
+            }
+
+            string trimmed = NormalizeUnicodeInput(candidate);
+            if (trimmed.Length > 0 && seen.Add(trimmed))
+            {
+                variants.Add(trimmed);
+            }
+        }
+
+        string norm = NormalizeUnicodeInput(normalizedTitle);
+        string raw = NormalizeUnicodeInput(rawTitle);
+        TryAdd(norm.Length > 0 ? norm : raw);
+
+        string sourceForStrip = norm.Length > 0 ? norm : raw;
+        string strippedOuter = NormalizeUnicodeInput(AnyParenBlockRegex().Replace(sourceForStrip, " "));
+        TryAdd(strippedOuter);
+
+        string baseClean = strippedOuter.Length > 0 ? strippedOuter : sourceForStrip;
+        string punctTrimmed = baseClean.TrimEnd('\u3002', '\uFF01', '\uFF1F', '\u301C', '~', ' ');
+        TryAdd(punctTrimmed);
+
+        if (raw.Length > 0)
+        {
+            foreach (Match match in AnyParenBlockRegex().Matches(raw))
+            {
+                string inner = NormalizeUnicodeInput(match.Groups[1].Value);
+                if (inner.Length >= 2 && !GenericTagContentRegex().IsMatch(inner))
+                {
+                    TryAdd(inner);
+                }
+            }
+        }
+
+        string foldedBase = FoldLatinDiacritics(punctTrimmed.Length > 0 ? punctTrimmed : baseClean);
+        TryAdd(foldedBase);
+
+        return variants;
     }
 
     internal static string BuildNormalizedCacheKey(string artist, string title)
@@ -442,13 +588,19 @@ internal sealed partial class LyricsService : IDisposable
     private async Task<CachedLyricsEntry?> TryReadDiskCacheAsync(string cacheKey, CancellationToken cancellationToken)
     {
         string path = Path.Combine(_diskCacheDir, $"{cacheKey}.json");
-        if (!File.Exists(path))
+        if (!File.Exists(path) || FilePathValidator.ContainsReparsePointInPath(path))
         {
             return null;
         }
 
         try
         {
+            var info = new FileInfo(path);
+            if (info.Length > MaxResponseBytes)
+            {
+                return null;
+            }
+
             string json = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
             return JsonSerializer.Deserialize<CachedLyricsEntry>(json, CacheJsonOptions);
         }
@@ -461,14 +613,51 @@ internal sealed partial class LyricsService : IDisposable
     private async Task TryWriteDiskCacheAsync(string cacheKey, CachedLyricsEntry entry, CancellationToken cancellationToken)
     {
         string path = Path.Combine(_diskCacheDir, $"{cacheKey}.json");
+        if (FilePathValidator.ContainsReparsePointInPath(_diskCacheDir) ||
+            FilePathValidator.ContainsReparsePointInPath(path))
+        {
+            return;
+        }
+
         try
         {
             string json = JsonSerializer.Serialize(entry, CacheJsonOptions);
             await File.WriteAllTextAsync(path, json, cancellationToken).ConfigureAwait(false);
+            PruneDiskCacheIfNeeded();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Non-fatal cache write failure.
+        }
+    }
+
+    private void PruneDiskCacheIfNeeded()
+    {
+        try
+        {
+            var files = new DirectoryInfo(_diskCacheDir)
+                .GetFiles("*.json", SearchOption.TopDirectoryOnly);
+            if (files.Length <= MaxDiskCacheFiles)
+            {
+                return;
+            }
+
+            int toDelete = files.Length - MaxDiskCacheFiles;
+            foreach (FileInfo oldFile in files.OrderBy(static f => f.LastWriteTimeUtc).Take(toDelete))
+            {
+                try
+                {
+                    oldFile.Delete();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Ignore locked or already deleted cache files.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Non-fatal pruning error.
         }
     }
 
@@ -483,6 +672,10 @@ internal sealed partial class LyricsService : IDisposable
             SanitizeFileName(title),
         ];
 
+        string localDirPrefix = _localLrcDir.EndsWith(Path.DirectorySeparatorChar)
+            ? _localLrcDir
+            : _localLrcDir + Path.DirectorySeparatorChar;
+
         foreach (string name in candidates)
         {
             if (string.IsNullOrWhiteSpace(name))
@@ -491,14 +684,21 @@ internal sealed partial class LyricsService : IDisposable
             }
 
             string candidatePath = Path.GetFullPath(Path.Combine(_localLrcDir, $"{name}.lrc"));
-            if (!candidatePath.StartsWith(_localLrcDir, StringComparison.OrdinalIgnoreCase) ||
-                !File.Exists(candidatePath))
+            if (!candidatePath.StartsWith(localDirPrefix, StringComparison.OrdinalIgnoreCase) ||
+                !File.Exists(candidatePath) ||
+                FilePathValidator.ContainsReparsePointInPath(candidatePath))
             {
                 continue;
             }
 
             try
             {
+                var info = new FileInfo(candidatePath);
+                if (info.Length > MaxResponseBytes)
+                {
+                    continue;
+                }
+
                 string raw = await File.ReadAllTextAsync(candidatePath, cancellationToken).ConfigureAwait(false);
                 ParsedLyrics parsed = LrcParser.Parse(raw);
                 if (parsed.Lines.Count > 0)
@@ -516,6 +716,7 @@ internal sealed partial class LyricsService : IDisposable
     }
 
     private async Task<LrcFetchResult> FetchFromLrcLibAsync(
+        string rawTitle,
         string title,
         string artist,
         string albumTitle,
@@ -558,20 +759,80 @@ internal sealed partial class LyricsService : IDisposable
 
         string combinedQuery = string.IsNullOrWhiteSpace(artist) ? title : $"{title} {artist}";
         string fuzzyUrl = $"https://lrclib.net/api/search?q={Uri.EscapeDataString(combinedQuery)}";
-        return await FetchSingleLrcLibEndpointAsync(fuzzyUrl, isArray: true, durationSec, cancellationToken)
+        LrcFetchResult fuzzy = await FetchSingleLrcLibEndpointAsync(fuzzyUrl, isArray: true, durationSec, cancellationToken)
             .ConfigureAwait(false);
+        if (fuzzy.Entry is not null || fuzzy.NetworkFailed)
+        {
+            return fuzzy;
+        }
+
+        IReadOnlyList<string> titleVariants = BuildTitleSearchVariants(rawTitle, title);
+        string foldedArtist = FoldLatinDiacritics(artist);
+        bool hasFoldedArtist = !string.IsNullOrWhiteSpace(foldedArtist) &&
+                               !string.Equals(foldedArtist, artist, StringComparison.OrdinalIgnoreCase);
+
+        // Step 4: Retry with bilingual/CJK-stripped/diacritic-folded title & folded artist variants.
+        foreach (string variant in titleVariants)
+        {
+            if (!string.IsNullOrWhiteSpace(artist) &&
+                !string.Equals(variant, title, StringComparison.OrdinalIgnoreCase))
+            {
+                string variantUrl = $"https://lrclib.net/api/search?q={Uri.EscapeDataString($"{variant} {artist}")}";
+                LrcFetchResult variantResult = await FetchSingleLrcLibEndpointAsync(variantUrl, isArray: true, durationSec, cancellationToken)
+                    .ConfigureAwait(false);
+                if (variantResult.Entry is not null || variantResult.NetworkFailed)
+                {
+                    return variantResult;
+                }
+            }
+
+            if (hasFoldedArtist)
+            {
+                string foldedUrl = $"https://lrclib.net/api/search?q={Uri.EscapeDataString($"{variant} {foldedArtist}")}";
+                LrcFetchResult foldedResult = await FetchSingleLrcLibEndpointAsync(foldedUrl, isArray: true, durationSec, cancellationToken)
+                    .ConfigureAwait(false);
+                if (foldedResult.Entry is not null || foldedResult.NetworkFailed)
+                {
+                    return foldedResult;
+                }
+            }
+        }
+
+        // Step 5: Title-only fallback (guarded by duration / title match) when Spotify artist script differs from LRCLIB (e.g. Romanized vs Kanji/Hanzi).
+        if (!string.IsNullOrWhiteSpace(artist))
+        {
+            foreach (string variant in titleVariants.Take(3))
+            {
+                string titleOnlyUrl = $"https://lrclib.net/api/search?q={Uri.EscapeDataString(variant)}";
+                LrcFetchResult titleOnlyResult = await FetchSingleLrcLibEndpointAsync(
+                    titleOnlyUrl,
+                    isArray: true,
+                    durationSec,
+                    cancellationToken,
+                    requireTitleOrDurationMatch: true,
+                    expectedTitleVariants: titleVariants).ConfigureAwait(false);
+                if (titleOnlyResult.Entry is not null || titleOnlyResult.NetworkFailed)
+                {
+                    return titleOnlyResult;
+                }
+            }
+        }
+
+        return new LrcFetchResult(null, NetworkFailed: false);
     }
 
     private async Task<LrcFetchResult> FetchSingleLrcLibEndpointAsync(
         string url,
         bool isArray,
         double targetDurationSec,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requireTitleOrDurationMatch = false,
+        IReadOnlyList<string>? expectedTitleVariants = null)
     {
         try
         {
             using HttpResponseMessage response = await _httpClient
-                .GetAsync(url, HttpCompletionOption.ResponseContentRead, cancellationToken)
+                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
 
             if (response.StatusCode == HttpStatusCode.NotFound || !response.IsSuccessStatusCode)
@@ -579,7 +840,7 @@ internal sealed partial class LyricsService : IDisposable
                 return new LrcFetchResult(null, NetworkFailed: false);
             }
 
-            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            string json = await ReadBoundedUtf8Async(response.Content, MaxResponseBytes, cancellationToken).ConfigureAwait(false);
             using JsonDocument doc = JsonDocument.Parse(json);
 
             if (!isArray)
@@ -593,8 +854,9 @@ internal sealed partial class LyricsService : IDisposable
             }
 
             CachedLyricsEntry? bestSynced = null;
-            double bestDurationDiff = double.PositiveInfinity;
-            CachedLyricsEntry? plainFallback = null;
+            double bestSyncedDurationDiff = double.PositiveInfinity;
+            CachedLyricsEntry? bestPlain = null;
+            double bestPlainDurationDiff = double.PositiveInfinity;
 
             foreach (JsonElement item in doc.RootElement.EnumerateArray())
             {
@@ -604,18 +866,26 @@ internal sealed partial class LyricsService : IDisposable
                     continue;
                 }
 
+                double itemDuration = 0;
+                bool hasItemDuration = item.TryGetProperty("duration", out JsonElement durProp) &&
+                                       durProp.ValueKind == JsonValueKind.Number &&
+                                       durProp.TryGetDouble(out itemDuration);
+                double diff = (double.IsFinite(targetDurationSec) && targetDurationSec > 0 && hasItemDuration)
+                    ? Math.Abs(itemDuration - targetDurationSec)
+                    : double.PositiveInfinity;
+
+                if (requireTitleOrDurationMatch && !IsAcceptableTitleOnlyMatch(item, targetDurationSec, hasItemDuration, diff, expectedTitleVariants))
+                {
+                    continue;
+                }
+
                 if (candidate.IsSynced)
                 {
-                    if (double.IsFinite(targetDurationSec) &&
-                        targetDurationSec > 0 &&
-                        item.TryGetProperty("duration", out JsonElement durProp) &&
-                        durProp.ValueKind == JsonValueKind.Number &&
-                        durProp.TryGetDouble(out double itemDuration))
+                    if (double.IsFinite(diff))
                     {
-                        double diff = Math.Abs(itemDuration - targetDurationSec);
-                        if (diff < bestDurationDiff)
+                        if (diff < bestSyncedDurationDiff)
                         {
-                            bestDurationDiff = diff;
+                            bestSyncedDurationDiff = diff;
                             bestSynced = candidate;
                         }
                     }
@@ -626,11 +896,22 @@ internal sealed partial class LyricsService : IDisposable
                 }
                 else
                 {
-                    plainFallback ??= candidate;
+                    if (double.IsFinite(diff))
+                    {
+                        if (diff < bestPlainDurationDiff)
+                        {
+                            bestPlainDurationDiff = diff;
+                            bestPlain = candidate;
+                        }
+                    }
+                    else
+                    {
+                        bestPlain ??= candidate;
+                    }
                 }
             }
 
-            return new LrcFetchResult(bestSynced ?? plainFallback, NetworkFailed: false);
+            return new LrcFetchResult(bestSynced ?? bestPlain, NetworkFailed: false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -640,10 +921,55 @@ internal sealed partial class LyricsService : IDisposable
         {
             return new LrcFetchResult(null, NetworkFailed: true);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidDataException)
         {
             return new LrcFetchResult(null, NetworkFailed: false);
         }
+    }
+
+    private static bool IsAcceptableTitleOnlyMatch(
+        JsonElement item,
+        double targetDurationSec,
+        bool hasItemDuration,
+        double durationDiff,
+        IReadOnlyList<string>? expectedTitleVariants)
+    {
+        bool titleMatches = false;
+        if (expectedTitleVariants is { Count: > 0 } &&
+            item.TryGetProperty("trackName", out JsonElement trackProp) &&
+            trackProp.ValueKind == JsonValueKind.String)
+        {
+            string candidateTitle = NormalizeUnicodeInput(trackProp.GetString() ?? string.Empty);
+            string strippedCandidate = NormalizeUnicodeInput(AnyParenBlockRegex().Replace(candidateTitle, " "));
+            foreach (string expected in expectedTitleVariants)
+            {
+                if (string.IsNullOrWhiteSpace(expected))
+                {
+                    continue;
+                }
+
+                if (string.Equals(candidateTitle, expected, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(strippedCandidate, expected, StringComparison.OrdinalIgnoreCase) ||
+                    candidateTitle.Contains(expected, StringComparison.OrdinalIgnoreCase) ||
+                    expected.Contains(candidateTitle, StringComparison.OrdinalIgnoreCase))
+                {
+                    titleMatches = true;
+                    break;
+                }
+            }
+        }
+
+        if (double.IsFinite(targetDurationSec) && targetDurationSec >= 5)
+        {
+            if (!hasItemDuration || !double.IsFinite(durationDiff) || durationDiff > 8.0)
+            {
+                return false;
+            }
+
+            return titleMatches || durationDiff <= 3.0;
+        }
+
+        return titleMatches;
     }
 
     private async Task<LrcFetchResult> FetchFromLyricsOvhAsync(
@@ -651,18 +977,23 @@ internal sealed partial class LyricsService : IDisposable
         string artist,
         CancellationToken cancellationToken)
     {
+        if (artist is "." or ".." || title is "." or "..")
+        {
+            return new LrcFetchResult(null, NetworkFailed: false);
+        }
+
         string url = $"https://api.lyrics.ovh/v1/{Uri.EscapeDataString(artist)}/{Uri.EscapeDataString(title)}";
         try
         {
             using HttpResponseMessage response = await _httpClient
-                .GetAsync(url, HttpCompletionOption.ResponseContentRead, cancellationToken)
+                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
                 return new LrcFetchResult(null, NetworkFailed: false);
             }
 
-            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            string json = await ReadBoundedUtf8Async(response.Content, MaxResponseBytes, cancellationToken).ConfigureAwait(false);
             using JsonDocument doc = JsonDocument.Parse(json);
             if (doc.RootElement.ValueKind != JsonValueKind.Object ||
                 !doc.RootElement.TryGetProperty("lyrics", out JsonElement lyricsProp) ||
@@ -681,10 +1012,34 @@ internal sealed partial class LyricsService : IDisposable
         {
             throw;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or JsonException or InvalidDataException)
         {
             return new LrcFetchResult(null, NetworkFailed: false);
         }
+    }
+
+    private static async Task<string> ReadBoundedUtf8Async(
+        HttpContent content,
+        long maxBytes,
+        CancellationToken cancellationToken)
+    {
+        await using Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var ms = new MemoryStream();
+        byte[] buffer = new byte[8192];
+        long totalRead = 0;
+        int bytesRead;
+        while ((bytesRead = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            totalRead += bytesRead;
+            if (totalRead > maxBytes)
+            {
+                throw new InvalidDataException($"Lyrics HTTP response exceeded {maxBytes} bytes.");
+            }
+
+            ms.Write(buffer, 0, bytesRead);
+        }
+
+        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
     }
 
     private static CachedLyricsEntry? TryExtractLrcLibRecord(JsonElement element)

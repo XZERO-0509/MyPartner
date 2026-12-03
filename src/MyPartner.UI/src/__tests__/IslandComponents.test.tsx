@@ -162,6 +162,50 @@ describe('Dynamic Island UI Components', () => {
     expect(screen.getByTestId('privacy-dot-mic')).toBeTruthy();
   });
 
+  it('renders non-Latin Vietnamese and Japanese synced lyrics with typing-text animation in CompactView', () => {
+    vi.useFakeTimers();
+    try {
+      const vietnameseLine = 'Lạc trôi giữa đời vô định ✨';
+      render(
+        <CompactView
+          activity={{
+            id: 'smtc-media',
+            kind: 'Media',
+            title: 'Lạc Trôi',
+            isActive: true,
+          }}
+          media={{
+            status: 'playing',
+            title: 'Lạc Trôi',
+            artist: 'Sơn Tùng M-TP',
+            positionSec: 12,
+            durationSec: 233,
+            isMusic: true,
+          }}
+          privacy={{
+            cameraActive: false,
+            cameraApps: [],
+            micActive: false,
+            micApps: [],
+          }}
+          activeLyricText={vietnameseLine}
+          activeLyricDurationSec={2.4}
+        />,
+      );
+
+      const typingEl = screen.getByTestId('compact-typing-lyric');
+      expect(typingEl.getAttribute('title')).toBe(vietnameseLine);
+
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+
+      expect(typingEl.textContent).toBe(vietnameseLine);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('renders SplitBubble with secondary hit target and cycles on click and wheel', () => {
     const onCycle = vi.fn();
     const { container } = render(

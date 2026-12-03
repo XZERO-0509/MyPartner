@@ -143,8 +143,20 @@ public sealed class SecurityGuardsTests : IDisposable
     [InlineData("legacy.com", FileOpenAction.RevealInExplorer)]
     [InlineData("legacy.pif", FileOpenAction.RevealInExplorer)]
     [InlineData("keys.reg", FileOpenAction.RevealInExplorer)]
+    [InlineData("link.url", FileOpenAction.RevealInExplorer)]
+    [InlineData("panel.cpl", FileOpenAction.RevealInExplorer)]
+    [InlineData("console.msc", FileOpenAction.RevealInExplorer)]
+    [InlineData("help.chm", FileOpenAction.RevealInExplorer)]
+    [InlineData("app.jar", FileOpenAction.RevealInExplorer)]
+    [InlineData("script.py", FileOpenAction.RevealInExplorer)]
+    [InlineData("disk.iso", FileOpenAction.RevealInExplorer)]
+    [InlineData("macro.docm", FileOpenAction.RevealInExplorer)]
+    [InlineData("vector.svg", FileOpenAction.RevealInExplorer)]
+    [InlineData("page.html", FileOpenAction.RevealInExplorer)]
     [InlineData("notes.pdf", FileOpenAction.OpenDirect)]
     [InlineData("readme.txt", FileOpenAction.OpenDirect)]
+    [InlineData("photo.png", FileOpenAction.OpenDirect)]
+    [InlineData("report.docx", FileOpenAction.OpenDirect)]
     public void DetermineOpenAction_RoutesExecutablesToRevealInExplorer(string fileName, FileOpenAction expected)
     {
         string tmp = CreateTempFile(fileName);

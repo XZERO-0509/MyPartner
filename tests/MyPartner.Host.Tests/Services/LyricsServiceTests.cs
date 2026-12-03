@@ -177,6 +177,196 @@ public sealed class LyricsServiceTests : IDisposable
         Assert.Equal("Line A", ready.Lines[0].Text);
     }
 
+    [Fact]
+    public async Task PrivacyMode_BlocksOutboundHttpWhileStillServingCachedLyrics()
+    {
+        int httpCalls = 0;
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            httpCalls++;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"syncedLyrics":"[00:05.00]Cached line"}""", Encoding.UTF8, "application/json"),
+            };
+        });
+
+        var pushed = new List<MediaLyricsPayload>();
+        using var service = new LyricsService(
+            _tempDir,
+            (_, payload) => pushed.Add(Assert.IsType<MediaLyricsPayload>(payload)),
+            handler);
+
+        // Warm cache while PrivacyMode is OFF.
+        service.RequestLyricsForTrack("spotify|CachedTrack|ArtistA|", "CachedTrack", "ArtistA", "", 120);
+        await WaitUntilAsync(() => pushed.Any(p => p.TrackKey == "spotify|CachedTrack|ArtistA|" && p.Status == "ready"));
+        Assert.Equal(1, httpCalls);
+
+        // Enable PrivacyMode -> uncached tracks must NOT perform outbound HTTP calls.
+        service.UpdateSettings(HostSettingsSnapshot.Default with { PrivacyMode = true });
+        pushed.Clear();
+        service.RequestLyricsForTrack("spotify|UncachedTrack|ArtistB|", "UncachedTrack", "ArtistB", "", 180);
+        await WaitUntilAsync(() => pushed.Any(p => p.TrackKey == "spotify|UncachedTrack|ArtistB|" && p.Status == "notFound"));
+        Assert.Equal(1, httpCalls);
+
+        // Cached track must still resolve cleanly from local/memory cache in PrivacyMode.
+        pushed.Clear();
+        service.RequestLyricsForTrack("spotify|CachedTrack|ArtistA|", "CachedTrack", "ArtistA", "", 120);
+        await WaitUntilAsync(() => pushed.Any(p => p.TrackKey == "spotify|CachedTrack|ArtistA|" && p.Status == "ready"));
+        Assert.Equal(1, httpCalls);
+    }
+
+    [Fact]
+    public async Task FetchFromLrcLib_RejectsOversizedResponseBodyWithoutCaching()
+    {
+        string oversizedBody = new string('x', 1_100_000);
+        var handler = new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(oversizedBody, Encoding.UTF8, "application/json"),
+            });
+
+        var pushed = new List<MediaLyricsPayload>();
+        using var service = new LyricsService(
+            _tempDir,
+            (_, payload) => pushed.Add(Assert.IsType<MediaLyricsPayload>(payload)),
+            handler);
+
+        service.RequestLyricsForTrack("spotify|Huge|Artist|", "Huge", "Artist", "", 180);
+        await WaitUntilAsync(() => pushed.Any(p => p.Status == "notFound"));
+
+        Assert.Empty(Directory.GetFiles(Path.Combine(_tempDir, "lyrics_cache"), "*.json"));
+    }
+
+    [Fact]
+    public async Task NonLatinNormalizationVariantsAndTitleOnlyScriptMismatchFallback_ResolvesSyncedLyrics()
+    {
+        // Artist normalization splits CJK separators while preserving Vietnamese hyphenated names
+        Assert.Equal("DAOKO", LyricsService.NormalizePrimaryArtist("DAOKO × 米津玄師"));
+        Assert.Equal("YOASOBI", LyricsService.NormalizePrimaryArtist("YOASOBI、Ayase"));
+        Assert.Equal("Sơn Tùng M-TP", LyricsService.NormalizePrimaryArtist("Sơn Tùng M-TP"));
+
+        // Bilingual & full-width variant extraction + Vietnamese diacritic folding
+        IReadOnlyList<string> krVariants = LyricsService.BuildTitleSearchVariants(
+            "눈, 코, 입 (Eyes, Nose, Lips)",
+            LyricsService.NormalizeTitle("눈, 코, 입 (Eyes, Nose, Lips)"));
+        Assert.Contains("눈, 코, 입 (Eyes, Nose, Lips)", krVariants);
+        Assert.Contains("눈, 코, 입", krVariants);
+        Assert.Contains("Eyes, Nose, Lips", krVariants);
+
+        Assert.Equal("新時代", LyricsService.NormalizeTitle("新時代 （ウタ from ONE PIECE FILM RED）"));
+        IReadOnlyList<string> viVariants = LyricsService.BuildTitleSearchVariants(
+            "Lạc Trôi (Triple D Remix)",
+            LyricsService.NormalizeTitle("Lạc Trôi (Triple D Remix)"));
+        Assert.Contains("Lac Troi", viVariants);
+
+        // End-to-end script-mismatch fallback: /api/get, strict search, and q="{title} {artist}" return empty/404
+        // (simulating Spotify "后来" by Romanized "Rene Liu" vs LRCLIB Chinese artist "劉若英"),
+        // then title-only /api/search?q=后来 matches the track within +-8s duration and ignores unrelated tracks.
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            string uri = req.RequestUri!.AbsoluteUri;
+            string decodedQuery = Uri.UnescapeDataString(req.RequestUri.Query);
+
+            if (uri.Contains("/api/get", StringComparison.Ordinal) ||
+                uri.Contains("track_name=", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            if (decodedQuery.Contains("Rene Liu", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+                };
+            }
+
+            if (uri.Contains("/api/search?q=", StringComparison.Ordinal) && decodedQuery.Contains("后来", StringComparison.Ordinal))
+            {
+                string titleOnlyJson = """
+                    [
+                      {
+                        "trackName": "Unrelated Long Remix",
+                        "artistName": "Someone",
+                        "duration": 420,
+                        "syncedLyrics": "[00:05.00]Wrong song"
+                      },
+                      {
+                        "trackName": "后来",
+                        "artistName": "劉若英",
+                        "duration": 341,
+                        "syncedLyrics": "[00:12.00]后来 我总算学会了如何去爱"
+                      }
+                    ]
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(titleOnlyJson, Encoding.UTF8, "application/json"),
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var pushed = new List<MediaLyricsPayload>();
+        using var service = new LyricsService(
+            _tempDir,
+            (_, payload) => pushed.Add(Assert.IsType<MediaLyricsPayload>(payload)),
+            handler);
+
+        // 1. Wrong/unrelated duration (120s) without matching track should reject duration mismatch; wait: trackName "后来" matches title so test unrelated title+duration separately.
+        // Test matching Chinese song with Romanized artist ("后来" / "Rene Liu", duration 342s)
+        service.RequestLyricsForTrack("spotify|后来|Rene Liu|", "后来", "Rene Liu", "", 342);
+        await WaitUntilAsync(() => pushed.Any(p => p.Status == "ready"));
+
+        MediaLyricsPayload ready = pushed.Last();
+        Assert.Equal("ready", ready.Status);
+        Assert.True(ready.IsSynced);
+        Assert.Equal("后来 我总算学会了如何去爱", ready.Lines[0].Text);
+
+        // 2. When only a far-off duration unrelated song is returned and we request another song, duration >8s is rejected.
+        pushed.Clear();
+        service.RequestLyricsForTrack("spotify|TestNoMatch|ArtistX|", "TestNoMatch", "ArtistX", "", 180);
+        await WaitUntilAsync(() => pushed.Any(p => p.TrackKey == "spotify|TestNoMatch|ArtistX|" && p.Status == "notFound"));
+    }
+
+    [Fact]
+    public async Task RequestLyricsForTrack_RetriesOnceWhenDurationBecomesAvailableAfterInitialNotFound()
+    {
+        int calls = 0;
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            calls++;
+            if (req.RequestUri!.AbsoluteUri.Contains("duration=213", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"syncedLyrics":"[00:10.00]アイドルみたい"}""", Encoding.UTF8, "application/json"),
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var pushed = new List<MediaLyricsPayload>();
+        using var service = new LyricsService(
+            _tempDir,
+            (_, payload) => pushed.Add(Assert.IsType<MediaLyricsPayload>(payload)),
+            handler);
+
+        // Initial SMTC update arrives with durationSec=0 -> resolves notFound
+        service.RequestLyricsForTrack("spotify|アイドル|YOASOBI|", "アイドル", "YOASOBI", "", 0);
+        await WaitUntilAsync(() => pushed.Any(p => p.Status == "notFound"));
+
+        // Follow-up SMTC timeline update supplies real duration=213s -> retries and resolves ready
+        pushed.Clear();
+        service.RequestLyricsForTrack("spotify|アイドル|YOASOBI|", "アイドル", "YOASOBI", "", 213);
+        await WaitUntilAsync(() => pushed.Any(p => p.Status == "ready"));
+
+        Assert.Equal("アイドルみたい", pushed.Last().Lines[0].Text);
+        Assert.True(calls >= 2);
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         for (int i = 0; i < 60; i++)

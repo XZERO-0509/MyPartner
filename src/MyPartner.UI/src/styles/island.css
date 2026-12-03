@@ -6,7 +6,7 @@
   color-scheme: dark;
   --island-bg: #000000;
   --island-rim-alpha: 0.12;
-  --island-font-stack: 'Segoe UI Variable', 'Segoe UI', Inter, system-ui, -apple-system, sans-serif;
+  --island-font-stack: 'Segoe UI Variable', 'Segoe UI', 'Yu Gothic UI', 'Malgun Gothic', 'Microsoft YaHei UI', 'Leelawadee UI', Inter, system-ui, -apple-system, sans-serif;
 }
 
 html,

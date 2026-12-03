@@ -2,6 +2,18 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [1.1.4.0] - 2026-12-03
+### Added
+- **Vietnamese UI Language (`Tiếng Việt`, `vi`):** Added **Tiếng Việt** to Settings → Appearance (`translations.ts`, `types.ts`, `HostSettingsSnapshot`) and added a full **Tiếng Việt** section to `README.md` (giving MyPartner 9 UI languages total).
+- **One-Command Cross-Laptop Installer (`install.cmd`, `packaging/Install-MyPartner.ps1`):** Added an automated Windows installer launcher that validates Node.js, `.NET 9 SDK`, and WebView2, builds the React UI before the .NET Host in the correct order, bypasses PowerShell `ExecutionPolicy`, automatically stages out of `OneDrive` folders when needed, registers the Sparse Package (`MyPartner.Desktop`) when Developer Mode is active (or cleanly falls back to Portable mode), and launches MyPartner.
+### Changed
+- **Hardened `Register-SparsePackage.ps1` & Updated `README.md` (4 Languages):** Added PowerShell 7 (`pwsh`) `Appx` compatibility import, explicit pre-flight checks for `ui-dist\island.html` and Windows Developer Mode (`0x80073CFF` prevention), AppContainer read ACLs on `ExternalLocation`, explicit `.NET 9 SDK` + `winget` instructions, and troubleshooting fixes across English, Bahasa Indonesia, 日本語, and Tiếng Việt.
+### Fixed
+- **Non-Latin & Multi-Script Lyrics Lookup, Parsing, and Display (`LyricsService`, `LrcParser`, `CompactView`, `island.css`):**
+  - Normalized Unicode NFC + full-width Japanese/CJK punctuation/brackets (`（...）`, `【...】`, `［...］`, `\u3000`) and CJK/featured artist separators (`×`, `、`, `／`, `/`) while preserving hyphenated names like `Sơn Tùng M-TP`.
+  - Added bilingual title splitting (searching both native and parenthetical Romanized/English titles), Vietnamese/Latin diacritic folding (`Đ`/`đ` + combining marks), title-only duration-guarded LRCLIB search fallback (`<= 8s` match) when Spotify artist script differs from LRCLIB, and one-time retry once late SMTC duration arrives.
+  - Updated `LrcParser` to accept full-width LRC brackets/colons, strip inline `<mm:ss.xx>` karaoke timestamps, and normalize lines to Unicode Form C, and updated `TypingLyricLine` in `CompactView` to animate by `Intl.Segmenter` grapheme clusters with multi-script Windows UI font fallbacks.
+
 ## [1.1.3.0] - 2026-12-03
 ### Added
 - **Multi-Language Support (`translations.ts`, `SettingsApp`, `AppearanceSection`, `ExpandedCard`, `LiveTab`, `AgendaTab`, `HostSettingsSnapshot`):**

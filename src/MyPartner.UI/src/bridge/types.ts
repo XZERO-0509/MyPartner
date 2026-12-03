@@ -274,7 +274,7 @@ export type IslandStyle = 'pill' | 'notch';
 export type IdleDisplayMode = 'minimal' | 'clock' | 'clockPulse';
 export type AnimationFeel = 'snappy' | 'balanced' | 'soft';
 export type TriggerMode = 'hoverAndClick' | 'clickOnly';
-export type AppLanguage = 'en' | 'id' | 'ja' | 'ko' | 'zh' | 'es' | 'fr' | 'de';
+export type AppLanguage = 'en' | 'id' | 'ja' | 'ko' | 'zh' | 'vi' | 'es' | 'fr' | 'de';
 
 export interface SettingsSnapshot {
   style: IslandStyle;
@@ -526,7 +526,7 @@ export interface BridgeCommandResponseMap {
   'alarm:dismiss': { alarmId: number };
   'app:openSettingsWindow': undefined;
   'app:setStartup': { enabled: boolean };
-  'app:exportBackup': { savedPath?: string | null; json: string };
+  'app:exportBackup': { savedPath?: string | null; cancelled?: boolean; json?: string };
   'app:importBackup': BackupImportResult | { cancelled: true };
   'app:openExternalLink': undefined;
 }

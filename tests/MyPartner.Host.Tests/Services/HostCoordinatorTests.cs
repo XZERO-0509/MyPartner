@@ -654,6 +654,75 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
         Assert.Null(staException);
     }
 
+    [Fact]
+    public async Task BuildSettingsBootstrapPayloadAsync_OmitsClipboardAndShelfData()
+    {
+        await _shelfRepo.AddClipboardTextAsync("secret-clipboard-token");
+        string sampleFile = Path.Combine(_tempDir, "doc.txt");
+        await File.WriteAllTextAsync(sampleFile, "hello");
+        await _shelfRepo.AddShelfItemAsync(sampleFile);
+
+        var coordinator = new HostSessionCoordinator(
+            _dispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (_, _) => { },
+            pushToSettings: (_, _) => { },
+            getMonitors: () => [],
+            onSettingsChanged: _ => { });
+
+        object settingsBootstrap = await coordinator.BuildSettingsBootstrapPayloadAsync();
+        JsonElement doc = JsonSerializer.SerializeToElement(settingsBootstrap, CamelCaseJson);
+        Assert.True(doc.TryGetProperty("settings", out _));
+        Assert.True(doc.TryGetProperty("monitors", out _));
+        Assert.False(doc.TryGetProperty("clipboardEntries", out _));
+        Assert.False(doc.TryGetProperty("shelfItems", out _));
+    }
+
+    [Fact]
+    public async Task HandleWebMessageAsync_EnforcesWindowRoleLeastPrivilege()
+    {
+        var coordinator = new HostSessionCoordinator(
+            _dispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (_, _) => { },
+            pushToSettings: (_, _) => { },
+            getMonitors: () => [],
+            onSettingsChanged: _ => { });
+
+        // Island cannot invoke Settings-only administrative commands.
+        foreach (string adminCmd in new[] { "app:setStartup", "app:exportBackup", "app:importBackup" })
+        {
+            string msg = JsonSerializer.Serialize(new { id = "adm-1", type = adminCmd, payload = new { } });
+            BridgeResponse resp = await coordinator.HandleWebMessageAsync(msg, HostOriginWindow.Island);
+            Assert.False(resp.Ok);
+            Assert.Equal("unauthorized_window", resp.ErrorCode);
+        }
+
+        // Settings cannot invoke Island-only shell/media/clipboard copy commands.
+        foreach (string islandCmd in new[] { "shelf:openFile", "clipboard:copyItem", "app:openExternalLink" })
+        {
+            string msg = JsonSerializer.Serialize(new { id = "isl-1", type = islandCmd, payload = new { } });
+            BridgeResponse resp = await coordinator.HandleWebMessageAsync(msg, HostOriginWindow.Settings);
+            Assert.False(resp.Ok);
+            Assert.Equal("unauthorized_window", resp.ErrorCode);
+        }
+    }
+
+    [Fact]
+    public void WebViewBridgeHost_IsAllowedWebResourceUri_BlocksUntrustedOrigins()
+    {
+        const string expected = WebViewBridgeHost.VirtualOrigin;
+        Assert.True(WebViewBridgeHost.IsAllowedWebResourceUri($"{expected}/assets/app.js", expected));
+        Assert.True(WebViewBridgeHost.IsAllowedWebResourceUri("data:image/png;base64,AAAA", expected));
+        Assert.True(WebViewBridgeHost.IsAllowedWebResourceUri("blob:https://app.mypartner.local/123", expected));
+        Assert.False(WebViewBridgeHost.IsAllowedWebResourceUri("https://evil.example/payload.js", expected));
+        Assert.False(WebViewBridgeHost.IsAllowedWebResourceUri("file:///C:/Windows/win.ini", expected));
+        Assert.False(WebViewBridgeHost.IsAllowedWebResourceUri("ws://localhost:5173/hmr", expected, allowLoopbackWebSocket: false));
+        Assert.True(WebViewBridgeHost.IsAllowedWebResourceUri("ws://localhost:5173/hmr", expected, allowLoopbackWebSocket: true));
+    }
+
     private sealed class StubStartupBackend(bool isAvailable, StartupTaskOutcome outcome) : IStartupTaskBackend
     {
         public Task<StartupTaskStatus> GetStatusAsync(string taskId, CancellationToken cancellationToken)

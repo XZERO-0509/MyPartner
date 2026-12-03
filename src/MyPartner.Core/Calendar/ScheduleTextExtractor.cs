@@ -155,11 +155,11 @@ public static partial class ScheduleTextExtractor
         }
 
         string bounded = rawText.Length > MaxInputChars ? rawText[..MaxInputChars] : rawText;
-        string noTags = HtmlTagRegex().Replace(bounded, " ");
-        string noSchemes = DangerousSchemeRegex().Replace(noTags, string.Empty);
+        string normalized = bounded.Normalize(NormalizationForm.FormKC);
+        string stripped = StripTagsAndDangerousSchemes(normalized, maxPasses: 4);
 
-        var sb = new StringBuilder(noSchemes.Length);
-        foreach (char ch in noSchemes)
+        var sb = new StringBuilder(stripped.Length);
+        foreach (char ch in stripped)
         {
             if (IsInvisibleOrBidiSpoof(ch))
             {
@@ -205,7 +205,25 @@ public static partial class ScheduleTextExtractor
         text = CloseParenSpaceRegex().Replace(text, ")");
         text = CjkBeforeAsciiRegex().Replace(text, string.Empty);
         text = AsciiBeforeCjkRegex().Replace(text, string.Empty);
-        return text;
+        return StripTagsAndDangerousSchemes(text, maxPasses: 2);
+    }
+
+    private static string StripTagsAndDangerousSchemes(string input, int maxPasses)
+    {
+        string current = input;
+        for (int pass = 0; pass < maxPasses; pass++)
+        {
+            string next = HtmlTagRegex().Replace(current, " ");
+            next = DangerousSchemeRegex().Replace(next, string.Empty);
+            if (string.Equals(next, current, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            current = next;
+        }
+
+        return current;
     }
 
     public static ScheduleScanResult ExtractFromLayout(

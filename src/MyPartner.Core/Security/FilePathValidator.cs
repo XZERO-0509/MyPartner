@@ -26,29 +26,129 @@ public sealed record PathValidationResult(
 /// </summary>
 public static class FilePathValidator
 {
-    private static readonly FrozenSet<string> ExecutableBlocklist = FrozenSet.ToFrozenSet(
+    private static readonly FrozenSet<string> SafeOpenExtensions = FrozenSet.ToFrozenSet(
         [
-            ".exe",
-            ".bat",
-            ".cmd",
-            ".ps1",
-            ".vbs",
-            ".vbe",
-            ".js",
-            ".jse",
-            ".wsf",
-            ".wsh",
-            ".lnk",
-            ".scr",
-            ".hta",
-            ".msi",
-            ".com",
-            ".pif",
-            ".reg",
+            ".txt",
+            ".md",
+            ".markdown",
+            ".rtf",
+            ".csv",
+            ".tsv",
+            ".json",
+            ".xml",
+            ".yaml",
+            ".yml",
+            ".log",
+            ".pdf",
+            ".docx",
+            ".xlsx",
+            ".pptx",
+            ".odt",
+            ".ods",
+            ".odp",
+            ".epub",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".gif",
+            ".webp",
+            ".bmp",
+            ".ico",
+            ".tif",
+            ".tiff",
+            ".avif",
+            ".heic",
+            ".mp3",
+            ".wav",
+            ".flac",
+            ".aac",
+            ".ogg",
+            ".m4a",
+            ".mp4",
+            ".mkv",
+            ".webm",
+            ".mov",
+            ".avi",
+            ".zip",
+            ".7z",
+            ".tar",
+            ".gz",
         ],
         StringComparer.OrdinalIgnoreCase);
 
     private static PathValidationResult Reject(string reason) => new(false, string.Empty, reason);
+
+    /// <summary>
+    /// Returns <see langword="true"/> if <paramref name="canonicalPath"/> resides on a mapped network drive.
+    /// </summary>
+    public static bool IsNetworkDrive(string? canonicalPath)
+    {
+        if (string.IsNullOrWhiteSpace(canonicalPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            string? root = Path.GetPathRoot(canonicalPath);
+            if (string.IsNullOrWhiteSpace(root))
+            {
+                return false;
+            }
+
+            return new DriveInfo(root).DriveType == DriveType.Network;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Walks <paramref name="canonicalPath"/> and its parent directories to detect any symlink or junction reparse points.
+    /// </summary>
+    public static bool ContainsReparsePointInPath(string? canonicalPath)
+    {
+        if (string.IsNullOrWhiteSpace(canonicalPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            string? current = canonicalPath;
+            string? root = Path.GetPathRoot(canonicalPath);
+
+            while (!string.IsNullOrEmpty(current) && !string.Equals(current, root, StringComparison.OrdinalIgnoreCase))
+            {
+                if (File.Exists(current) || Directory.Exists(current))
+                {
+                    if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                    {
+                        return true;
+                    }
+                }
+
+                string? parent = Path.GetDirectoryName(current);
+                if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+
+                current = parent;
+            }
+
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// Validates that <paramref name="rawPath"/> is a rooted local drive path without UNC prefixes,
@@ -118,6 +218,11 @@ public static class FilePathValidator
             return Reject("Canonical path is not a rooted local path.");
         }
 
+        if (IsNetworkDrive(canonicalPath))
+        {
+            return Reject("Network drives are not allowed.");
+        }
+
         return new PathValidationResult(true, canonicalPath, null);
     }
 
@@ -131,10 +236,15 @@ public static class FilePathValidator
             return FileOpenAction.Missing;
         }
 
+        if (IsNetworkDrive(canonicalPath) || ContainsReparsePointInPath(canonicalPath))
+        {
+            return FileOpenAction.RevealInExplorer;
+        }
+
         string extension = Path.GetExtension(canonicalPath);
-        return ExecutableBlocklist.Contains(extension)
-            ? FileOpenAction.RevealInExplorer
-            : FileOpenAction.OpenDirect;
+        return SafeOpenExtensions.Contains(extension)
+            ? FileOpenAction.OpenDirect
+            : FileOpenAction.RevealInExplorer;
     }
 
     private static bool ContainsTraversalSegment(string path)

@@ -67,7 +67,8 @@ export function PrivacySecuritySection({ settings, onUpdate }: PrivacySecuritySe
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400" />
           <span>
             Bridged Windows toast notifications remain strictly in RAM and are never persisted to SQLite or disk logs.
-            Strict WebView2 CSP (<code className="text-zinc-300">connect-src &apos;none&apos;</code>) blocks all outbound network requests.
+            Strict WebView2 CSP (<code className="text-zinc-300">connect-src &apos;none&apos;</code>) blocks all outbound UI network requests.
+            Optional Synced Lyrics lookups query <code className="text-zinc-300">lrclib.net</code> / <code className="text-zinc-300">api.lyrics.ovh</code> via the host, are cached locally, and pause automatically while Privacy Mode is active.
           </span>
         </div>
       </SettingCard>

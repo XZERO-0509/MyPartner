@@ -49,71 +49,135 @@ public static class DocumentScanValidator
     /// </summary>
     public static DocumentScanValidationResult ValidateFile(string? rawPath)
     {
+        (DocumentScanValidationResult result, _) = ValidateFileCore(rawPath, readAllBytes: false);
+        return result;
+    }
+
+    /// <summary>
+    /// Atomically validates and reads a PDF or image file from a single open <see cref="FileStream"/>
+    /// to prevent TOCTOU swaps, parent-directory symlink/junction bypasses, and oversized reads.
+    /// </summary>
+    public static (DocumentScanValidationResult Validation, byte[]? Bytes) ValidateAndReadFile(string? rawPath)
+    {
+        return ValidateFileCore(rawPath, readAllBytes: true);
+    }
+
+    private static (DocumentScanValidationResult Validation, byte[]? Bytes) ValidateFileCore(
+        string? rawPath,
+        bool readAllBytes)
+    {
         PathValidationResult pathCheck = FilePathValidator.ValidateLocalPath(rawPath);
         if (!pathCheck.IsValid)
         {
-            return Reject(pathCheck.RejectionReason ?? "Invalid file path.");
+            return (Reject(pathCheck.RejectionReason ?? "Invalid file path."), null);
         }
 
         string canonical = pathCheck.CanonicalPath;
+        if (FilePathValidator.IsNetworkDrive(canonical))
+        {
+            return (Reject("Network drives are not allowed."), null);
+        }
+
         if (!File.Exists(canonical))
         {
-            return Reject("Selected file does not exist.");
+            return (Reject("Selected file does not exist."), null);
         }
 
         try
         {
-            FileAttributes attrs = File.GetAttributes(canonical);
-            if ((attrs & FileAttributes.ReparsePoint) != 0)
+            if (FilePathValidator.ContainsReparsePointInPath(canonical))
             {
-                return Reject("Symlinks and reparse points are not allowed.");
+                return (Reject("Symlinks and reparse points are not allowed."), null);
             }
 
-            var info = new FileInfo(canonical);
-            if (info.Length <= 0)
-            {
-                return Reject("Selected file is empty.");
-            }
-
-            string ext = info.Extension;
+            string ext = Path.GetExtension(canonical);
             bool isPdfExt = string.Equals(ext, ".pdf", StringComparison.OrdinalIgnoreCase);
             bool isImgExt = ImageExtensions.Contains(ext);
             if (!isPdfExt && !isImgExt)
             {
-                return Reject($"Unsupported file extension '{ext}'. Only PDF, PNG, JPG, WEBP, and BMP are allowed.");
+                return (Reject($"Unsupported file extension '{ext}'. Only PDF, PNG, JPG, WEBP, and BMP are allowed."), null);
             }
 
-            long maxBytes = isPdfExt ? MaxPdfBytes : MaxImageBytes;
-            if (info.Length > maxBytes)
-            {
-                return Reject($"File size exceeds the {(maxBytes / (1024 * 1024))} MB safety limit.");
-            }
-
-            byte[] header = new byte[Math.Min(16, (int)info.Length)];
+            int maxBytes = isPdfExt ? MaxPdfBytes : MaxImageBytes;
             using FileStream fs = new(canonical, FileMode.Open, FileAccess.Read, FileShare.Read);
-            int read = fs.Read(header, 0, header.Length);
-            ReadOnlySpan<byte> span = header.AsSpan(0, read);
+
+            if (FilePathValidator.ContainsReparsePointInPath(canonical))
+            {
+                return (Reject("Symlinks and reparse points are not allowed."), null);
+            }
+
+            long streamLength = fs.Length;
+            if (streamLength <= 0)
+            {
+                return (Reject("Selected file is empty."), null);
+            }
+
+            if (streamLength > maxBytes)
+            {
+                return (Reject($"File size exceeds the {(maxBytes / (1024 * 1024))} MB safety limit."), null);
+            }
+
+            if (!readAllBytes)
+            {
+                byte[] header = new byte[Math.Min(16, (int)streamLength)];
+                int read = fs.Read(header, 0, header.Length);
+                ReadOnlySpan<byte> span = header.AsSpan(0, read);
+
+                if (isPdfExt)
+                {
+                    return HasPdfSignature(span)
+                        ? (new DocumentScanValidationResult(true, DocumentScanKind.Pdf, canonical, streamLength, null), null)
+                        : (Reject("File header does not match a valid PDF signature (%PDF-)."), null);
+                }
+
+                return HasSupportedImageSignature(ext, span)
+                    ? (new DocumentScanValidationResult(true, DocumentScanKind.Image, canonical, streamLength, null), null)
+                    : (Reject("File header does not match the image format signature."), null);
+            }
+
+            using var ms = new MemoryStream((int)Math.Min(streamLength, maxBytes));
+            byte[] buffer = new byte[16_384];
+            long totalRead = 0;
+            while (true)
+            {
+                int maxToRead = (int)Math.Min(buffer.Length, (maxBytes - totalRead) + 1);
+                int read = fs.Read(buffer, 0, maxToRead);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                totalRead += read;
+                if (totalRead > maxBytes)
+                {
+                    return (Reject($"File size exceeds the {(maxBytes / (1024 * 1024))} MB safety limit."), null);
+                }
+
+                ms.Write(buffer, 0, read);
+            }
+
+            if (totalRead <= 0)
+            {
+                return (Reject("Selected file is empty."), null);
+            }
+
+            byte[] allBytes = ms.ToArray();
+            ReadOnlySpan<byte> fullHeader = allBytes.AsSpan(0, Math.Min(16, allBytes.Length));
 
             if (isPdfExt)
             {
-                if (!HasPdfSignature(span))
-                {
-                    return Reject("File header does not match a valid PDF signature (%PDF-).");
-                }
-
-                return new DocumentScanValidationResult(true, DocumentScanKind.Pdf, canonical, info.Length, null);
+                return HasPdfSignature(fullHeader)
+                    ? (new DocumentScanValidationResult(true, DocumentScanKind.Pdf, canonical, allBytes.Length, null), allBytes)
+                    : (Reject("File header does not match a valid PDF signature (%PDF-)."), null);
             }
 
-            if (!HasSupportedImageSignature(ext, span))
-            {
-                return Reject("File header does not match the image format signature.");
-            }
-
-            return new DocumentScanValidationResult(true, DocumentScanKind.Image, canonical, info.Length, null);
+            return HasSupportedImageSignature(ext, fullHeader)
+                ? (new DocumentScanValidationResult(true, DocumentScanKind.Image, canonical, allBytes.Length, null), allBytes)
+                : (Reject("File header does not match the image format signature."), null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            return Reject($"Unable to read selected file: {ex.Message}");
+            return (Reject($"Unable to read selected file: {ex.Message}"), null);
         }
     }
 

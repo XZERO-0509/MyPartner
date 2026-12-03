@@ -14,6 +14,12 @@ public sealed class BackupService
 {
     public const int CurrentBackupVersion = 1;
     public const int DefaultMaxJsonBytes = 10 * 1024 * 1024; // 10 MB
+    public const int MaxBackupSettings = 256;
+    public const int MaxBackupCalendarEvents = 2_000;
+    public const int MaxBackupChecklistItems = 1_000;
+    public const int MaxBackupScratchpadNotes = 500;
+    public const int MaxBackupTimersAlarms = 256;
+    public const int MaxBackupShelfItems = 500;
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -118,9 +124,19 @@ public sealed class BackupService
     /// <see cref="FilePathValidator"/> checks on File Shelf paths, and traversal checks on clipboard image paths.
     /// Invalid items are skipped and recorded in <see cref="BackupImportResult.SkippedReasons"/> without throwing.
     /// </summary>
+    public Task<BackupImportResult> ImportJsonAsync(
+        string json,
+        int maxJsonBytes,
+        CancellationToken cancellationToken = default) =>
+        ImportJsonAsync(json, maxJsonBytes, allowShelfItems: true, cancellationToken);
+
+    /// <summary>
+    /// Validates and imports a JSON backup with explicit control over whether <c>shelfItems</c> are allowed.
+    /// </summary>
     public async Task<BackupImportResult> ImportJsonAsync(
         string json,
         int maxJsonBytes,
+        bool allowShelfItems,
         CancellationToken cancellationToken = default)
     {
         if (maxJsonBytes <= 0)
@@ -175,7 +191,7 @@ public sealed class BackupService
         importedChecklist = await ImportChecklistItemsAsync(document.ChecklistItems, tx, skippedReasons, cancellationToken).ConfigureAwait(false);
         importedScratchpad = await ImportScratchpadNotesAsync(document.ScratchpadNotes, tx, skippedReasons, cancellationToken).ConfigureAwait(false);
         importedTimers = await ImportTimersAlarmsAsync(document.TimersAlarms, tx, skippedReasons, cancellationToken).ConfigureAwait(false);
-        importedShelf = await ImportShelfItemsAsync(document.ShelfItems, tx, skippedReasons, cancellationToken).ConfigureAwait(false);
+        importedShelf = await ImportShelfItemsAsync(document.ShelfItems, allowShelfItems, tx, skippedReasons, cancellationToken).ConfigureAwait(false);
         ValidateClipboardEntries(document.Clipboard, skippedReasons);
 
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -206,9 +222,27 @@ public sealed class BackupService
         int count = 0;
         foreach ((string key, JsonElement value) in settings)
         {
+            if (count >= MaxBackupSettings)
+            {
+                skippedReasons.Add($"Truncated backup settings at safety limit ({MaxBackupSettings}).");
+                break;
+            }
+
             if (string.IsNullOrWhiteSpace(key))
             {
                 skippedReasons.Add("Skipped setting with empty key.");
+                continue;
+            }
+
+            if (key.Length > SettingsRepository.MaxKeyLength)
+            {
+                skippedReasons.Add($"Skipped setting with key exceeding {SettingsRepository.MaxKeyLength} characters.");
+                continue;
+            }
+
+            if (Encoding.UTF8.GetByteCount(value.GetRawText()) > SettingsRepository.MaxValueJsonBytes)
+            {
+                skippedReasons.Add($"Skipped setting '{key}': value exceeds {SettingsRepository.MaxValueJsonBytes} bytes.");
                 continue;
             }
 
@@ -234,6 +268,12 @@ public sealed class BackupService
         int count = 0;
         foreach (BackupCalendarEvent? item in events)
         {
+            if (count >= MaxBackupCalendarEvents)
+            {
+                skippedReasons.Add($"Truncated backup calendar events at safety limit ({MaxBackupCalendarEvents}).");
+                break;
+            }
+
             if (item is null)
             {
                 skippedReasons.Add("Skipped null calendar event entry.");
@@ -318,6 +358,12 @@ public sealed class BackupService
 
         foreach (BackupChecklistItem? item in items)
         {
+            if (count >= MaxBackupChecklistItems)
+            {
+                skippedReasons.Add($"Truncated backup checklist items at safety limit ({MaxBackupChecklistItems}).");
+                break;
+            }
+
             if (item is null)
             {
                 skippedReasons.Add("Skipped null checklist item entry.");
@@ -374,6 +420,12 @@ public sealed class BackupService
 
         foreach (BackupScratchpadNote? note in notes)
         {
+            if (count >= MaxBackupScratchpadNotes)
+            {
+                skippedReasons.Add($"Truncated backup scratchpad notes at safety limit ({MaxBackupScratchpadNotes}).");
+                break;
+            }
+
             if (note is null)
             {
                 skippedReasons.Add("Skipped null scratchpad note entry.");
@@ -419,6 +471,12 @@ public sealed class BackupService
 
         foreach (BackupTimerAlarm? item in items)
         {
+            if (count >= MaxBackupTimersAlarms)
+            {
+                skippedReasons.Add($"Truncated backup timers/alarms at safety limit ({MaxBackupTimersAlarms}).");
+                break;
+            }
+
             if (item is null)
             {
                 skippedReasons.Add("Skipped null timer/alarm entry.");
@@ -447,12 +505,19 @@ public sealed class BackupService
 
     private async Task<int> ImportShelfItemsAsync(
         List<BackupShelfItem>? items,
+        bool allowShelfItems,
         SqliteTransaction tx,
         List<string> skippedReasons,
         CancellationToken cancellationToken)
     {
         if (items is null || items.Count == 0)
         {
+            return 0;
+        }
+
+        if (!allowShelfItems)
+        {
+            skippedReasons.Add("Skipped shelf items: inline backup import cannot register local file paths without native OS file picker or HostInternal.");
             return 0;
         }
 
@@ -470,6 +535,12 @@ public sealed class BackupService
 
         foreach (BackupShelfItem? item in items)
         {
+            if (count >= MaxBackupShelfItems)
+            {
+                skippedReasons.Add($"Truncated backup shelf items at safety limit ({MaxBackupShelfItems}).");
+                break;
+            }
+
             if (item is null)
             {
                 skippedReasons.Add("Skipped null shelf item entry.");
@@ -484,6 +555,11 @@ public sealed class BackupService
             }
 
             string canonicalPath = validation.CanonicalPath;
+            if (FilePathValidator.ContainsReparsePointInPath(canonicalPath))
+            {
+                skippedReasons.Add($"Skipped shelf item '{item.FilePath}': symlinks and reparse points are not allowed.");
+                continue;
+            }
             string displayName = string.IsNullOrWhiteSpace(item.DisplayName)
                 ? Path.GetFileName(canonicalPath)
                 : item.DisplayName;

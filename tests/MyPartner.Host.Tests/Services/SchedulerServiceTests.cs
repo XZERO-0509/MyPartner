@@ -338,4 +338,23 @@ public sealed class SchedulerServiceTests : IAsyncLifetime
         Assert.Contains(pushes, p => p.Type == "hud:transient");
         Assert.False((await _productivityRepo.GetTimerAlarmAsync(freshTimer.Id))!.Enabled);
     }
+
+    [Fact]
+    public void ComputeNextAlarmOccurrence_HandlesAncientDailyAndWeeklyTargetsInConstantTime()
+    {
+        DateTimeOffset now = new(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
+        DateTimeOffset ancient = new(1900, 1, 1, 9, 30, 0, TimeSpan.Zero);
+
+        DateTimeOffset? dailyNext = SchedulerService.ComputeNextAlarmOccurrence(ancient, "daily", now);
+        Assert.NotNull(dailyNext);
+        Assert.True(dailyNext!.Value > now);
+        Assert.Equal(new TimeSpan(9, 30, 0), dailyNext.Value.TimeOfDay);
+        Assert.True((dailyNext.Value - now) <= TimeSpan.FromDays(1));
+
+        DateTimeOffset? weeklyNext = SchedulerService.ComputeNextAlarmOccurrence(ancient, """["monday"]""", now);
+        Assert.NotNull(weeklyNext);
+        Assert.True(weeklyNext!.Value > now);
+        Assert.Equal(DayOfWeek.Monday, weeklyNext.Value.LocalDateTime.DayOfWeek);
+        Assert.True((weeklyNext.Value - now) <= TimeSpan.FromDays(8));
+    }
 }

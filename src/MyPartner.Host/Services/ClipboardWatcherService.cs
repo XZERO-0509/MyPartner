@@ -27,7 +27,8 @@ internal sealed class ClipboardWatcherService : IDisposable
 {
     private const int MaxTextBytes = 2_097_152;
     private const int MaxImageBytes = 5_242_880;
-    private const int MaxImageDimension = 16_384;
+    private const int MaxImageDimension = 8_192;
+    private const long MaxImagePixels = 25_000_000;
 
     private readonly ShelfClipboardRepository _repository;
     private readonly string _clipboardImagesDir;
@@ -767,7 +768,8 @@ internal sealed class ClipboardWatcherService : IDisposable
                 image.PixelWidth <= 0 ||
                 image.PixelHeight <= 0 ||
                 image.PixelWidth > MaxImageDimension ||
-                image.PixelHeight > MaxImageDimension)
+                image.PixelHeight > MaxImageDimension ||
+                (long)image.PixelWidth * image.PixelHeight > MaxImagePixels)
             {
                 return null;
             }

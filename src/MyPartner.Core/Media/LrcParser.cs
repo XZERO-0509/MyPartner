@@ -23,10 +23,13 @@ public static partial class LrcParser
     public const int MaxLines = 500;
     private const double SyncLeadToleranceSec = 0.15;
 
-    [GeneratedRegex(@"\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"[\[\uFF3B]\s*(\d{1,3})\s*[:\uFF1A]\s*(\d{2})(?:[.:．](\d{1,3}))?\s*[\]\uFF3D]", RegexOptions.CultureInvariant)]
     private static partial Regex TimestampTagRegex();
 
-    [GeneratedRegex(@"^\[[a-zA-Z]+:.*\]$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"<\s*\d{1,3}\s*[:\uFF1A]\s*\d{2}(?:[.:．]\d{1,3})?\s*>", RegexOptions.CultureInvariant)]
+    private static partial Regex InlineWordTimestampRegex();
+
+    [GeneratedRegex(@"^[\[\uFF3B][a-zA-Z]+[:\uFF1A].*[\]\uFF3D]$", RegexOptions.CultureInvariant)]
     private static partial Regex MetadataTagRegex();
 
     /// <summary>
@@ -120,7 +123,9 @@ public static partial class LrcParser
                 continue;
             }
 
-            string cleanText = SanitizeLineText(regex.Replace(trimmedLine, string.Empty));
+            string withoutTimestamps = regex.Replace(trimmedLine, string.Empty);
+            string withoutInline = InlineWordTimestampRegex().Replace(withoutTimestamps, string.Empty);
+            string cleanText = SanitizeLineText(withoutInline);
             if (cleanText.Length == 0)
             {
                 continue;
@@ -174,7 +179,8 @@ public static partial class LrcParser
                 continue;
             }
 
-            string cleaned = SanitizeLineText(timestampRegex.Replace(trimmed, string.Empty));
+            string withoutTags = InlineWordTimestampRegex().Replace(timestampRegex.Replace(trimmed, string.Empty), string.Empty);
+            string cleaned = SanitizeLineText(withoutTags);
             if (cleaned.Length > 0)
             {
                 result.Add(new LrcLine(0.0, cleaned));
@@ -232,6 +238,6 @@ public static partial class LrcParser
             }
         }
 
-        return sb.ToString().Trim();
+        return sb.ToString().Trim().Normalize(NormalizationForm.FormC);
     }
 }

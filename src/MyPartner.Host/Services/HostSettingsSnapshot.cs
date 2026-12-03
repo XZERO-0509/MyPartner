@@ -80,7 +80,7 @@ internal sealed record HostSettingsSnapshot
             ActiveOpacityPercent = ReadClampedInt(raw, "activeOpacityPercent", d.ActiveOpacityPercent, 20, 100),
             IdleFadeEnabled = ReadBool(raw, "idleFadeEnabled", d.IdleFadeEnabled),
             IdleOpacityPercent = ReadClampedInt(raw, "idleOpacityPercent", d.IdleOpacityPercent, 5, 100),
-            Language = ReadEnumString(raw, "language", d.Language, "en", "id", "ja", "ko", "zh", "es", "fr", "de"),
+            Language = ReadEnumString(raw, "language", d.Language, "en", "id", "ja", "ko", "zh", "vi", "es", "fr", "de"),
             AnimationFeel = ReadEnumString(raw, "animationFeel", d.AnimationFeel, "snappy", "balanced", "soft"),
             TargetMonitorId = ReadString(raw, "targetMonitorId", d.TargetMonitorId),
             TriggerMode = ReadEnumString(raw, "triggerMode", d.TriggerMode, "hoverAndClick", "clickOnly"),

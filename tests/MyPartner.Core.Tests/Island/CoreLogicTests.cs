@@ -366,10 +366,18 @@ public sealed class CoreLogicTests : IDisposable
             Assert.Single(events);
             Assert.Equal("Weekly Sync", events[0].Title);
 
-            // Backup export & import round-trip
-            BridgeResponse exportResp = await dispatcher.DispatchAsync(
+            // Backup export from WebViewUi must NOT leak raw plaintext json over IPC.
+            BridgeResponse webExportResp = await dispatcher.DispatchAsync(
                 Envelope("b1", "app:exportBackup", "{}"),
                 CommandSource.WebViewUi);
+            Assert.True(webExportResp.Ok);
+            JsonElement webExportData = JsonSerializer.SerializeToElement(webExportResp.Data);
+            Assert.False(webExportData.TryGetProperty("json", out _));
+
+            // HostInternal backup export & import round-trip
+            BridgeResponse exportResp = await dispatcher.DispatchAsync(
+                Envelope("b1-internal", "app:exportBackup", "{}"),
+                CommandSource.HostInternal);
             Assert.True(exportResp.Ok);
 
             string backupJson = JsonSerializer.SerializeToElement(exportResp.Data).GetProperty("json").GetString()!;
@@ -786,6 +794,48 @@ public sealed class CoreLogicTests : IDisposable
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => gatedDispatcher.DispatchAsync(
                 Envelope("g1", "data:crud", """{"entity":"settings","action":"getAll"}"""),
                 CommandSource.WebViewUi));
+        }
+    }
+
+    [Fact]
+    public async Task Dispatcher_BlocksInlineBackupImportOfShelfItemsFromUntrustedSources()
+    {
+        (SqliteConnection conn, AppStoragePaths paths) = await CreateInitializedDbAsync();
+        await using (conn)
+        {
+            string localFile = Path.Combine(paths.BaseDir, "probe-target.txt");
+            await File.WriteAllTextAsync(localFile, "top-secret-size-check");
+
+            HostCommandDispatcher dispatcher = CreateDispatcher(conn, paths);
+            string backupJson = JsonSerializer.Serialize(new
+            {
+                version = 1,
+                shelfItems = new[] { new { filePath = localFile } },
+            });
+
+            foreach (CommandSource untrusted in new[] { CommandSource.WebViewUi, CommandSource.Phase2Assistant })
+            {
+                BridgeResponse resp = await dispatcher.DispatchAsync(
+                    Envelope("imp-u", "app:importBackup", JsonSerializer.Serialize(new { json = backupJson })),
+                    untrusted);
+
+                Assert.True(resp.Ok);
+                BackupImportResult result = Assert.IsType<BackupImportResult>(resp.Data);
+                Assert.Equal(0, result.ImportedShelfItems);
+                Assert.NotEmpty(result.SkippedReasons);
+            }
+
+            var shelfRepo = new ShelfClipboardRepository(conn, paths.ClipboardImagesDir);
+            Assert.Empty(await shelfRepo.ListShelfItemsAsync());
+
+            // HostInternal inline import is allowed to restore valid shelf items.
+            BridgeResponse hostResp = await dispatcher.DispatchAsync(
+                Envelope("imp-h", "app:importBackup", JsonSerializer.Serialize(new { json = backupJson })),
+                CommandSource.HostInternal);
+            Assert.True(hostResp.Ok);
+            BackupImportResult hostResult = Assert.IsType<BackupImportResult>(hostResp.Data);
+            Assert.Equal(1, hostResult.ImportedShelfItems);
+            Assert.Single(await shelfRepo.ListShelfItemsAsync());
         }
     }
 

@@ -22,6 +22,7 @@ namespace MyPartner.Host.Services;
 internal sealed class DocumentScheduleScannerService : IScheduleDocumentScanner
 {
     private const uint MaxPdfRenderWidthPx = 2400;
+    private const uint MaxPdfRenderHeightPx = 3600;
     private const int MaxSanitizedImageDimension = 2400;
     private const int MaxOcrEnginesToTry = 3;
     private static readonly TimeSpan ScanTimeout = TimeSpan.FromSeconds(25);
@@ -44,8 +45,8 @@ internal sealed class DocumentScheduleScannerService : IScheduleDocumentScanner
             return new ScheduleScanResult(Cancelled: true, FileName: null, Events: [], Warnings: [], Truncated: false);
         }
 
-        DocumentScanValidationResult validation = DocumentScanValidator.ValidateFile(selectedPath);
-        if (!validation.IsValid)
+        (DocumentScanValidationResult validation, byte[]? rawBytes) = DocumentScanValidator.ValidateAndReadFile(selectedPath);
+        if (!validation.IsValid || rawBytes is null)
         {
             throw new ArgumentException(validation.RejectionReason ?? "Selected document failed security validation.");
         }
@@ -54,7 +55,6 @@ internal sealed class DocumentScheduleScannerService : IScheduleDocumentScanner
         scanTimeoutCts.CancelAfter(ScanTimeout);
         CancellationToken scanToken = scanTimeoutCts.Token;
 
-        byte[] rawBytes = await File.ReadAllBytesAsync(validation.CanonicalPath, scanToken).ConfigureAwait(false);
         IReadOnlyList<OcrEngine> engines = ResolveCandidateOcrEngines();
         List<SoftwareBitmap> bitmaps = validation.Kind == DocumentScanKind.Pdf
             ? await RenderPdfBitmapsAsync(rawBytes, scanToken).ConfigureAwait(false)
@@ -137,9 +137,16 @@ internal sealed class DocumentScheduleScannerService : IScheduleDocumentScanner
                 using PdfPage page = pdfDoc.GetPage(i);
                 using var pageImageStream = new InMemoryRandomAccessStream();
 
+                double pageWidth = Math.Max(1.0, page.Size.Width);
+                double pageHeight = Math.Max(1.0, page.Size.Height);
+                double scale = Math.Min(MaxPdfRenderWidthPx / pageWidth, MaxPdfRenderHeightPx / pageHeight);
+                uint destWidth = (uint)Math.Clamp((int)Math.Round(pageWidth * scale), 1, (int)MaxPdfRenderWidthPx);
+                uint destHeight = (uint)Math.Clamp((int)Math.Round(pageHeight * scale), 1, (int)MaxPdfRenderHeightPx);
+
                 var renderOptions = new PdfPageRenderOptions
                 {
-                    DestinationWidth = MaxPdfRenderWidthPx,
+                    DestinationWidth = destWidth,
+                    DestinationHeight = destHeight,
                 };
 
                 await page.RenderToStreamAsync(pageImageStream, renderOptions).AsTask(cancellationToken).ConfigureAwait(false);

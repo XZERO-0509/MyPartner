@@ -207,6 +207,9 @@ public sealed class HostSettingsSnapshotTests
         Assert.Equal("hoverAndClick", parsedInvalid.TriggerMode);
         Assert.Equal("primary", parsedInvalid.TargetMonitorId);
         Assert.Equal("Ctrl+Alt+Space", parsedInvalid.HotkeyToggleExpand);
+
+        HostSettingsSnapshot vietnamese = HostSettingsSnapshot.FromDictionary(ParseDictionary(new { language = "vi" }));
+        Assert.Equal("vi", vietnamese.Language);
     }
 
     [Fact]

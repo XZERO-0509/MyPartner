@@ -71,7 +71,8 @@ public sealed class FileShelfAndStartupServiceTests : IAsyncLifetime
         FileOpenAction ps1Action = await service.OpenFileByIdAsync(ps1Item.Id);
         Assert.Equal(FileOpenAction.RevealInExplorer, ps1Action);
         Assert.Single(launched);
-        Assert.Equal("explorer.exe", launched[0].FileName);
+        Assert.True(Path.IsPathFullyQualified(launched[0].FileName));
+        Assert.Equal("explorer.exe", Path.GetFileName(launched[0].FileName), ignoreCase: true);
         Assert.Equal($"/select,\"{ps1Path}\"", launched[0].Arguments);
         Assert.False(launched[0].UseShellExecute);
 

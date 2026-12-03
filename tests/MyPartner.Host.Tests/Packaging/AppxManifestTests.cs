@@ -122,5 +122,7 @@ public sealed class AppxManifestTests
 
         string registerScript = File.ReadAllText(registerPath);
         Assert.Contains("ExternalLocation", registerScript, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("icacls $manifestDir", registerScript, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("icacls $resolvedManifestPath", registerScript, StringComparison.OrdinalIgnoreCase);
     }
 }

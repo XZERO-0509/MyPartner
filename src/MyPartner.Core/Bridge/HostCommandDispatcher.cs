@@ -518,6 +518,16 @@ public sealed class HostCommandDispatcher
                     return InvalidPayload(envelope, "Settings 'set' requires 'key' and 'value'.");
                 }
 
+                if (setKey.Length > SettingsRepository.MaxKeyLength)
+                {
+                    return InvalidPayload(envelope, $"Setting key exceeds {SettingsRepository.MaxKeyLength} characters.");
+                }
+
+                if (Encoding.UTF8.GetByteCount(val.GetRawText()) > SettingsRepository.MaxValueJsonBytes)
+                {
+                    return InvalidPayload(envelope, $"Setting value exceeds {SettingsRepository.MaxValueJsonBytes} bytes.");
+                }
+
                 await _settingsRepository.SetAsync(setKey, val, cancellationToken).ConfigureAwait(false);
                 return BridgeResponse.Success(envelope.Id, envelope.Type);
             case "delete":
@@ -1163,7 +1173,12 @@ public sealed class HostCommandDispatcher
                     () => _backupService.ExportJsonAsync(cancellationToken),
                     cancellationToken).ConfigureAwait(false);
                 string? savedPath = await _systemWindowActions.SaveBackupExportAsync(exportedJson, cancellationToken).ConfigureAwait(false);
-                return BridgeResponse.Success(envelope.Id, envelope.Type, new { savedPath, json = exportedJson });
+                if (source == CommandSource.HostInternal)
+                {
+                    return BridgeResponse.Success(envelope.Id, envelope.Type, new { savedPath, json = exportedJson });
+                }
+
+                return BridgeResponse.Success(envelope.Id, envelope.Type, new { savedPath, cancelled = string.IsNullOrWhiteSpace(savedPath) });
             }
 
             case "app:importBackup":
@@ -1180,7 +1195,10 @@ public sealed class HostCommandDispatcher
                     return UnauthorizedSource(envelope, "Direct 'filePath' read in app:importBackup is restricted to HostInternal.");
                 }
 
-                if (string.IsNullOrWhiteSpace(json))
+                bool inlineJsonSupplied = !string.IsNullOrWhiteSpace(json);
+                bool allowShelfItems = source == CommandSource.HostInternal || !inlineJsonSupplied;
+
+                if (!inlineJsonSupplied)
                 {
                     if (!hasFilePath)
                     {
@@ -1221,7 +1239,7 @@ public sealed class HostCommandDispatcher
                 }
 
                 BackupImportResult importResult = await RunWithDbGateAsync(
-                    () => _backupService.ImportJsonAsync(json, cancellationToken),
+                    () => _backupService.ImportJsonAsync(json!, BackupService.DefaultMaxJsonBytes, allowShelfItems, cancellationToken),
                     cancellationToken).ConfigureAwait(false);
                 return importResult.Success
                     ? BridgeResponse.Success(envelope.Id, envelope.Type, importResult)
