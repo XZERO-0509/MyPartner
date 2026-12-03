@@ -136,7 +136,7 @@ After building UI + Host (`npm --prefix src\MyPartner.UI run build` then `dotnet
 
 *Limitation in unpackaged mode:* Windows restricts `StartupTask` (Launch on Startup) and `UserNotificationListener` (Notification Bridge) to apps with Package Identity. All other modules work normally, storing local data under `%LOCALAPPDATA%\MyPartner\`.
 
-### Updating on Another Laptop (Keeping All Your Data)
+### Updating
 
 - **Fastest Way — Direct from MyPartner (No need to hunt for folders):**
   1. Double-click the **MyPartner** icon in the **System Tray** → **Data & Backup** → click **Update MyPartner** (or click **Open Install Folder** to jump directly to `update.cmd`).
@@ -283,7 +283,7 @@ Skrip `install.cmd` otomatis mengecek dependensi, membuild React UI **sebelum** 
 .\src\MyPartner.Host\bin\Release\net9.0-windows10.0.19041.0\MyPartner.Host.exe
 ```
 
-### Cara Update di Laptop Lain (Data Tetap Aman)
+### Cara Update
 
 - **Cara Paling Praktis — Langsung dari Aplikasi MyPartner (Tidak Perlu Cari Folder):**
   1. Klik ganda ikon **MyPartner** di **System Tray** → **Data & Cadangan** → klik **Update MyPartner** (atau klik **Buka Folder Instalasi** untuk langsung membuka lokasi `update.cmd`).
@@ -378,7 +378,7 @@ dotnet build src\MyPartner.Host\MyPartner.Host.csproj -c Release
 powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Configuration Release
 ```
 
-### 別 PC でのアップデート方法（データはそのまま保持）
+### アップデート方法
 
 - **一番簡単な方法（アプリ内から直接・フォルダを探す必要なし）：**
   1. **システムトレイ**の **MyPartner** アイコンをダブルクリック → **データとバックアップ** → **MyPartner を更新**（または **インストール先を開く**）。
@@ -484,7 +484,7 @@ Sau đó mở **Start Menu**, tìm **MyPartner** để chạy, và **nhấp đú
 
 *Lưu ý:* Ở chế độ chưa đóng gói, Windows giới hạn **Khởi động cùng Windows** và **Cầu nối thông báo**; mọi tính năng khác hoạt động bình thường, dữ liệu lưu tại `%LOCALAPPDATA%\MyPartner\`.
 
-### Cách cập nhật trên máy tính khác (Giữ nguyên toàn bộ dữ liệu)
+### Cách cập nhật
 
 - **Cách nhanh nhất — Ngay trong MyPartner (Không cần tìm thư mục):**
   1. Nhấp đúp biểu tượng **MyPartner** ở **System Tray** → **Dữ liệu & Sao lưu** → nhấn **Cập nhật MyPartner** (hoặc **Mở thư mục cài đặt** để mở ngay `update.cmd`).
