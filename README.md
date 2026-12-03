@@ -136,16 +136,19 @@ After building UI + Host (`npm --prefix src\MyPartner.UI run build` then `dotnet
 
 ### Updating on Another Laptop (Keeping All Your Data)
 
-- **If installed via `git clone` (Recommended — 1 Command):**
-  Open PowerShell inside your `MyPartner` folder on the other laptop and run:
+- **Fastest Way — Direct from MyPartner (No need to hunt for folders):**
+  1. Double-click the **MyPartner** icon in the **System Tray** → **Data & Backup** → click **Update MyPartner** (or click **Open Install Folder** to jump directly to `update.cmd`).
+  2. Or right-click the **MyPartner** icon in the **System Tray** → **Open Install Folder** → double-click **`update.cmd`**.
+- **Via Terminal (`git clone` install):**
+  Open PowerShell inside your `MyPartner` folder and run:
   ```powershell
   .\update.cmd
   ```
   `update.cmd` automatically stops the running app, runs `git pull --ff-only origin main`, rebuilds the React UI + .NET 9 Release host, updates the Sparse Package, and relaunches MyPartner.
   *(If you used a custom folder such as `C:\Apps\MyPartner`, run `.\update.cmd -InstallDir C:\Apps\MyPartner`.)*
 - **If installed via GitHub ZIP (without Git):**
-  Download the latest ZIP from GitHub → extract/overwrite the folder → run `.\install.cmd`.
-- **All personal data stays intact:** Your Agenda events, Notes, Checklist, Settings, and Lyrics cache live in Windows AppData (`LocalState` / `%LOCALAPPDATA%\MyPartner`) and are **not** overwritten by updates.
+  Click **Open Install Folder**, download the latest ZIP from GitHub → extract/overwrite the folder → run `.\install.cmd`.
+- **All personal data stays intact:** Your Agenda events, Notes, Checklist, Settings, and Lyrics cache live in Windows AppData (`LocalState` / `%LOCALAPPDATA%\MyPartner`) and are **not** overwritten by updates (you can also jump straight there via **Data & Backup → Open Data Folder**).
 
 ### Troubleshooting
 
@@ -259,16 +262,18 @@ Skrip `install.cmd` otomatis mengecek dependensi, membuild React UI **sebelum** 
 
 ### Cara Update di Laptop Lain (Data Tetap Aman)
 
-- **Jika dulu install lewat `git clone` (Direkomendasikan — 1 Perintah):**
-  Buka PowerShell di dalam folder `MyPartner` pada laptop tersebut lalu jalankan:
+- **Cara Paling Praktis — Langsung dari Aplikasi MyPartner (Tidak Perlu Cari Folder):**
+  1. Klik ganda ikon **MyPartner** di **System Tray** → **Data & Cadangan** → klik **Update MyPartner** (atau klik **Buka Folder Instalasi** untuk langsung membuka lokasi `update.cmd`).
+  2. Atau klik kanan ikon **System Tray MyPartner → Open Install Folder** → klik dua kali **`update.cmd`**.
+- **Lewat Terminal (jika dulu `git clone`):**
+  Buka PowerShell di folder `MyPartner` lalu jalankan:
   ```powershell
   .\update.cmd
   ```
-  `update.cmd` otomatis menutup aplikasi yang berjalan, menarik pembaruan terbaru dari GitHub (`git pull --ff-only origin main`), membuild ulang React UI + .NET 9 Release, memperbarui paket Windows, dan membuka kembali **MyPartner**.
-  *(Jika dulu memakai folder khusus seperti `C:\Apps\MyPartner`, jalankan `.\update.cmd -InstallDir C:\Apps\MyPartner`.)*
+  *(Jika memakai folder khusus seperti `C:\Apps\MyPartner`, jalankan `.\update.cmd -InstallDir C:\Apps\MyPartner`.)*
 - **Jika dulu install lewat Download ZIP (tanpa Git):**
-  Unduh file ZIP terbaru dari GitHub → ekstrak/timpa folder lama → jalankan `.\install.cmd`.
-- **Data pribadi aman:** Semua Agenda, Catatan, Checklist, Pengaturan, dan cache lirik tersimpan di Windows AppData (`LocalState` / `%LOCALAPPDATA%\MyPartner`) sehingga **tidak akan hilang** saat update.
+  Klik **Buka Folder Instalasi**, unduh ZIP terbaru dari GitHub → ekstrak/timpa folder lama → jalankan `.\install.cmd`.
+- **Data pribadi aman:** Semua Agenda, Catatan, Checklist, Pengaturan, dan cache lirik tersimpan di Windows AppData (`LocalState` / `%LOCALAPPDATA%\MyPartner`) dan **tidak akan hilang** saat update (bisa juga langsung dibuka lewat **Data & Cadangan → Buka Folder Data**).
 
 ### Pemecahan Masalah & Uninstall
 
@@ -347,14 +352,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparseP
 
 ### 別 PC でのアップデート方法（データはそのまま保持）
 
-- **`git clone` でインストールした場合（推奨・1コマンド）：**
-  別 PC の `MyPartner` フォルダで PowerShell を開き、以下を実行します：
-  ```powershell
-  .\update.cmd
-  ```
-  実行中のアプリを終了し、GitHub から最新版を取得（`git pull --ff-only origin main`）して UI と .NET 9 Host を再ビルド・更新・再起動します。（`C:\Apps\MyPartner` に配置した場合は `.\update.cmd -InstallDir C:\Apps\MyPartner` を使用してください。）
-- **ZIP ダウンロードで導入した場合：** GitHub から最新 ZIP をダウンロード・展開して `.\install.cmd` を実行します。
-- 予定・メモ・設定・歌詞キャッシュなどのローカルデータは別領域に保存されているため消えません。
+- **一番簡単な方法（アプリ内から直接・フォルダを探す必要なし）：**
+  1. **システムトレイ**の **MyPartner** アイコンをダブルクリック → **データとバックアップ** → **MyPartner を更新**（または **インストール先を開く**）。
+  2. またはトレイアイコンを右クリック → **Open Install Folder** → **`update.cmd`** をダブルクリック。
+- **ターミナルから更新（`git clone` の場合）：** `MyPartner` フォルダで `.\update.cmd` を実行します。（`C:\Apps\MyPartner` 導入時は `.\update.cmd -InstallDir C:\Apps\MyPartner`。）
+- **ZIP 導入の場合：** **インストール先を開く** からフォルダを確認し、GitHub の最新 ZIP を展開して `.\install.cmd` を実行します。
+- 予定・メモ・設定・歌詞キャッシュなどのローカルデータは別領域に保存されているため消えません（**データフォルダを開く** から直接開けます）。
 
 ### トラブルシューティング ＆ アンインストール
 
@@ -450,14 +453,12 @@ Sau đó mở **Start Menu**, tìm **MyPartner** để chạy, và **nhấp đú
 
 ### Cách cập nhật trên máy tính khác (Giữ nguyên toàn bộ dữ liệu)
 
-- **Nếu cài bằng `git clone` (Khuyên dùng — 1 lệnh):**
-  Mở PowerShell trong thư mục `MyPartner` trên máy tính đó rồi chạy:
-  ```powershell
-  .\update.cmd
-  ```
-  `update.cmd` tự động đóng ứng dụng đang chạy, tải bản mới nhất từ GitHub (`git pull --ff-only origin main`), build lại giao diện React + .NET 9 Release, cập nhật gói cài đặt và khởi chạy lại **MyPartner**. *(Nếu cài ở thư mục riêng như `C:\Apps\MyPartner`, chạy `.\update.cmd -InstallDir C:\Apps\MyPartner`.)*
-- **Nếu cài bằng file ZIP (không có Git):** Tải bản ZIP mới nhất từ GitHub → giải nén đè → chạy `.\install.cmd`.
-- **Dữ liệu cá nhân được bảo toàn:** Lịch trình, Ghi chú, Checklist, Cài đặt và cache lời bài hát lưu trong Windows AppData (`LocalState` / `%LOCALAPPDATA%\MyPartner`) nên **không bị mất** khi cập nhật.
+- **Cách nhanh nhất — Ngay trong MyPartner (Không cần tìm thư mục):**
+  1. Nhấp đúp biểu tượng **MyPartner** ở **System Tray** → **Dữ liệu & Sao lưu** → nhấn **Cập nhật MyPartner** (hoặc **Mở thư mục cài đặt** để mở ngay `update.cmd`).
+  2. Hoặc chuột phải biểu tượng **System Tray → Open Install Folder** → nhấp đúp **`update.cmd`**.
+- **Qua Terminal (nếu cài bằng `git clone`):** Mở PowerShell trong thư mục `MyPartner` rồi chạy `.\update.cmd` (nếu cài ở thư mục riêng như `C:\Apps\MyPartner`, chạy `.\update.cmd -InstallDir C:\Apps\MyPartner`).
+- **Nếu cài bằng file ZIP (không có Git):** Nhấn **Mở thư mục cài đặt**, tải bản ZIP mới nhất từ GitHub → giải nén đè → chạy `.\install.cmd`.
+- **Dữ liệu cá nhân được bảo toàn:** Lịch trình, Ghi chú, Checklist, Cài đặt và cache lời bài hát lưu trong Windows AppData nên **không bị mất** khi cập nhật (mở nhanh qua **Mở thư mục dữ liệu**).
 
 ### Khắc phục sự cố & Gỡ cài đặt
 

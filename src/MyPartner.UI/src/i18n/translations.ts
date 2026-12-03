@@ -245,6 +245,16 @@ const EN = {
   'data.localFolderTitle': 'SQLite Database & Encrypted Blobs',
   'data.localFolderDesc':
     'Stored locally in LocalState\\mypartner.db under Windows ApplicationData.Current.LocalFolder (with clipboard thumbnails in clipboard_images\\).',
+  'data.appLocationCard': 'App Location & Updates',
+  'data.appLocationDesc':
+    'Open the MyPartner installation folder directly or pull the latest update from GitHub without hunting for folders.',
+  'data.openInstallFolder': 'Open Install Folder',
+  'data.updateApp': 'Update MyPartner',
+  'data.openDataFolder': 'Open Data Folder',
+  'data.openedFolderStatus': 'Opened folder:',
+  'data.updateStartedStatus': 'Updater terminal opened. MyPartner will rebuild and relaunch automatically.',
+  'data.updateZipHintStatus':
+    'Git folder not found (ZIP install). Opened install folder — download the latest ZIP from GitHub and run install.cmd.',
 
   // Dynamic Island Tabs & UI
   'tab.live': 'Live',
@@ -596,6 +606,16 @@ const ID: Record<TranslationKey, string> = {
   'data.localFolderTitle': 'Database SQLite & Berkas Terenkripsi',
   'data.localFolderDesc':
     'Disimpan lokal di LocalState\\mypartner.db pada ApplicationData.Current.LocalFolder Windows (beserta thumbnail clipboard di clipboard_images\\).',
+  'data.appLocationCard': 'Lokasi Aplikasi & Pembaruan',
+  'data.appLocationDesc':
+    'Buka folder instalasi MyPartner secara langsung atau tarik pembaruan terbaru dari GitHub tanpa perlu mencari lokasi folder.',
+  'data.openInstallFolder': 'Buka Folder Instalasi',
+  'data.updateApp': 'Update MyPartner',
+  'data.openDataFolder': 'Buka Folder Data',
+  'data.openedFolderStatus': 'Folder dibuka:',
+  'data.updateStartedStatus': 'Terminal pembaruan dibuka. MyPartner akan build ulang dan menyala otomatis.',
+  'data.updateZipHintStatus':
+    'Folder Git tidak ditemukan (instalasi ZIP). Folder instalasi sudah dibuka — unduh ZIP terbaru dari GitHub lalu jalankan install.cmd.',
 
   'tab.live': 'Live',
   'tab.focus': 'Fokus',
@@ -915,6 +935,14 @@ const JA: Record<TranslationKey, string> = {
   'data.localFolderCard': 'ローカルデータ保存先',
   'data.localFolderTitle': 'SQLite データベース＆暗号化ファイル',
   'data.localFolderDesc': 'Windows ApplicationData の LocalState\\mypartner.db にローカル保存されます。',
+  'data.appLocationCard': 'インストール場所とアップデート',
+  'data.appLocationDesc': 'フォルダを探さずに MyPartner のインストール先を開くか、GitHub から最新版へ直接更新します。',
+  'data.openInstallFolder': 'インストール先を開く',
+  'data.updateApp': 'MyPartner を更新',
+  'data.openDataFolder': 'データフォルダを開く',
+  'data.openedFolderStatus': 'フォルダを開きました:',
+  'data.updateStartedStatus': '更新ターミナルを起動しました。再ビルド後に自動で再起動します。',
+  'data.updateZipHintStatus': 'Git フォルダが見つかりません（ZIP 導入）。開いたフォルダに最新 ZIP を上書きし install.cmd を実行してください。',
 
   'tab.live': 'ライブ',
   'tab.focus': '集中',
@@ -1522,6 +1550,16 @@ const VI: Record<TranslationKey, string> = {
   'data.localFolderTitle': 'Cơ sở dữ liệu SQLite & Tệp mã hóa',
   'data.localFolderDesc':
     'Lưu cục bộ tại LocalState\\mypartner.db trong ApplicationData.Current.LocalFolder (ảnh clipboard nằm tại clipboard_images\\).',
+  'data.appLocationCard': 'Vị trí cài đặt & Cập nhật',
+  'data.appLocationDesc':
+    'Mở thẳng thư mục cài đặt MyPartner hoặc tải bản cập nhật mới nhất từ GitHub mà không cần tìm kiếm thư mục.',
+  'data.openInstallFolder': 'Mở thư mục cài đặt',
+  'data.updateApp': 'Cập nhật MyPartner',
+  'data.openDataFolder': 'Mở thư mục dữ liệu',
+  'data.openedFolderStatus': 'Đã mở thư mục:',
+  'data.updateStartedStatus': 'Đã mở cửa sổ cập nhật. MyPartner sẽ tự build lại và khởi chạy.',
+  'data.updateZipHintStatus':
+    'Không thấy thư mục Git (bản cài ZIP). Đã mở thư mục cài đặt — hãy tải ZIP mới nhất từ GitHub và chạy install.cmd.',
 
   'tab.live': 'Trực tiếp',
   'tab.focus': 'Tập trung',

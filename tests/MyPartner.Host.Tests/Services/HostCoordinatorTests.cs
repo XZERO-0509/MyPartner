@@ -692,7 +692,7 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
             onSettingsChanged: _ => { });
 
         // Island cannot invoke Settings-only administrative commands.
-        foreach (string adminCmd in new[] { "app:setStartup", "app:exportBackup", "app:importBackup" })
+        foreach (string adminCmd in new[] { "app:setStartup", "app:exportBackup", "app:importBackup", "app:openAppLocation", "app:runUpdate" })
         {
             string msg = JsonSerializer.Serialize(new { id = "adm-1", type = adminCmd, payload = new { } });
             BridgeResponse resp = await coordinator.HandleWebMessageAsync(msg, HostOriginWindow.Island);
@@ -721,6 +721,106 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
         Assert.False(WebViewBridgeHost.IsAllowedWebResourceUri("file:///C:/Windows/win.ini", expected));
         Assert.False(WebViewBridgeHost.IsAllowedWebResourceUri("ws://localhost:5173/hmr", expected, allowLoopbackWebSocket: false));
         Assert.True(WebViewBridgeHost.IsAllowedWebResourceUri("ws://localhost:5173/hmr", expected, allowLoopbackWebSocket: true));
+    }
+
+    [Fact]
+    public async Task AppLocationAndUpdateCommands_ValidateTargetsAndResolveRecordedInstallInfo()
+    {
+        // Create fake repo & staged bin dir with install-info.json
+        string fakeRepo = Path.Combine(_tempDir, "FakeRepo");
+        Directory.CreateDirectory(Path.Combine(fakeRepo, "packaging"));
+        await File.WriteAllTextAsync(Path.Combine(fakeRepo, "MyPartner.sln"), "");
+        await File.WriteAllTextAsync(Path.Combine(fakeRepo, "update.cmd"), "@echo off");
+        await File.WriteAllTextAsync(Path.Combine(fakeRepo, "packaging", "Update-MyPartner.ps1"), "# stub");
+
+        string stagedBin = Path.Combine(_tempDir, "StagedInstall");
+        Directory.CreateDirectory(stagedBin);
+        string infoJson = JsonSerializer.Serialize(new
+        {
+            repoRoot = fakeRepo,
+            installDir = stagedBin,
+            mode = "sparse",
+        });
+        await File.WriteAllTextAsync(Path.Combine(stagedBin, "install-info.json"), infoJson);
+
+        (string? resolvedRepo, string? resolvedInstallDir) = HostSystemActions.ResolveRepoRoot(stagedBin);
+        Assert.Equal(Path.GetFullPath(fakeRepo), resolvedRepo);
+        Assert.Equal(stagedBin, resolvedInstallDir);
+
+        // Dispatcher & Settings-window authorization + payload allowlist validation
+        var systemActions = new StubAppLocationSystemActions();
+        var calRepo = new CalendarRepository(_connection);
+        var prodRepo = new ProductivityRepository(_connection);
+        var backupService = new BackupService(_connection);
+        var dispatcher = new HostCommandDispatcher(
+            _settingsRepo,
+            prodRepo,
+            calRepo,
+            _shelfRepo,
+            backupService,
+            systemWindowActions: systemActions);
+
+        var coordinator = new HostSessionCoordinator(
+            dispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (_, _) => { },
+            pushToSettings: (_, _) => { },
+            getMonitors: () => [],
+            onSettingsChanged: _ => { });
+
+        BridgeResponse installResp = await coordinator.HandleWebMessageAsync(
+            """{"id":"loc-1","type":"app:openAppLocation","payload":{"target":"install"}}""",
+            HostOriginWindow.Settings);
+        Assert.True(installResp.Ok);
+        Assert.Equal("install", systemActions.LastTarget);
+
+        BridgeResponse dataResp = await coordinator.HandleWebMessageAsync(
+            """{"id":"loc-2","type":"app:openAppLocation","payload":{"target":"data"}}""",
+            HostOriginWindow.Settings);
+        Assert.True(dataResp.Ok);
+        Assert.Equal("data", systemActions.LastTarget);
+
+        BridgeResponse invalidTarget = await coordinator.HandleWebMessageAsync(
+            """{"id":"loc-3","type":"app:openAppLocation","payload":{"target":"../Windows"}}""",
+            HostOriginWindow.Settings);
+        Assert.False(invalidTarget.Ok);
+        Assert.Equal("invalid_payload", invalidTarget.ErrorCode);
+
+        BridgeResponse updateResp = await coordinator.HandleWebMessageAsync(
+            """{"id":"upd-1","type":"app:runUpdate","payload":{}}""",
+            HostOriginWindow.Settings);
+        Assert.True(updateResp.Ok);
+        Assert.True(systemActions.RunUpdateCalled);
+    }
+
+    private sealed class StubAppLocationSystemActions : ISystemWindowActions
+    {
+        public string? LastTarget { get; private set; }
+        public bool RunUpdateCalled { get; private set; }
+
+        public Task SetHitRectsAsync(IReadOnlyList<MyPartner.Core.Island.HitRectDip> rects, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RequestFocusAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task ReleaseFocusAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task OpenSettingsWindowAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<bool> SetStartupAsync(bool enabled, CancellationToken cancellationToken = default) => Task.FromResult(enabled);
+        public Task OpenExternalLinkAsync(Uri url, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task CopyClipboardItemAsync(ClipboardEntry entry, byte[]? imageBytes, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<string?> PickIcsFilePathAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+        public Task<string?> PickBackupImportPathAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+        public Task<string?> SaveBackupExportAsync(string jsonContent, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+
+        public Task<AppLocationResult> OpenAppLocationAsync(string target, CancellationToken cancellationToken = default)
+        {
+            LastTarget = target;
+            return Task.FromResult(new AppLocationResult(target, @"C:\Demo\MyPartner", target == "install"));
+        }
+
+        public Task<AppUpdateLaunchResult> RunUpdateAsync(CancellationToken cancellationToken = default)
+        {
+            RunUpdateCalled = true;
+            return Task.FromResult(new AppUpdateLaunchResult(true, "started", @"C:\Demo\MyPartner"));
+        }
     }
 
     private sealed class StubStartupBackend(bool isAvailable, StartupTaskOutcome outcome) : IStartupTaskBackend

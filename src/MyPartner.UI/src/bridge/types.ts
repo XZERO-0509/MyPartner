@@ -30,6 +30,8 @@ export const ALLOWED_BRIDGE_COMMANDS = [
   'app:exportBackup',
   'app:importBackup',
   'app:openExternalLink',
+  'app:openAppLocation',
+  'app:runUpdate',
 ] as const;
 
 export type BridgeCommandType = (typeof ALLOWED_BRIDGE_COMMANDS)[number];
@@ -495,6 +497,8 @@ export interface BridgeCommandPayloadMap {
   'app:exportBackup': Record<string, never>;
   'app:importBackup': { json?: string };
   'app:openExternalLink': { url: string };
+  'app:openAppLocation': { target: 'install' | 'data' };
+  'app:runUpdate': Record<string, never>;
 }
 
 export interface BridgeCommandResponseMap {
@@ -529,6 +533,8 @@ export interface BridgeCommandResponseMap {
   'app:exportBackup': { savedPath?: string | null; cancelled?: boolean; json?: string };
   'app:importBackup': BackupImportResult | { cancelled: true };
   'app:openExternalLink': undefined;
+  'app:openAppLocation': { target: 'install' | 'data'; path: string; hasUpdater: boolean };
+  'app:runUpdate': { started: boolean; reason: string; repoPath?: string | null };
 }
 
 export type IslandHostCommandName =

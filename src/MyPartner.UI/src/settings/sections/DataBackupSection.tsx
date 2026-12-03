@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarPlus, Download, FolderOpen, Trash2, Upload } from 'lucide-react';
+import { CalendarPlus, Download, FolderOpen, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
 import type { AppLanguage, FileShelfItem } from '../../bridge/types';
 import { t } from '../../i18n/translations';
@@ -162,6 +162,43 @@ export function DataBackupSection({ language = 'en', onSettingsReload }: DataBac
     }
   };
 
+  const handleOpenLocation = async (target: 'install' | 'data') => {
+    setBusyAction(`open-${target}`);
+    try {
+      const res = await hostBridge.send('app:openAppLocation', { target });
+      if (!res.ok) {
+        reportError(res.errorMessage ?? 'Failed to open folder in Explorer.');
+        return;
+      }
+      const openedPath = res.data?.path ?? '';
+      reportInfo(`${t(language, 'data.openedFolderStatus')} ${openedPath}`);
+    } catch (err) {
+      reportError(err instanceof Error ? err.message : 'Failed to open folder.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleRunUpdate = async () => {
+    setBusyAction('update');
+    try {
+      const res = await hostBridge.send('app:runUpdate', {});
+      if (!res.ok) {
+        reportError(res.errorMessage ?? 'Failed to start MyPartner updater.');
+        return;
+      }
+      if (res.data?.started) {
+        reportInfo(t(language, 'data.updateStartedStatus'));
+      } else {
+        reportInfo(t(language, 'data.updateZipHintStatus'));
+      }
+    } catch (err) {
+      reportError(err instanceof Error ? err.message : 'Failed to start updater.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <SectionHeader
@@ -290,17 +327,55 @@ export function DataBackupSection({ language = 'en', onSettingsReload }: DataBac
         </div>
       </SettingCard>
 
+      <SettingCard
+        title={t(language, 'data.appLocationCard')}
+        description={t(language, 'data.appLocationDesc')}
+      >
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => void handleOpenLocation('install')}
+            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/10 px-3.5 py-2 text-xs font-medium text-white hover:bg-white/15 disabled:opacity-50"
+          >
+            <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
+            {t(language, 'data.openInstallFolder')}
+          </button>
+
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => void handleRunUpdate()}
+            className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5 text-emerald-400" />
+            {t(language, 'data.updateApp')}
+          </button>
+        </div>
+      </SettingCard>
+
       <SettingCard title={t(language, 'data.localFolderCard')}>
-        <div className="flex items-start gap-3 rounded-xl border border-white/10 bg-zinc-950/70 p-3.5">
-          <FolderOpen className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
-          <div className="space-y-1 text-xs">
-            <div className="font-medium text-zinc-200">
-              {t(language, 'data.localFolderTitle')}
+        <div className="flex items-start justify-between gap-3 rounded-xl border border-white/10 bg-zinc-950/70 p-3.5">
+          <div className="flex items-start gap-3">
+            <FolderOpen className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
+            <div className="space-y-1 text-xs">
+              <div className="font-medium text-zinc-200">
+                {t(language, 'data.localFolderTitle')}
+              </div>
+              <p className="text-zinc-400">
+                {t(language, 'data.localFolderDesc')}
+              </p>
             </div>
-            <p className="text-zinc-400">
-              {t(language, 'data.localFolderDesc')}
-            </p>
           </div>
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => void handleOpenLocation('data')}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-white/10 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/15 disabled:opacity-50"
+          >
+            <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
+            {t(language, 'data.openDataFolder')}
+          </button>
         </div>
       </SettingCard>
     </div>

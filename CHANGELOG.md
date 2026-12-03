@@ -2,6 +2,13 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [1.1.6.0] - 2026-12-03
+### Added
+- **Direct Install/Data Folder Shortcuts & 1-Click Update in Settings and System Tray (`HostCommandDispatcher`, `BridgeSecurityGuard`, `HostSessionCoordinator`, `HostSystemActions`, `TrayIconManager`, `DataBackupSection`, `Install-MyPartner.ps1`, `README.md`):**
+  - Added **Open Install Folder**, **Update MyPartner**, and **Open Data Folder** shortcut buttons directly in **Settings → Data & Backup** (translated across supported languages) plus an **Open Install Folder** item in the **System Tray** context menu so users on any laptop never have to search for where MyPartner is installed.
+  - Updated `Install-MyPartner.ps1` to write `install-info.json` next to the binaries so even custom `-InstallDir` or OneDrive-staged installations automatically locate the Git repository and `update.cmd` safely.
+  - Updated `README.md` across English, Bahasa Indonesia, 日本語, and Tiếng Việt to highlight in-app updating first.
+
 ## [1.1.5.0] - 2026-12-03
 ### Added
 - **One-Command Cross-Laptop Updater (`update.cmd`, `packaging/Update-MyPartner.ps1`, `README.md`):** Added `.\update.cmd` to stop any running host, pull the latest commits from `origin/main`, rebuild the React UI + .NET 9 Release host, update the Windows Sparse Package without touching personal AppData, and relaunch MyPartner — plus step-by-step update instructions (git clone & ZIP) across English, Bahasa Indonesia, 日本語, and Tiếng Việt in `README.md`.

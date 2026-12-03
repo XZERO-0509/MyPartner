@@ -3,12 +3,14 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MyPartner.Core.Bridge;
 using MyPartner.Core.Repositories;
 using MyPartner.Core.Security;
+using MyPartner.Core.Storage;
 using MyPartner.Host.Interop;
 using WpfClipboard = System.Windows.Clipboard;
 
@@ -29,6 +31,7 @@ internal sealed class HostSystemActions : ISystemWindowActions
     private readonly StartupTaskService? _startupTaskService;
     private readonly Action? _onBeforeClipboardWrite;
     private readonly Action<uint>? _onAfterClipboardWrite;
+    private readonly string _localDataDir;
 
     public HostSystemActions(
         Dispatcher dispatcher,
@@ -39,7 +42,8 @@ internal sealed class HostSystemActions : ISystemWindowActions
         Func<Window?> getDialogOwner,
         StartupTaskService? startupTaskService = null,
         Action? onBeforeClipboardWrite = null,
-        Action<uint>? onAfterClipboardWrite = null)
+        Action<uint>? onAfterClipboardWrite = null,
+        string? localDataDir = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _setHitRects = setHitRects ?? throw new ArgumentNullException(nameof(setHitRects));
@@ -50,6 +54,9 @@ internal sealed class HostSystemActions : ISystemWindowActions
         _startupTaskService = startupTaskService;
         _onBeforeClipboardWrite = onBeforeClipboardWrite;
         _onAfterClipboardWrite = onAfterClipboardWrite;
+        _localDataDir = string.IsNullOrWhiteSpace(localDataDir)
+            ? AppStoragePaths.Resolve().BaseDir
+            : Path.GetFullPath(localDataDir);
     }
 
     public Task SetHitRectsAsync(IReadOnlyList<Core.Island.HitRectDip> rects, CancellationToken cancellationToken = default) =>
@@ -207,6 +214,213 @@ internal sealed class HostSystemActions : ISystemWindowActions
         }
 
         return validation.CanonicalPath;
+    }
+
+    public Task<AppLocationResult> OpenAppLocationAsync(string target, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (string.Equals(target, "data", StringComparison.Ordinal))
+        {
+            Directory.CreateDirectory(_localDataDir);
+            PathValidationResult dataValidation = FilePathValidator.ValidateLocalPath(_localDataDir);
+            if (!dataValidation.IsValid || FilePathValidator.ContainsReparsePointInPath(dataValidation.CanonicalPath))
+            {
+                throw new InvalidOperationException("Local data directory failed safety validation.");
+            }
+
+            LaunchExplorerFolder(dataValidation.CanonicalPath);
+            return Task.FromResult(new AppLocationResult("data", dataValidation.CanonicalPath, HasUpdater: false));
+        }
+
+        if (string.Equals(target, "install", StringComparison.Ordinal))
+        {
+            (string? repoRoot, _) = ResolveRepoRoot(AppContext.BaseDirectory);
+            if (!string.IsNullOrWhiteSpace(repoRoot))
+            {
+                string updateCmd = Path.Combine(repoRoot, "update.cmd");
+                if (File.Exists(updateCmd) &&
+                    !updateCmd.Contains('"', StringComparison.Ordinal) &&
+                    !FilePathValidator.ContainsReparsePointInPath(updateCmd))
+                {
+                    StartShellProcess(
+                        new ProcessStartInfo("explorer.exe")
+                        {
+                            Arguments = $"/select,\"{updateCmd}\"",
+                            UseShellExecute = false,
+                        },
+                        "Unable to open MyPartner install folder");
+                    return Task.FromResult(new AppLocationResult("install", repoRoot, HasUpdater: true));
+                }
+
+                LaunchExplorerFolder(repoRoot);
+                return Task.FromResult(new AppLocationResult("install", repoRoot, HasUpdater: false));
+            }
+
+            string fallbackDir = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
+            LaunchExplorerFolder(fallbackDir);
+            return Task.FromResult(new AppLocationResult("install", fallbackDir, HasUpdater: false));
+        }
+
+        throw new ArgumentException("Unsupported location target.", nameof(target));
+    }
+
+    public Task<AppUpdateLaunchResult> RunUpdateAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        (string? repoRoot, string? customInstallDir) = ResolveRepoRoot(AppContext.BaseDirectory);
+        string fallbackFolder = repoRoot ?? Path.GetFullPath(AppContext.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
+
+        if (string.IsNullOrWhiteSpace(repoRoot) ||
+            !Directory.Exists(Path.Combine(repoRoot, ".git")))
+        {
+            LaunchExplorerFolder(fallbackFolder);
+            return Task.FromResult(new AppUpdateLaunchResult(Started: false, Reason: "no_git_repo", RepoPath: fallbackFolder));
+        }
+
+        string updatePs1 = Path.Combine(repoRoot, "packaging", "Update-MyPartner.ps1");
+        PathValidationResult scriptValidation = FilePathValidator.ValidateLocalPath(updatePs1);
+        if (!scriptValidation.IsValid ||
+            !File.Exists(scriptValidation.CanonicalPath) ||
+            FilePathValidator.ContainsReparsePointInPath(scriptValidation.CanonicalPath))
+        {
+            LaunchExplorerFolder(repoRoot);
+            return Task.FromResult(new AppUpdateLaunchResult(Started: false, Reason: "updater_missing", RepoPath: repoRoot));
+        }
+
+        var psi = new ProcessStartInfo("powershell.exe")
+        {
+            UseShellExecute = true,
+            WorkingDirectory = repoRoot,
+        };
+        psi.ArgumentList.Add("-NoExit");
+        psi.ArgumentList.Add("-NoProfile");
+        psi.ArgumentList.Add("-ExecutionPolicy");
+        psi.ArgumentList.Add("Bypass");
+        psi.ArgumentList.Add("-File");
+        psi.ArgumentList.Add(scriptValidation.CanonicalPath);
+        psi.ArgumentList.Add("-NoPause");
+
+        if (!string.IsNullOrWhiteSpace(customInstallDir) && !customInstallDir.Contains('"', StringComparison.Ordinal))
+        {
+            PathValidationResult installValidation = FilePathValidator.ValidateLocalPath(customInstallDir);
+            if (installValidation.IsValid && !FilePathValidator.ContainsReparsePointInPath(installValidation.CanonicalPath))
+            {
+                string defaultBinOut = Path.GetFullPath(Path.Combine(repoRoot, "src", "MyPartner.Host", "bin", "Release", "net9.0-windows10.0.19041.0"))
+                    .TrimEnd(Path.DirectorySeparatorChar);
+                string normalizedInstall = installValidation.CanonicalPath.TrimEnd(Path.DirectorySeparatorChar);
+                if (!string.Equals(normalizedInstall, defaultBinOut, StringComparison.OrdinalIgnoreCase))
+                {
+                    psi.ArgumentList.Add("-InstallDir");
+                    psi.ArgumentList.Add(normalizedInstall);
+                }
+            }
+        }
+
+        StartShellProcess(psi, "Unable to launch MyPartner updater");
+        return Task.FromResult(new AppUpdateLaunchResult(Started: true, Reason: "started", RepoPath: repoRoot));
+    }
+
+    internal static (string? RepoRoot, string? CustomInstallDir) ResolveRepoRoot(string baseDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(baseDirectory))
+        {
+            return (null, null);
+        }
+
+        string fullBase = Path.GetFullPath(baseDirectory).TrimEnd(Path.DirectorySeparatorChar);
+
+        // 1. Check install-info.json first so custom InstallDir captures original repoRoot & installDir accurately.
+        string? recordedRepoRoot = null;
+        string? recordedInstallDir = null;
+        string installInfoPath = Path.Combine(fullBase, "install-info.json");
+        if (File.Exists(installInfoPath) && !FilePathValidator.ContainsReparsePointInPath(installInfoPath))
+        {
+            try
+            {
+                var info = new FileInfo(installInfoPath);
+                if (info.Length <= 16_384)
+                {
+                    using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(installInfoPath, Encoding.UTF8));
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        if (doc.RootElement.TryGetProperty("repoRoot", out JsonElement repoProp) &&
+                            repoProp.ValueKind == JsonValueKind.String)
+                        {
+                            recordedRepoRoot = repoProp.GetString();
+                        }
+
+                        if (doc.RootElement.TryGetProperty("installDir", out JsonElement dirProp) &&
+                            dirProp.ValueKind == JsonValueKind.String)
+                        {
+                            recordedInstallDir = dirProp.GetString();
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                // Ignore malformed or unreadable install-info.json and fall back to ancestor probe.
+            }
+        }
+
+        if (IsValidRepoRoot(recordedRepoRoot, out string canonicalRecordedRepo))
+        {
+            return (canonicalRecordedRepo, recordedInstallDir);
+        }
+
+        // 2. Walk up to 6 parent directories from baseDirectory looking for MyPartner.sln + packaging\Update-MyPartner.ps1.
+        DirectoryInfo? cursor = new(fullBase);
+        for (int depth = 0; depth <= 6 && cursor is not null; depth++, cursor = cursor.Parent)
+        {
+            if (IsValidRepoRoot(cursor.FullName, out string canonicalAncestor))
+            {
+                return (canonicalAncestor, recordedInstallDir);
+            }
+        }
+
+        return (null, null);
+    }
+
+    private static bool IsValidRepoRoot(string? candidate, out string canonicalPath)
+    {
+        canonicalPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(candidate))
+        {
+            return false;
+        }
+
+        PathValidationResult validation = FilePathValidator.ValidateLocalPath(candidate);
+        if (!validation.IsValid || !Directory.Exists(validation.CanonicalPath))
+        {
+            return false;
+        }
+
+        if (FilePathValidator.ContainsReparsePointInPath(validation.CanonicalPath))
+        {
+            return false;
+        }
+
+        string sln = Path.Combine(validation.CanonicalPath, "MyPartner.sln");
+        string updatePs1 = Path.Combine(validation.CanonicalPath, "packaging", "Update-MyPartner.ps1");
+        if (!File.Exists(sln) || !File.Exists(updatePs1))
+        {
+            return false;
+        }
+
+        canonicalPath = validation.CanonicalPath;
+        return true;
+    }
+
+    private static void LaunchExplorerFolder(string folderPath)
+    {
+        var psi = new ProcessStartInfo("explorer.exe")
+        {
+            UseShellExecute = false,
+        };
+        psi.ArgumentList.Add(folderPath);
+        StartShellProcess(psi, "Unable to open folder in Windows Explorer");
     }
 
     private static void StartShellProcess(ProcessStartInfo startInfo, string failureContext)

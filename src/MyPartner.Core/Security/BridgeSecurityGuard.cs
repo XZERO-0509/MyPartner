@@ -35,6 +35,8 @@ public static class BridgeSecurityGuard
             "app:exportBackup",
             "app:importBackup",
             "app:openExternalLink",
+            "app:openAppLocation",
+            "app:runUpdate",
         ],
         StringComparer.Ordinal);
 

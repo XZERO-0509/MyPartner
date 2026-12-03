@@ -75,6 +75,8 @@ public sealed class SecurityGuardsTests : IDisposable
     [InlineData("app:exportBackup", true)]
     [InlineData("app:importBackup", true)]
     [InlineData("app:openExternalLink", true)]
+    [InlineData("app:openAppLocation", true)]
+    [InlineData("app:runUpdate", true)]
     [InlineData("shell:exec", false)]
     [InlineData("ISLAND:SETHITRECTS", false)]
     [InlineData("island:setHitRects ", false)]

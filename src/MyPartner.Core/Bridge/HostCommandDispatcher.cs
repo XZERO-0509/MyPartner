@@ -135,7 +135,7 @@ public sealed class HostCommandDispatcher
                 "calendar:importIcs" => await HandleImportIcsAsync(envelope, source, cancellationToken).ConfigureAwait(false),
                 "calendar:scanDocument" => await HandleScanDocumentAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "alarm:snooze" or "alarm:dismiss" => await HandleAlarmCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
-                "app:openSettingsWindow" or "app:setStartup" or "app:exportBackup" or "app:importBackup" or "app:openExternalLink"
+                "app:openSettingsWindow" or "app:setStartup" or "app:exportBackup" or "app:importBackup" or "app:openExternalLink" or "app:openAppLocation" or "app:runUpdate"
                     => await HandleAppCommandAsync(envelope, source, cancellationToken).ConfigureAwait(false),
                 _ => BridgeResponse.Failure(envelope.Id, envelope.Type, "forbidden_command", "Unsupported command."),
             };
@@ -1265,6 +1265,34 @@ public sealed class HostCommandDispatcher
 
                 await _systemWindowActions.OpenExternalLinkAsync(new Uri(url!, UriKind.Absolute), cancellationToken).ConfigureAwait(false);
                 return BridgeResponse.Success(envelope.Id, envelope.Type);
+            }
+
+            case "app:openAppLocation":
+            {
+                if (_systemWindowActions is null)
+                {
+                    return ServiceUnavailable(envelope, nameof(ISystemWindowActions));
+                }
+
+                if (!TryGetRequiredString(envelope.Payload, "target", out string target) ||
+                    (target is not "install" and not "data"))
+                {
+                    return InvalidPayload(envelope, "app:openAppLocation 'target' must be 'install' or 'data'.");
+                }
+
+                AppLocationResult locResult = await _systemWindowActions.OpenAppLocationAsync(target, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, locResult);
+            }
+
+            case "app:runUpdate":
+            {
+                if (_systemWindowActions is null)
+                {
+                    return ServiceUnavailable(envelope, nameof(ISystemWindowActions));
+                }
+
+                AppUpdateLaunchResult updateResult = await _systemWindowActions.RunUpdateAsync(cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, updateResult);
             }
 
             default:

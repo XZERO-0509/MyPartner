@@ -195,6 +195,16 @@ public interface IScheduleDocumentScanner
 }
 
 /// <summary>
+/// Result of opening the MyPartner installation or local data folder in Windows Explorer.
+/// </summary>
+public sealed record AppLocationResult(string Target, string Path, bool HasUpdater);
+
+/// <summary>
+/// Result of launching the external one-click MyPartner updater script.
+/// </summary>
+public sealed record AppUpdateLaunchResult(bool Started, string Reason, string? RepoPath);
+
+/// <summary>
 /// Native window, clipboard, dialog, startup, and external browser actions.
 /// </summary>
 public interface ISystemWindowActions
@@ -209,4 +219,10 @@ public interface ISystemWindowActions
     Task<string?> PickIcsFilePathAsync(CancellationToken cancellationToken = default);
     Task<string?> PickBackupImportPathAsync(CancellationToken cancellationToken = default);
     Task<string?> SaveBackupExportAsync(string jsonContent, CancellationToken cancellationToken = default);
+
+    Task<AppLocationResult> OpenAppLocationAsync(string target, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new AppLocationResult(target, string.Empty, false));
+
+    Task<AppUpdateLaunchResult> RunUpdateAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(new AppUpdateLaunchResult(false, "unsupported", null));
 }

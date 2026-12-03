@@ -78,6 +78,27 @@ describe('SettingsApp & 5 Settings Sections', () => {
       if (type === 'clipboard:clearUnpinned') {
         return { id: '8', type, ok: true, data: { deleted: 5 } as never };
       }
+      if (type === 'app:openAppLocation') {
+        const target = (payload as { target: 'install' | 'data' }).target;
+        return {
+          id: '10',
+          type,
+          ok: true,
+          data: {
+            target,
+            path: target === 'install' ? 'C:\\Code\\MyPartner' : 'C:\\AppData\\MyPartner',
+            hasUpdater: target === 'install',
+          } as never,
+        };
+      }
+      if (type === 'app:runUpdate') {
+        return {
+          id: '11',
+          type,
+          ok: true,
+          data: { started: true, reason: 'started', repoPath: 'C:\\Code\\MyPartner' } as never,
+        };
+      }
       return { id: '9', type, ok: true, data: undefined as never };
     });
   });
@@ -360,6 +381,24 @@ describe('SettingsApp & 5 Settings Sections', () => {
       expect(hostBridge.send).toHaveBeenCalledWith('shelf:removeItem', { itemId: 42 });
     });
 
+    fireEvent.click(screen.getByRole('button', { name: /open install folder/i }));
+    await waitFor(() => {
+      expect(hostBridge.send).toHaveBeenCalledWith('app:openAppLocation', { target: 'install' });
+      expect(screen.getByText(/opened folder: C:\\Code\\MyPartner/i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /open data folder/i }));
+    await waitFor(() => {
+      expect(hostBridge.send).toHaveBeenCalledWith('app:openAppLocation', { target: 'data' });
+      expect(screen.getByText(/opened folder: C:\\AppData\\MyPartner/i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /update mypartner/i }));
+    await waitFor(() => {
+      expect(hostBridge.send).toHaveBeenCalledWith('app:runUpdate', {});
+      expect(screen.getByText(/updater terminal opened/i)).toBeTruthy();
+    });
+
     expect(screen.getByText(/mypartner\.db/i)).toBeTruthy();
   });
 
@@ -611,5 +650,8 @@ describe('SettingsApp & 5 Settings Sections', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Dữ liệu & Sao lưu/i }));
     expect(screen.getByRole('button', { name: /Nhập lịch \.ics/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Mở thư mục cài đặt/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Cập nhật MyPartner/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Mở thư mục dữ liệu/i })).toBeTruthy();
   });
 });

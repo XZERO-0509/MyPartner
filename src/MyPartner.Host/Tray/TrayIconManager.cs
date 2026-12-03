@@ -25,7 +25,8 @@ internal sealed class TrayIconManager : IDisposable
         Action onToggleDnd,
         Action onTogglePrivacyMode,
         Action onOpenSettings,
-        Action onQuit)
+        Action onQuit,
+        Action? onOpenInstallFolder = null)
     {
         ArgumentNullException.ThrowIfNull(onToggleShowHide);
         ArgumentNullException.ThrowIfNull(onToggleDnd);
@@ -47,9 +48,13 @@ internal sealed class TrayIconManager : IDisposable
             _privacyItem,
             new Forms.ToolStripSeparator(),
             settingsItem,
-            new Forms.ToolStripSeparator(),
-            quitItem,
         ]);
+        if (onOpenInstallFolder is not null)
+        {
+            _menu.Items.Add(new Forms.ToolStripMenuItem("Open Install Folder", null, (_, _) => onOpenInstallFolder()));
+        }
+        _menu.Items.Add(new Forms.ToolStripSeparator());
+        _menu.Items.Add(quitItem);
 
         (_trayIcon, _ownedIconHandle) = LoadTrayIcon();
 

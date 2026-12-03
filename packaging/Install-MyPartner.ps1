@@ -150,7 +150,7 @@ if (-not [string]::Equals($targetDir.TrimEnd('\'), $releaseOut.TrimEnd('\'), [Sy
     Copy-Item -Path (Join-Path $releaseOut "*") -Destination $targetDir -Recurse -Force
 }
 
-# 6. Register Sparse Package (when Developer Mode is enabled) or fall back cleanly to Portable launch
+# 6. Persist install-info.json so Settings / Tray shortcuts always know the repo location for 1-click updates.
 $devUnlockKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
 $devModeOn = $false
 if (Test-Path -LiteralPath $devUnlockKey) {
@@ -158,6 +158,16 @@ if (Test-Path -LiteralPath $devUnlockKey) {
     $devModeOn = ($devVal -eq 1)
 }
 
+$installMode = if (-not $Portable -and $devModeOn) { "sparse" } else { "portable" }
+$installInfo = [ordered]@{
+    repoRoot   = $repoRoot
+    installDir = $targetDir
+    mode       = $installMode
+} | ConvertTo-Json -Depth 2
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText((Join-Path $targetDir "install-info.json"), $installInfo, $utf8NoBom)
+
+# 7. Register Sparse Package (when Developer Mode is enabled) or fall back cleanly to Portable launch
 Write-Host "[3/3] Finalizing installation..." -ForegroundColor Cyan
 if (-not $Portable -and $devModeOn) {
     & $registerScript -ExternalLocation $targetDir

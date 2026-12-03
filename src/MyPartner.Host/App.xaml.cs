@@ -236,7 +236,8 @@ public partial class App : WpfApplication
             getDialogOwner: GetActiveDialogOwner,
             startupTaskService: _startupTaskService,
             onBeforeClipboardWrite: () => _clipboardWatcherService?.NotifyHostCopyStarting(),
-            onAfterClipboardWrite: seq => _clipboardWatcherService?.NotifyHostCopyCompleted(seq));
+            onAfterClipboardWrite: seq => _clipboardWatcherService?.NotifyHostCopyCompleted(seq),
+            localDataDir: storagePaths.BaseDir);
 
         var dispatcher = new HostCommandDispatcher(
             settingsRepo,
@@ -308,7 +309,8 @@ public partial class App : WpfApplication
             onToggleDnd: () => RunGuardedAsync(() => _coordinator?.ToggleDndFromHostAsync() ?? Task.CompletedTask),
             onTogglePrivacyMode: () => RunGuardedAsync(() => _coordinator?.TogglePrivacyModeFromHostAsync() ?? Task.CompletedTask),
             onOpenSettings: () => RunGuardedAsync(OpenOrFocusSettingsWindowAsync),
-            onQuit: () => Shutdown(0));
+            onQuit: () => Shutdown(0),
+            onOpenInstallFolder: () => RunGuardedAsync(() => systemActions.OpenAppLocationAsync("install")));
 
         ApplySettingsToHost(_currentSettings);
         _mediaSessionService.Start();

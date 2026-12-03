@@ -113,12 +113,19 @@ internal sealed class HostSessionCoordinator
     internal static bool IsCommandAllowedForWindow(string commandType, HostOriginWindow originWindow) =>
         originWindow switch
         {
-            HostOriginWindow.Island => commandType is not ("app:setStartup" or "app:exportBackup" or "app:importBackup"),
+            HostOriginWindow.Island => commandType is not (
+                "app:setStartup" or
+                "app:exportBackup" or
+                "app:importBackup" or
+                "app:openAppLocation" or
+                "app:runUpdate"),
             HostOriginWindow.Settings => commandType is
                 "data:crud" or
                 "app:setStartup" or
                 "app:exportBackup" or
                 "app:importBackup" or
+                "app:openAppLocation" or
+                "app:runUpdate" or
                 "calendar:importIcs" or
                 "clipboard:clearUnpinned" or
                 "shelf:removeItem",
