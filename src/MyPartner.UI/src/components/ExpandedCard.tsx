@@ -88,7 +88,7 @@ export function ExpandedCard() {
   };
 
   return (
-    <div className="w-[420px] p-3 text-white select-none">
+    <div className="w-[456px] p-3 text-white select-none">
       {/* Top Pill-Tab Bar + Utilities */}
       <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
         <div
@@ -105,7 +105,7 @@ export function ExpandedCard() {
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setActiveTab(tab.id)}
-                className={`relative rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                className={`relative whitespace-nowrap rounded-full px-2 py-1 text-[10.5px] font-medium transition-colors ${
                   selected
                     ? 'bg-white text-black shadow-sm'
                     : 'text-white/65 hover:text-white'
@@ -122,7 +122,7 @@ export function ExpandedCard() {
           <button
             type="button"
             aria-label={privacyMode ? 'Disable privacy mode' : 'Enable privacy mode'}
-            title={privacyMode ? 'Privacy Mode On' : 'Privacy Mode Off'}
+            title={`${tr('summary.privacyMode')}: ${privacyMode ? tr('summary.on') : tr('summary.off')}`}
             onClick={handleTogglePrivacyMode}
             className={`p-1.5 rounded-full transition-colors ${
               privacyMode

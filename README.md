@@ -55,7 +55,8 @@ MyPartner/
 │   ├── AppxManifest.xml       # Windows Sparse Package manifest
 │   ├── Install-MyPartner.ps1  # Automated prerequisite check, build, register & launch script
 │   ├── New-DevCert.ps1        # Local development certificate helper
-│   └── Register-SparsePackage.ps1
+│   ├── Register-SparsePackage.ps1
+│   └── Update-MyPartner.ps1   # One-command git pull + rebuild + update script
 ├── src/
 │   ├── MyPartner.Core/        # Domain logic, SQLite repositories, security guards, OCR schedule parser
 │   ├── MyPartner.Host/        # .NET 9 WPF + Win32 + WebView2 native desktop host
@@ -68,6 +69,7 @@ MyPartner/
 ├── .gitignore
 ├── CHANGELOG.md
 ├── install.cmd                # One-command cross-laptop Windows installer launcher
+├── update.cmd                 # One-command cross-laptop updater launcher
 └── MyPartner.sln
 ```
 
@@ -132,7 +134,20 @@ After building UI + Host (`npm --prefix src\MyPartner.UI run build` then `dotnet
 
 *Limitation in unpackaged mode:* Windows restricts `StartupTask` (Launch on Startup) and `UserNotificationListener` (Notification Bridge) to apps with Package Identity. All other modules work normally, storing local data under `%LOCALAPPDATA%\MyPartner\`.
 
-### Updating & Troubleshooting
+### Updating on Another Laptop (Keeping All Your Data)
+
+- **If installed via `git clone` (Recommended — 1 Command):**
+  Open PowerShell inside your `MyPartner` folder on the other laptop and run:
+  ```powershell
+  .\update.cmd
+  ```
+  `update.cmd` automatically stops the running app, runs `git pull --ff-only origin main`, rebuilds the React UI + .NET 9 Release host, updates the Sparse Package, and relaunches MyPartner.
+  *(If you used a custom folder such as `C:\Apps\MyPartner`, run `.\update.cmd -InstallDir C:\Apps\MyPartner`.)*
+- **If installed via GitHub ZIP (without Git):**
+  Download the latest ZIP from GitHub → extract/overwrite the folder → run `.\install.cmd`.
+- **All personal data stays intact:** Your Agenda events, Notes, Checklist, Settings, and Lyrics cache live in Windows AppData (`LocalState` / `%LOCALAPPDATA%\MyPartner`) and are **not** overwritten by updates.
+
+### Troubleshooting
 
 - **Script blocked (`running scripts is disabled` / Security Warning):** Always use `.\install.cmd` or run with `-ExecutionPolicy Bypass`:
   ```powershell
@@ -147,7 +162,6 @@ After building UI + Host (`npm --prefix src\MyPartner.UI run build` then `dotnet
   ```powershell
   Stop-Process -Name explorer -Force
   ```
-- **Reinstalling / Updating cleanly:** Quit MyPartner from **System Tray → Quit**, pull latest code, and run `.\install.cmd`.
 
 ### Uninstall
 
@@ -243,6 +257,19 @@ Skrip `install.cmd` otomatis mengecek dependensi, membuild React UI **sebelum** 
 .\src\MyPartner.Host\bin\Release\net9.0-windows10.0.19041.0\MyPartner.Host.exe
 ```
 
+### Cara Update di Laptop Lain (Data Tetap Aman)
+
+- **Jika dulu install lewat `git clone` (Direkomendasikan — 1 Perintah):**
+  Buka PowerShell di dalam folder `MyPartner` pada laptop tersebut lalu jalankan:
+  ```powershell
+  .\update.cmd
+  ```
+  `update.cmd` otomatis menutup aplikasi yang berjalan, menarik pembaruan terbaru dari GitHub (`git pull --ff-only origin main`), membuild ulang React UI + .NET 9 Release, memperbarui paket Windows, dan membuka kembali **MyPartner**.
+  *(Jika dulu memakai folder khusus seperti `C:\Apps\MyPartner`, jalankan `.\update.cmd -InstallDir C:\Apps\MyPartner`.)*
+- **Jika dulu install lewat Download ZIP (tanpa Git):**
+  Unduh file ZIP terbaru dari GitHub → ekstrak/timpa folder lama → jalankan `.\install.cmd`.
+- **Data pribadi aman:** Semua Agenda, Catatan, Checklist, Pengaturan, dan cache lirik tersimpan di Windows AppData (`LocalState` / `%LOCALAPPDATA%\MyPartner`) sehingga **tidak akan hilang** saat update.
+
 ### Pemecahan Masalah & Uninstall
 
 - **Skrip `.ps1` diblokir ExecutionPolicy / hasil Download ZIP:** Gunakan `.\install.cmd` atau jalankan `powershell -NoProfile -ExecutionPolicy Bypass -File ...`.
@@ -317,6 +344,17 @@ npm --prefix src\MyPartner.UI run build
 dotnet build src\MyPartner.Host\MyPartner.Host.csproj -c Release
 powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Configuration Release
 ```
+
+### 別 PC でのアップデート方法（データはそのまま保持）
+
+- **`git clone` でインストールした場合（推奨・1コマンド）：**
+  別 PC の `MyPartner` フォルダで PowerShell を開き、以下を実行します：
+  ```powershell
+  .\update.cmd
+  ```
+  実行中のアプリを終了し、GitHub から最新版を取得（`git pull --ff-only origin main`）して UI と .NET 9 Host を再ビルド・更新・再起動します。（`C:\Apps\MyPartner` に配置した場合は `.\update.cmd -InstallDir C:\Apps\MyPartner` を使用してください。）
+- **ZIP ダウンロードで導入した場合：** GitHub から最新 ZIP をダウンロード・展開して `.\install.cmd` を実行します。
+- 予定・メモ・設定・歌詞キャッシュなどのローカルデータは別領域に保存されているため消えません。
 
 ### トラブルシューティング ＆ アンインストール
 
@@ -409,6 +447,17 @@ Sau đó mở **Start Menu**, tìm **MyPartner** để chạy, và **nhấp đú
 ```
 
 *Lưu ý:* Ở chế độ chưa đóng gói, Windows giới hạn **Khởi động cùng Windows** và **Cầu nối thông báo**; mọi tính năng khác hoạt động bình thường, dữ liệu lưu tại `%LOCALAPPDATA%\MyPartner\`.
+
+### Cách cập nhật trên máy tính khác (Giữ nguyên toàn bộ dữ liệu)
+
+- **Nếu cài bằng `git clone` (Khuyên dùng — 1 lệnh):**
+  Mở PowerShell trong thư mục `MyPartner` trên máy tính đó rồi chạy:
+  ```powershell
+  .\update.cmd
+  ```
+  `update.cmd` tự động đóng ứng dụng đang chạy, tải bản mới nhất từ GitHub (`git pull --ff-only origin main`), build lại giao diện React + .NET 9 Release, cập nhật gói cài đặt và khởi chạy lại **MyPartner**. *(Nếu cài ở thư mục riêng như `C:\Apps\MyPartner`, chạy `.\update.cmd -InstallDir C:\Apps\MyPartner`.)*
+- **Nếu cài bằng file ZIP (không có Git):** Tải bản ZIP mới nhất từ GitHub → giải nén đè → chạy `.\install.cmd`.
+- **Dữ liệu cá nhân được bảo toàn:** Lịch trình, Ghi chú, Checklist, Cài đặt và cache lời bài hát lưu trong Windows AppData (`LocalState` / `%LOCALAPPDATA%\MyPartner`) nên **không bị mất** khi cập nhật.
 
 ### Khắc phục sự cố & Gỡ cài đặt
 

@@ -19,6 +19,7 @@ import type {
   TimerAlarmItem,
 } from '../../bridge/types';
 import { focusEngineStore, useFocusEngine, type PomodoroPhase } from '../../state/focusEngine';
+import { useI18n, type TranslationKey } from '../../i18n/translations';
 import { islandStore, useIslandStore } from '../../state/islandStore';
 import {
   formatClockSeconds,
@@ -26,20 +27,20 @@ import {
   formatTimeShort,
 } from '../../utils/formatters';
 
-const PHASE_OPTIONS: ReadonlyArray<{ id: PomodoroPhase; label: string }> = [
-  { id: 'focus', label: 'Focus' },
-  { id: 'shortBreak', label: 'Short Break' },
-  { id: 'longBreak', label: 'Long Break' },
+const PHASE_OPTIONS: ReadonlyArray<{ id: PomodoroPhase; labelKey: TranslationKey }> = [
+  { id: 'focus', labelKey: 'focus.phaseFocus' },
+  { id: 'shortBreak', labelKey: 'focus.phaseShortBreak' },
+  { id: 'longBreak', labelKey: 'focus.phaseLongBreak' },
 ];
 
-const WEEKDAY_OPTIONS: ReadonlyArray<{ key: string; label: string }> = [
-  { key: 'mon', label: 'Mo' },
-  { key: 'tue', label: 'Tu' },
-  { key: 'wed', label: 'We' },
-  { key: 'thu', label: 'Th' },
-  { key: 'fri', label: 'Fr' },
-  { key: 'sat', label: 'Sa' },
-  { key: 'sun', label: 'Su' },
+const WEEKDAY_OPTIONS: ReadonlyArray<{ key: string; labelKey: TranslationKey }> = [
+  { key: 'mon', labelKey: 'weekday.mon' },
+  { key: 'tue', labelKey: 'weekday.tue' },
+  { key: 'wed', labelKey: 'weekday.wed' },
+  { key: 'thu', labelKey: 'weekday.thu' },
+  { key: 'fri', labelKey: 'weekday.fri' },
+  { key: 'sat', labelKey: 'weekday.sat' },
+  { key: 'sun', labelKey: 'weekday.sun' },
 ];
 
 const DAY_KEY_TO_INDEX: Record<string, number> = {
@@ -99,20 +100,26 @@ function computeNextAlarmTargetIso(
   return candidate.toISOString();
 }
 
-function formatAlarmRecurrenceBadge(recurrenceJson?: string | null): string {
+function formatAlarmRecurrenceBadge(
+  recurrenceJson: string | null | undefined,
+  tr: (key: TranslationKey) => string,
+): string {
   if (!recurrenceJson || !recurrenceJson.trim()) {
-    return 'One-time';
+    return tr('focus.once');
   }
   const trimmed = recurrenceJson.trim();
   if (trimmed.toLowerCase() === 'daily') {
-    return 'Daily';
+    return tr('focus.daily');
   }
   try {
     const parsed = JSON.parse(trimmed) as unknown;
     if (Array.isArray(parsed) && parsed.length > 0) {
       const labels = parsed
         .filter((d): d is string => typeof d === 'string')
-        .map((d) => WEEKDAY_OPTIONS.find((w) => w.key === d.toLowerCase())?.label ?? d);
+        .map((d) => {
+          const match = WEEKDAY_OPTIONS.find((w) => w.key === d.toLowerCase());
+          return match ? tr(match.labelKey) : d;
+        });
       if (labels.length > 0) {
         return labels.join(' ');
       }
@@ -120,10 +127,11 @@ function formatAlarmRecurrenceBadge(recurrenceJson?: string | null): string {
   } catch {
     // Ignore invalid JSON.
   }
-  return 'Recurring';
+  return tr('focus.recurring');
 }
 
 export function FocusTab() {
+  const tr = useI18n();
   const phase = useFocusEngine((s) => s.phase);
   const remainingSec = useFocusEngine((s) => s.remainingSec);
   const totalPhaseSec = useFocusEngine((s) => s.totalPhaseSec);
@@ -244,7 +252,7 @@ export function FocusTab() {
     }
 
     const targetTime = computeNextAlarmTargetIso(alarmTime, recurrenceJson);
-    const label = alarmLabel.trim() || 'Alarm';
+    const label = alarmLabel.trim() || tr('focus.alarmDefault');
 
     try {
       const res = await hostBridge.send('data:crud', {
@@ -339,7 +347,7 @@ export function FocusTab() {
                     : 'text-white/55 hover:text-white/85'
                 }`}
               >
-                {opt.label}
+                {tr(opt.labelKey)}
               </button>
             ))}
           </div>
@@ -352,7 +360,7 @@ export function FocusTab() {
                   {formatClockSeconds(remainingSec)}
                 </div>
                 <div className="mt-1 flex items-center gap-1.5 text-[11px] text-white/60 tabular-nums">
-                  <span>Cycle {activeCycleSlot}/{cyclesLimit}</span>
+                  <span>{tr('focus.cycle')} {activeCycleSlot}/{cyclesLimit}</span>
                   <span className="inline-flex gap-1">
                     {Array.from({ length: cyclesLimit }, (_, i) => (
                       <span
@@ -373,7 +381,6 @@ export function FocusTab() {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  aria-label={running ? 'Pause' : 'Start'}
                   onClick={() =>
                     running
                       ? focusEngineStore.getState().pausePomodoro()
@@ -382,7 +389,7 @@ export function FocusTab() {
                   className="flex items-center gap-1.5 rounded-full bg-[#FF453A] hover:bg-[#ff5a50] px-3.5 py-1.5 text-[12px] font-semibold text-white transition-colors"
                 >
                   {running ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                  <span>{running ? 'Pause' : 'Start'}</span>
+                  <span>{running ? tr('focus.pause') : tr('focus.start')}</span>
                 </button>
                 <button
                   type="button"
@@ -417,10 +424,10 @@ export function FocusTab() {
               <Target className="h-4 w-4 text-[#FF9F0A] shrink-0" />
               <div className="min-w-0">
                 <div className="text-[10px] uppercase tracking-wider text-white/45">
-                  Current Focus Task
+                  {tr('focus.currentFocusTask')}
                 </div>
                 <div className="text-[12px] font-medium text-white truncate">
-                  {focusTaskText ?? 'No focus task linked'}
+                  {focusTaskText ?? tr('focus.noFocusTask')}
                 </div>
               </div>
             </div>
@@ -430,7 +437,7 @@ export function FocusTab() {
                 onClick={() => setActiveTab('notes')}
                 className="text-[11px] text-[#64D2FF] hover:underline shrink-0"
               >
-                Pick Task
+                {tr('focus.pickTask')}
               </button>
             )}
           </div>
@@ -440,7 +447,7 @@ export function FocusTab() {
             <div className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2">
               <div className="flex items-center gap-1 text-[10px] text-white/50">
                 <CheckCircle2 className="h-3 w-3 text-[#30D158]" />
-                <span>Sessions</span>
+                <span>{tr('focus.sessions')}</span>
               </div>
               <div className="mt-0.5 text-[13px] font-semibold text-white tabular-nums">
                 {stats.completedSessions}
@@ -449,7 +456,7 @@ export function FocusTab() {
             <div className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2">
               <div className="flex items-center gap-1 text-[10px] text-white/50">
                 <Flame className="h-3 w-3 text-[#FF9F0A]" />
-                <span>Today</span>
+                <span>{tr('focus.today')}</span>
               </div>
               <div className="mt-0.5 text-[13px] font-semibold text-white tabular-nums">
                 {formatFocusMinutesLabel(stats.todayFocusSeconds)}
@@ -458,7 +465,7 @@ export function FocusTab() {
             <div className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2">
               <div className="flex items-center gap-1 text-[10px] text-white/50">
                 <Timer className="h-3 w-3 text-[#64D2FF]" />
-                <span>This Week</span>
+                <span>{tr('focus.thisWeek')}</span>
               </div>
               <div className="mt-0.5 text-[13px] font-semibold text-white tabular-nums">
                 {formatFocusMinutesLabel(stats.weekFocusSeconds)}
@@ -472,7 +479,7 @@ export function FocusTab() {
       {moduleTimersAlarmsEnabled && (
         <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 space-y-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-[11px] font-medium text-white/65">Quick Timers</span>
+            <span className="text-[11px] font-medium text-white/65">{tr('focus.quickTimers')}</span>
             <div className="flex items-center gap-1">
               {[5, 10, 15, 30].map((mins) => (
                 <button
@@ -488,7 +495,7 @@ export function FocusTab() {
                 type="number"
                 min={1}
                 max={240}
-                placeholder="Min"
+                placeholder={tr('focus.minPlaceholder')}
                 aria-label="Custom timer minutes"
                 value={customMinutes}
                 onFocus={() => setTyping(true)}
@@ -507,7 +514,7 @@ export function FocusTab() {
                 onClick={handleAddCustomTimer}
                 className="rounded-md bg-[#FF9F0A]/25 hover:bg-[#FF9F0A]/40 px-1.5 py-0.5 text-[10.5px] font-medium text-[#FF9F0A]"
               >
-                Set
+                {tr('focus.set')}
               </button>
             </div>
           </div>
@@ -524,7 +531,7 @@ export function FocusTab() {
                   onClick={() => focusEngineStore.getState().toggleQuickTimer(t.id)}
                   className="text-[10.5px] text-white/65 hover:text-white"
                 >
-                  {t.running ? 'Pause' : 'Resume'}
+                  {t.running ? tr('focus.pause') : tr('focus.resume')}
                 </button>
                 <button
                   type="button"
@@ -539,7 +546,7 @@ export function FocusTab() {
 
           <div className="pt-1 border-t border-white/10 space-y-1.5">
             <div className="flex items-center justify-between text-[11.5px]">
-              <span className="text-white/65">Stopwatch</span>
+              <span className="text-white/65">{tr('focus.stopwatch')}</span>
               <div className="flex items-center gap-1.5">
                 <span className="tabular-nums font-semibold text-[#64D2FF]">
                   {formatClockSeconds(stopwatchSec)}
@@ -549,21 +556,21 @@ export function FocusTab() {
                   onClick={() => focusEngineStore.getState().toggleStopwatch()}
                   className="rounded bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[10.5px] text-white"
                 >
-                  {stopwatchRunning ? 'Stop' : 'Go'}
+                  {stopwatchRunning ? tr('focus.stop') : tr('focus.go')}
                 </button>
                 <button
                   type="button"
                   onClick={() => focusEngineStore.getState().lapStopwatch()}
                   className="rounded bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[10.5px] text-white/85"
                 >
-                  Lap
+                  {tr('focus.lap')}
                 </button>
                 <button
                   type="button"
                   onClick={() => focusEngineStore.getState().resetStopwatch()}
                   className="text-[10.5px] text-white/50 hover:text-white"
                 >
-                  Clear
+                  {tr('focus.clear')}
                 </button>
               </div>
             </div>
@@ -575,7 +582,7 @@ export function FocusTab() {
                     key={`${idx}-${lapSec}`}
                     className="rounded bg-white/[0.06] px-1.5 py-0.5"
                   >
-                    Lap {stopwatchLaps.length - idx}: {formatClockSeconds(lapSec)}
+                    {tr('focus.lap')} {stopwatchLaps.length - idx}: {formatClockSeconds(lapSec)}
                   </span>
                 ))}
               </div>
@@ -587,7 +594,7 @@ export function FocusTab() {
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-white/65">
                 <AlarmClock className="h-3 w-3 text-[#FF453A]" />
-                <span>Alarms</span>
+                <span>{tr('focus.alarms')}</span>
               </span>
               <span className="text-[10px] text-white/45 tabular-nums">{alarms.length}</span>
             </div>
@@ -604,7 +611,7 @@ export function FocusTab() {
               />
               <input
                 type="text"
-                placeholder="Alarm label"
+                placeholder={tr('focus.alarmLabelPlaceholder')}
                 aria-label="Alarm label"
                 value={alarmLabel}
                 onFocus={() => setTyping(true)}
@@ -623,10 +630,10 @@ export function FocusTab() {
                 onChange={(e) => setAlarmRecurrenceMode(e.target.value as AlarmRecurrenceMode)}
                 className="rounded-md bg-black/60 border border-white/15 px-1.5 py-0.5 text-[10.5px] text-white"
               >
-                <option value="once">One-time</option>
-                <option value="daily">Daily</option>
-                <option value="weekdays">Weekdays</option>
-                <option value="custom">Custom</option>
+                <option value="once">{tr('focus.once')}</option>
+                <option value="daily">{tr('focus.daily')}</option>
+                <option value="weekdays">{tr('focus.weekdays')}</option>
+                <option value="custom">{tr('focus.custom')}</option>
               </select>
               <button
                 type="button"
@@ -635,7 +642,7 @@ export function FocusTab() {
                 className="inline-flex items-center gap-0.5 rounded-md bg-[#FF453A]/25 hover:bg-[#FF453A]/40 px-2 py-0.5 text-[10.5px] font-medium text-[#FF453A]"
               >
                 <Plus className="h-3 w-3" />
-                <span>Add</span>
+                <span>{tr('focus.add')}</span>
               </button>
             </div>
 
@@ -655,7 +662,7 @@ export function FocusTab() {
                           : 'bg-white/10 text-white/55 hover:text-white'
                       }`}
                     >
-                      {day.label}
+                      {tr(day.labelKey)}
                     </button>
                   );
                 })}
@@ -675,9 +682,9 @@ export function FocusTab() {
                         <span className="font-semibold text-white tabular-nums shrink-0">
                           {timeLabel}
                         </span>
-                        <span className="text-white/80 truncate">{alarm.label || 'Alarm'}</span>
+                        <span className="text-white/80 truncate">{alarm.label || tr('focus.alarmDefault')}</span>
                         <span className="rounded bg-white/10 px-1 py-0.2 text-[9.5px] text-white/60 shrink-0">
-                          {formatAlarmRecurrenceBadge(alarm.recurrenceJson)}
+                          {formatAlarmRecurrenceBadge(alarm.recurrenceJson, tr)}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -693,7 +700,7 @@ export function FocusTab() {
                               : 'bg-white/10 text-white/45'
                           }`}
                         >
-                          {alarm.enabled ? 'On' : 'Off'}
+                          {alarm.enabled ? tr('summary.on') : tr('summary.off')}
                         </button>
                         <button
                           type="button"

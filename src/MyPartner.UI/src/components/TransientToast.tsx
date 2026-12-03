@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { hostBridge } from '../bridge/hostBridge';
 import type { TransientHudItem } from '../bridge/types';
+import { useI18n } from '../i18n/translations';
 import { islandStore } from '../state/islandStore';
 
 export interface TransientToastProps {
@@ -29,11 +30,12 @@ function clampPercent(value?: number): number {
 }
 
 export function TransientToast({ item, privacyMode = false }: TransientToastProps) {
+  const tr = useI18n();
   if (item.kind === 'volume' || item.kind === 'brightness') {
     const pct = clampPercent(item.value);
     const isVolume = item.kind === 'volume';
     const isMuted = isVolume && Boolean(item.muted);
-    const labelText = item.label ?? (isMuted ? 'Muted' : `${pct}%`);
+    const labelText = item.label ?? (isMuted ? tr('toast.muted') : `${pct}%`);
 
     return (
       <div className="flex items-center justify-between gap-3 px-3.5 h-[44px] min-w-[260px] max-w-[320px]">
@@ -48,7 +50,7 @@ export function TransientToast({ item, privacyMode = false }: TransientToastProp
             <Sun className="h-4 w-4 text-[#FFD60A]" />
           )}
           <span className="text-[12px] font-medium text-white/90">
-            {isVolume ? 'Volume' : 'Brightness'}
+            {isVolume ? tr('toast.volume') : tr('toast.brightness')}
           </span>
         </div>
 
@@ -83,7 +85,7 @@ export function TransientToast({ item, privacyMode = false }: TransientToastProp
             <Battery className="h-4 w-4 text-white/90" />
           )}
           <span className="text-[12px] font-medium text-white">
-            {charging ? 'Charging' : 'Battery'}
+            {charging ? tr('system.charging') : tr('system.battery')}
           </span>
         </div>
         <span
@@ -108,7 +110,7 @@ export function TransientToast({ item, privacyMode = false }: TransientToastProp
           </span>
         </div>
         <span className="text-[11.5px] text-white/70 tabular-nums shrink-0">
-          {item.label ?? 'Connected'}
+          {item.label ?? tr('toast.connected')}
         </span>
       </div>
     );
@@ -137,7 +139,7 @@ export function TransientToast({ item, privacyMode = false }: TransientToastProp
           </span>
           <div className="min-w-0">
             <div className="text-[12px] font-semibold text-white truncate">
-              {item.title ?? 'Alarm'}
+              {item.title ?? tr('focus.alarmDefault')}
             </div>
             {(item.label || item.body) && (
               <div className="text-[10.5px] text-white/65 truncate">
@@ -158,7 +160,7 @@ export function TransientToast({ item, privacyMode = false }: TransientToastProp
               }}
               className="rounded-lg bg-white/15 hover:bg-white/25 px-2 py-1 text-[10.5px] font-medium text-white"
             >
-              Snooze
+              {tr('toast.snooze')}
             </button>
             <button
               type="button"
@@ -170,7 +172,7 @@ export function TransientToast({ item, privacyMode = false }: TransientToastProp
               }}
               className="rounded-lg bg-[#FF453A] hover:bg-[#ff5a50] px-2 py-1 text-[10.5px] font-semibold text-white"
             >
-              Dismiss
+              {tr('common.dismiss')}
             </button>
           </div>
         )}
@@ -210,7 +212,7 @@ export function TransientToast({ item, privacyMode = false }: TransientToastProp
         <div className="min-w-0 flex-1">
           <div className="text-[12px] font-semibold text-white truncate">{appLabel}</div>
           <div className="text-[11px] text-white/65 truncate">
-            New notification (hidden in Privacy Mode)
+            {tr('toast.hiddenNotification')}
           </div>
         </div>
       </div>

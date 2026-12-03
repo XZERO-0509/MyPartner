@@ -184,7 +184,7 @@ export function DataBackupSection({ language = 'en', onSettingsReload }: DataBac
 
       <SettingCard
         title={t(language, 'data.calendarBackupCard')}
-        description="All imports and exports stay 100% offline with strict schema and path validation. Note: exported JSON backups contain unencrypted Scratchpad notes—store backup files securely."
+        description={t(language, 'data.calendarBackupDesc')}
       >
         <div className="flex flex-wrap gap-2.5">
           <button
@@ -221,7 +221,7 @@ export function DataBackupSection({ language = 'en', onSettingsReload }: DataBac
 
       <SettingCard
         title={t(language, 'data.cleanupCard')}
-        description="Pinned clipboard entries are preserved when clearing unpinned clipboard history."
+        description={t(language, 'data.cleanupDesc')}
       >
         <div className="flex flex-wrap items-center gap-2.5">
           {pendingConfirm === 'clipboard' ? (
@@ -295,12 +295,10 @@ export function DataBackupSection({ language = 'en', onSettingsReload }: DataBac
           <FolderOpen className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
           <div className="space-y-1 text-xs">
             <div className="font-medium text-zinc-200">
-              SQLite Database &amp; Encrypted Blobs
+              {t(language, 'data.localFolderTitle')}
             </div>
             <p className="text-zinc-400">
-              Stored locally in <code className="text-zinc-200">LocalState\mypartner.db</code> under
-              Windows <code className="text-zinc-200">ApplicationData.Current.LocalFolder</code> (with
-              clipboard thumbnails in <code className="text-zinc-200">clipboard_images\</code>).
+              {t(language, 'data.localFolderDesc')}
             </p>
           </div>
         </div>

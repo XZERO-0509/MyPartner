@@ -2,6 +2,14 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [1.1.5.0] - 2026-12-03
+### Added
+- **One-Command Cross-Laptop Updater (`update.cmd`, `packaging/Update-MyPartner.ps1`, `README.md`):** Added `.\update.cmd` to stop any running host, pull the latest commits from `origin/main`, rebuild the React UI + .NET 9 Release host, update the Windows Sparse Package without touching personal AppData, and relaunch MyPartner — plus step-by-step update instructions (git clone & ZIP) across English, Bahasa Indonesia, 日本語, and Tiếng Việt in `README.md`.
+### Fixed
+- **Full App-Wide i18n Coverage & Single-Line Expanded Tab Bar (`translations.ts`, `ExpandedCard`, `FocusTab`, `NotesTab`, `ShelfTab`, `SystemTab`, `AgendaTab`, `TransientToast`, `BehaviorSection`, `ModulesSection`, `PrivacySecuritySection`, `DataBackupSection`):**
+  - Localized previously hardcoded English controls, labels, placeholders, stats, empty states, and settings options across all Dynamic Island tabs (`Focus`, `Notes`, `Shelf`, `System`, `Agenda`, `TransientToast`) and all Settings sections (`Behavior`, `Modules`, `Privacy & Security`, `Data & Backup`) for Vietnamese (`Tiếng Việt`), Indonesian, Japanese, and additional languages.
+  - Widened `ExpandedCard` (`456px`) with `whitespace-nowrap` pill tabs so multi-word Vietnamese tab labels (`Trực tiếp`, `Tập trung`, `Lịch trình`, `Ghi chú`, `Kệ tệp`, `Hệ thống`) stay aligned on a single horizontal row.
+
 ## [1.1.4.0] - 2026-12-03
 ### Added
 - **Vietnamese UI Language (`Tiếng Việt`, `vi`):** Added **Tiếng Việt** to Settings → Appearance (`translations.ts`, `types.ts`, `HostSettingsSnapshot`) and added a full **Tiếng Việt** section to `README.md` (giving MyPartner 9 UI languages total).

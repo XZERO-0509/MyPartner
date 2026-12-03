@@ -13,6 +13,7 @@ import {
 import { hostBridge } from '../../bridge/hostBridge';
 import type { ChecklistItem, ScratchpadNote } from '../../bridge/types';
 import { focusEngineStore } from '../../state/focusEngine';
+import { useI18n } from '../../i18n/translations';
 import { islandStore, useIslandStore } from '../../state/islandStore';
 import {
   isSafeExternalUrl,
@@ -70,12 +71,13 @@ function renderInlineTokens(tokens: MarkdownInline[], prefix: string) {
 }
 
 function SafeMarkdownView({ content }: { content: string }) {
+  const tr = useI18n();
   const blocks: MarkdownBlock[] = parseSafeMarkdown(content);
 
   if (blocks.length === 0) {
     return (
       <div className="text-[11.5px] text-white/40 italic">
-        Empty note. Switch to Edit to start writing.
+        {tr('notes.emptyNote')}
       </div>
     );
   }
@@ -140,6 +142,7 @@ function SafeMarkdownView({ content }: { content: string }) {
 }
 
 export function NotesTab() {
+  const tr = useI18n();
   const privacyMode = useIslandStore((s) => s.privacyMode);
   const setTyping = useIslandStore((s) => s.setTyping);
 
@@ -166,7 +169,7 @@ export function NotesTab() {
       const res = await hostBridge.send('data:crud', {
         entity: 'scratchpad',
         action: 'create',
-        title: 'Quick Note',
+        title: tr('notes.quickNoteTitle'),
         content,
         pinned: true,
       });
@@ -369,7 +372,7 @@ export function NotesTab() {
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 overflow-x-auto">
             <span className="text-[11px] font-semibold text-white/80 shrink-0">
-              Scratchpad
+              {tr('notes.scratchpad')}
             </span>
             {notes.slice(0, 4).map((note) => (
               <button
@@ -421,12 +424,12 @@ export function NotesTab() {
               {editorMode === 'preview' ? (
                 <>
                   <Edit3 className="h-3 w-3" />
-                  <span>Edit</span>
+                  <span>{tr('notes.edit')}</span>
                 </>
               ) : (
                 <>
                   <Eye className="h-3 w-3" />
-                  <span>Preview</span>
+                  <span>{tr('notes.preview')}</span>
                 </>
               )}
             </button>
@@ -436,14 +439,14 @@ export function NotesTab() {
         {privacyMode ? (
           <div className="flex items-center gap-2 rounded-xl border border-amber-400/20 bg-amber-500/10 px-3 py-3 text-[11.5px] text-amber-200">
             <EyeOff className="h-4 w-4 shrink-0" />
-            <span>Scratchpad hidden in Privacy Mode</span>
+            <span>{tr('notes.hiddenPrivacy')}</span>
           </div>
         ) : editorMode === 'edit' ? (
           <textarea
             aria-label="Scratchpad markdown editor"
             rows={4}
             value={draftContent}
-            placeholder="Write markdown notes... (**bold**, - list, [link](https://...))"
+            placeholder={tr('notes.editorPlaceholder')}
             onFocus={() => setTyping(true)}
             onBlur={() => {
               setTyping(false);
@@ -461,12 +464,12 @@ export function NotesTab() {
 
       {/* Mini Checklist */}
       <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 space-y-2">
-        <div className="text-[11px] font-semibold text-white/80">Mini Checklist</div>
+        <div className="text-[11px] font-semibold text-white/80">{tr('notes.miniChecklist')}</div>
 
         <div className="flex items-center gap-1.5">
           <input
             type="text"
-            placeholder="Add task..."
+            placeholder={tr('notes.addTaskPlaceholder')}
             value={newTaskText}
             onFocus={() => setTyping(true)}
             onBlur={() => setTyping(false)}
@@ -483,13 +486,13 @@ export function NotesTab() {
             onClick={() => void handleAddTask()}
             className="rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1 text-[11px] font-medium text-white"
           >
-            Add
+            {tr('notes.add')}
           </button>
         </div>
 
         <div className="space-y-1 max-h-[130px] overflow-y-auto island-scroll">
           {checklist.length === 0 ? (
-            <div className="text-[11px] text-white/45 py-1">No checklist tasks yet</div>
+            <div className="text-[11px] text-white/45 py-1">{tr('notes.noTasks')}</div>
           ) : (
             checklist.map((item) => (
               <div
@@ -519,7 +522,7 @@ export function NotesTab() {
                   <button
                     type="button"
                     aria-label={`Set as focus task: ${item.text}`}
-                    title="Set as Focus Task"
+                    title={tr('notes.setFocusTask')}
                     onClick={() => void handleSetFocusTask(item)}
                     className={`p-1 rounded hover:bg-white/10 ${
                       item.isFocusTask ? 'text-[#FF9F0A]' : 'text-white/45 hover:text-white'

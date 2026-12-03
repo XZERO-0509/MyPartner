@@ -43,50 +43,50 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
       <SettingCard title={t(settings.language, 'modules.switchesCard')}>
         <ToggleRow
           id="module-media-enabled"
-          label="Media Now Playing"
-          description="Show SMTC playback controls, album art, and live waveform."
+          label={t(settings.language, 'modules.mediaLabel')}
+          description={t(settings.language, 'modules.mediaDesc')}
           checked={settings.moduleMediaEnabled}
           onChange={(val) => onUpdate('moduleMediaEnabled', val)}
         />
         <ToggleRow
           id="setting-lyrics-enabled"
-          label="Synced Lyrics"
-          description="Automatically show synced lyrics with offline local caching during media playback."
+          label={t(settings.language, 'modules.lyricsLabel')}
+          description={t(settings.language, 'modules.lyricsDesc')}
           checked={settings.lyricsEnabled}
           onChange={(val) => onUpdate('lyricsEnabled', val)}
         />
         <ToggleRow
           id="module-pomodoro-enabled"
-          label="Pomodoro & Focus Partner"
-          description="Focus timer, cycle counter, and linked checklist Focus Task."
+          label={t(settings.language, 'modules.pomodoroLabel')}
+          description={t(settings.language, 'modules.pomodoroDesc')}
           checked={settings.modulePomodoroEnabled}
           onChange={(val) => onUpdate('modulePomodoroEnabled', val)}
         />
         <ToggleRow
           id="module-timers-alarms-enabled"
-          label="Timers, Stopwatch & Alarms"
-          description="Concurrent countdown timers, stopwatch with laps, and recurring alarms."
+          label={t(settings.language, 'modules.timersLabel')}
+          description={t(settings.language, 'modules.timersDesc')}
           checked={settings.moduleTimersAlarmsEnabled}
           onChange={(val) => onUpdate('moduleTimersAlarmsEnabled', val)}
         />
         <ToggleRow
           id="module-calendar-enabled"
-          label="Calendar & Agenda Reminders"
-          description="Monthly calendar grid, upcoming agenda, and imminent event countdowns."
+          label={t(settings.language, 'modules.calendarLabel')}
+          description={t(settings.language, 'modules.calendarDesc')}
           checked={settings.moduleCalendarEnabled}
           onChange={(val) => onUpdate('moduleCalendarEnabled', val)}
         />
         <ToggleRow
           id="module-notes-enabled"
-          label="Quick Scratchpad & Checklist"
-          description="Local encrypted scratchpad notes and daily task checklist."
+          label={t(settings.language, 'modules.notesLabel')}
+          description={t(settings.language, 'modules.notesDesc')}
           checked={settings.moduleNotesEnabled}
           onChange={(val) => onUpdate('moduleNotesEnabled', val)}
         />
         <ToggleRow
           id="module-shelf-clipboard-enabled"
-          label="File Shelf & Clipboard History"
-          description="Top-edge drag-drop File Shelf and encrypted Clipboard History."
+          label={t(settings.language, 'modules.shelfLabel')}
+          description={t(settings.language, 'modules.shelfDesc')}
           checked={settings.moduleShelfClipboardEnabled}
           onChange={(val) => onUpdate('moduleShelfClipboardEnabled', val)}
         />
@@ -95,7 +95,7 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
       <SettingCard title={t(settings.language, 'modules.pomodoroCard')}>
         <SliderRow
           id="pomodoro-focus-minutes"
-          label="Focus Duration (min)"
+          label={t(settings.language, 'modules.focusDuration')}
           value={settings.pomodoroFocusMinutes}
           min={5}
           max={90}
@@ -105,7 +105,7 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
         />
         <SliderRow
           id="pomodoro-short-break-minutes"
-          label="Short Break (min)"
+          label={t(settings.language, 'modules.shortBreak')}
           value={settings.pomodoroShortBreakMinutes}
           min={1}
           max={30}
@@ -115,7 +115,7 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
         />
         <SliderRow
           id="pomodoro-long-break-minutes"
-          label="Long Break (min)"
+          label={t(settings.language, 'modules.longBreak')}
           value={settings.pomodoroLongBreakMinutes}
           min={5}
           max={60}
@@ -125,7 +125,7 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
         />
         <SliderRow
           id="pomodoro-cycles-before-long"
-          label="Cycles Before Long Break"
+          label={t(settings.language, 'modules.cyclesBeforeLong')}
           value={settings.pomodoroCyclesBeforeLongBreak}
           min={1}
           max={8}
@@ -134,8 +134,8 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
         />
         <ToggleRow
           id="pomodoro-autopause-media"
-          label="Pomodoro Auto-Pause Media"
-          description="Automatically toggle/pause playing media when transitioning between focus and break phases."
+          label={t(settings.language, 'modules.autoPauseMedia')}
+          description={t(settings.language, 'modules.autoPauseMediaDesc')}
           checked={settings.pomodoroAutoPauseMedia}
           onChange={(val) => onUpdate('pomodoroAutoPauseMedia', val)}
         />
@@ -144,13 +144,13 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
       <SettingCard title={t(settings.language, 'modules.wellnessCard')}>
         <ToggleRow
           id="wellness-water-enabled"
-          label="Drink Water Nudge"
+          label={t(settings.language, 'modules.waterNudge')}
           checked={settings.wellnessWaterEnabled}
           onChange={(val) => onUpdate('wellnessWaterEnabled', val)}
         />
         <SliderRow
           id="wellness-water-minutes"
-          label="Water Reminder Interval"
+          label={t(settings.language, 'modules.waterInterval')}
           value={settings.wellnessWaterMinutes}
           min={10}
           max={180}
@@ -162,13 +162,13 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
 
         <ToggleRow
           id="wellness-eye-enabled"
-          label="20-20-20 Eye Break Nudge"
+          label={t(settings.language, 'modules.eyeNudge')}
           checked={settings.wellnessEyeBreakEnabled}
           onChange={(val) => onUpdate('wellnessEyeBreakEnabled', val)}
         />
         <SliderRow
           id="wellness-eye-minutes"
-          label="Eye Break Interval"
+          label={t(settings.language, 'modules.eyeInterval')}
           value={settings.wellnessEyeBreakMinutes}
           min={10}
           max={120}
@@ -180,13 +180,13 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
 
         <ToggleRow
           id="wellness-stretch-enabled"
-          label="Stretch / Posture Nudge"
+          label={t(settings.language, 'modules.stretchNudge')}
           checked={settings.wellnessStretchEnabled}
           onChange={(val) => onUpdate('wellnessStretchEnabled', val)}
         />
         <SliderRow
           id="wellness-stretch-minutes"
-          label="Stretch Reminder Interval"
+          label={t(settings.language, 'modules.stretchInterval')}
           value={settings.wellnessStretchMinutes}
           min={15}
           max={180}
@@ -200,15 +200,15 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
       <SettingCard title={t(settings.language, 'modules.clipboardCard')}>
         <ToggleRow
           id="clipboard-capture-paused"
-          label="Pause Clipboard Capture"
-          description="Temporarily stop recording new clipboard text or image entries."
+          label={t(settings.language, 'modules.pauseClipboard')}
+          description={t(settings.language, 'modules.pauseClipboardDesc')}
           checked={settings.clipboardCapturePaused}
           onChange={(val) => onUpdate('clipboardCapturePaused', val)}
         />
         <SliderRow
           id="clipboard-max-unpinned"
-          label="Unpinned Retention Cap"
-          description="Maximum number of unpinned clipboard items retained in encrypted local storage."
+          label={t(settings.language, 'modules.clipboardCap')}
+          description={t(settings.language, 'modules.clipboardCapDesc')}
           value={settings.clipboardMaxUnpinned}
           min={5}
           max={100}
@@ -220,15 +220,15 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
       <SettingCard title={t(settings.language, 'modules.hudCard')}>
         <ToggleRow
           id="system-hud-enabled"
-          label="System HUD Overlays"
-          description="Show transient Island HUDs for volume, brightness, battery, Bluetooth, and Caps Lock."
+          label={t(settings.language, 'modules.systemHud')}
+          description={t(settings.language, 'modules.systemHudDesc')}
           checked={settings.systemHudEnabled}
           onChange={(val) => onUpdate('systemHudEnabled', val)}
         />
         <ToggleRow
           id="privacy-indicator-dot"
-          label="Privacy Indicator Dot"
-          description="Show green (camera) and orange (microphone) hardware activity dots in the Island."
+          label={t(settings.language, 'modules.privacyDot')}
+          description={t(settings.language, 'modules.privacyDotDesc')}
           checked={settings.privacyIndicatorEnabled}
           onChange={(val) => onUpdate('privacyIndicatorEnabled', val)}
         />
@@ -236,19 +236,19 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
 
       <SettingCard
         title={t(settings.language, 'modules.notificationsCard')}
-        description="Bridged notifications stay in RAM only and respect Privacy Mode."
+        description={t(settings.language, 'modules.notifCardDesc')}
       >
         <ToggleRow
           id="notifications-bridge-enabled"
-          label="Windows Notification Bridge"
-          description="Surface Windows toast notifications from other apps as Transient Island pills."
+          label={t(settings.language, 'modules.notifBridgeLabel')}
+          description={t(settings.language, 'modules.notifBridgeDesc')}
           checked={settings.notificationsBridgeEnabled}
           onChange={(val) => onUpdate('notificationsBridgeEnabled', val)}
         />
 
         <div className="space-y-2 pt-1">
           <label htmlFor="muted-app-input" className="block text-sm font-medium text-zinc-100">
-            Muted / Filtered Apps
+            {t(settings.language, 'modules.mutedAppsLabel')}
           </label>
           <div className="flex items-center gap-2">
             <input
@@ -262,7 +262,7 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
                   handleAddMutedApp();
                 }
               }}
-              placeholder="e.g. Discord or WhatsApp"
+              placeholder={t(settings.language, 'modules.mutedAppsPlaceholder')}
               className="flex-1 rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
             />
             <button
@@ -271,7 +271,7 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
               className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-white/20"
             >
               <Plus className="h-3.5 w-3.5" />
-              Mute App
+              {t(settings.language, 'modules.muteAppBtn')}
             </button>
           </div>
 
@@ -295,7 +295,7 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
               ))}
             </div>
           ) : (
-            <p className="text-xs text-zinc-500">No muted applications configured.</p>
+            <p className="text-xs text-zinc-500">{t(settings.language, 'modules.noMutedApps')}</p>
           )}
         </div>
       </SettingCard>

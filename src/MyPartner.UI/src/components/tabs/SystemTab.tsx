@@ -10,10 +10,12 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
+import { useI18n } from '../../i18n/translations';
 import { useIslandStore } from '../../state/islandStore';
 import { formatThroughputKbps } from '../../utils/formatters';
 
 export function SystemTab() {
+  const tr = useI18n();
   const pulse = useIslandStore((s) => s.systemPulse);
   const privacy = useIslandStore((s) => s.privacy);
   const volumePct = useIslandStore((s) => s.volumePercent);
@@ -81,7 +83,7 @@ export function SystemTab() {
                 pulse?.isCharging ? 'text-[#30D158]' : 'text-white/75'
               }`}
             />
-            <span>{pulse?.isCharging ? 'Charging' : 'Battery'}</span>
+            <span>{pulse?.isCharging ? tr('system.charging') : tr('system.battery')}</span>
           </span>
           <span className="text-[12px] font-semibold text-white tabular-nums">
             {pulse ? `${batteryPct}%` : '--'}
@@ -91,7 +93,7 @@ export function SystemTab() {
         <div className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5 flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 text-[11px] text-white/65">
             <ArrowDownUp className="h-3.5 w-3.5 text-[#30D158]" />
-            <span>Net</span>
+            <span>{tr('system.net')}</span>
           </span>
           <span className="text-[10.5px] font-semibold text-white/90 tabular-nums">
             {pulse
@@ -129,7 +131,7 @@ export function SystemTab() {
             className="island-slider flex-1"
           />
           <span className="text-[11px] font-semibold text-white/80 tabular-nums w-9 text-right">
-            {muted ? 'Mute' : `${volumePct}%`}
+            {muted ? tr('system.mute') : `${volumePct}%`}
           </span>
         </div>
 
@@ -165,7 +167,7 @@ export function SystemTab() {
         ) : (
           <div className="flex items-center gap-2 text-[11px] text-white/45 pt-0.5">
             <Sun className="h-3.5 w-3.5 text-white/35 shrink-0" />
-            <span>Brightness control unavailable for this display</span>
+            <span>{tr('system.brightnessUnavailable')}</span>
           </div>
         )}
       </div>
@@ -173,7 +175,7 @@ export function SystemTab() {
       {/* Active Camera & Microphone Privacy Detail */}
       <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-2.5 space-y-1.5">
         <div className="text-[10.5px] font-semibold uppercase tracking-wider text-white/45">
-          Privacy Sensors
+          {tr('system.privacySensors')}
         </div>
         <div className="flex items-center justify-between text-[11.5px]">
           <span className="inline-flex items-center gap-1.5 text-white/80">
@@ -183,12 +185,12 @@ export function SystemTab() {
               }`}
             />
             <Camera className="h-3.5 w-3.5 text-white/70" />
-            <span>Camera</span>
+            <span>{tr('system.camera')}</span>
           </span>
           <span className="text-white/75 truncate max-w-[200px]">
             {privacy.cameraActive
-              ? privacy.cameraApps.join(', ') || 'Active'
-              : 'Idle'}
+              ? privacy.cameraApps.join(', ') || tr('system.active')
+              : tr('system.idle')}
           </span>
         </div>
 
@@ -200,10 +202,10 @@ export function SystemTab() {
               }`}
             />
             <Mic className="h-3.5 w-3.5 text-white/70" />
-            <span>Microphone</span>
+            <span>{tr('system.microphone')}</span>
           </span>
           <span className="text-white/75 truncate max-w-[200px]">
-            {privacy.micActive ? privacy.micApps.join(', ') || 'Active' : 'Idle'}
+            {privacy.micActive ? privacy.micApps.join(', ') || tr('system.active') : tr('system.idle')}
           </span>
         </div>
       </div>

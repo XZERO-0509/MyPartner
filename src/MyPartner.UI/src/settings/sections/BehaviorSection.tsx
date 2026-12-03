@@ -33,12 +33,12 @@ export function BehaviorSection({
   const effectiveMonitors: MonitorInfo[] =
     monitors.length > 0
       ? [...monitors]
-      : [{ id: 'primary', name: 'Primary Display', isPrimary: true }];
+      : [{ id: 'primary', name: t(settings.language, 'behavior.primaryDisplay'), isPrimary: true }];
 
   if (!effectiveMonitors.some((m) => m.id === settings.targetMonitorId)) {
     effectiveMonitors.push({
       id: settings.targetMonitorId,
-      name: settings.targetMonitorId === 'primary' ? 'Primary Display' : settings.targetMonitorId,
+      name: settings.targetMonitorId === 'primary' ? t(settings.language, 'behavior.primaryDisplay') : settings.targetMonitorId,
       isPrimary: settings.targetMonitorId === 'primary',
     });
   }
@@ -57,7 +57,7 @@ export function BehaviorSection({
               {t(settings.language, 'behavior.targetMonitor')}
             </label>
             <p className="text-xs text-zinc-400">
-              Select which display hosts the Dynamic Island with automatic per-monitor DPI scaling.
+              {t(settings.language, 'behavior.targetMonitorDesc')}
             </p>
           </div>
           <select
@@ -69,7 +69,7 @@ export function BehaviorSection({
             {effectiveMonitors.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}
-                {m.isPrimary ? ' (Primary)' : ''}
+                {m.isPrimary ? ` ${t(settings.language, 'behavior.primarySuffix')}` : ''}
               </option>
             ))}
           </select>
@@ -81,8 +81,8 @@ export function BehaviorSection({
           label={t(settings.language, 'behavior.triggerMode')}
           value={settings.triggerMode}
           options={[
-            { value: 'hoverAndClick', label: t(settings.language, 'behavior.hoverAndClick'), hint: 'Debounced hover & click' },
-            { value: 'clickOnly', label: t(settings.language, 'behavior.clickOnly'), hint: 'Ignore pointer hover' },
+            { value: 'hoverAndClick', label: t(settings.language, 'behavior.hoverAndClick'), hint: t(settings.language, 'behavior.hoverHint') },
+            { value: 'clickOnly', label: t(settings.language, 'behavior.clickOnly'), hint: t(settings.language, 'behavior.clickOnlyHint') },
           ]}
           onChange={(val) => onUpdate('triggerMode', val)}
         />
@@ -90,7 +90,7 @@ export function BehaviorSection({
         <SliderRow
           id="setting-hover-open-delay"
           label={t(settings.language, 'behavior.hoverDelay')}
-          description="Debounce before expanding on hover so passing to browser tabs stays smooth."
+          description={t(settings.language, 'behavior.hoverDelayDesc')}
           value={settings.hoverOpenDelayMs}
           min={100}
           max={500}
@@ -103,7 +103,7 @@ export function BehaviorSection({
         <SliderRow
           id="setting-leave-collapse-delay"
           label={t(settings.language, 'behavior.leaveDelay')}
-          description="Grace window before collapsing when the pointer leaves the expanded card."
+          description={t(settings.language, 'behavior.leaveDelayDesc')}
           value={settings.leaveCollapseDelayMs}
           min={150}
           max={800}
@@ -117,7 +117,7 @@ export function BehaviorSection({
         <ToggleRow
           id="setting-fullscreen-autohide"
           label={t(settings.language, 'behavior.fullscreenAutoHide')}
-          description="Automatically hide when a fullscreen app, game, or video runs on the target monitor."
+          description={t(settings.language, 'behavior.fullscreenAutoHideDesc')}
           checked={settings.fullscreenAutoHide}
           onChange={(val) => onUpdate('fullscreenAutoHide', val)}
         />
@@ -125,7 +125,7 @@ export function BehaviorSection({
         <ToggleRow
           id="setting-wake-on-alarm"
           label={t(settings.language, 'behavior.wakeOnAlarm')}
-          description="Briefly wake the Island for ringing alarms or imminent reminders while manually hidden (fullscreen still never interrupts)."
+          description={t(settings.language, 'behavior.wakeOnAlarmDesc')}
           checked={settings.wakeOnAlarm}
           onChange={(val) => onUpdate('wakeOnAlarm', val)}
         />
@@ -133,11 +133,11 @@ export function BehaviorSection({
 
       <SettingCard
         title={t(settings.language, 'behavior.hotkeysCard')}
-        description="Press a shortcut combination directly or type Modifier+Key (e.g. Ctrl+Alt+Space) and press Apply."
+        description={t(settings.language, 'behavior.hotkeysDesc')}
       >
         <HotkeyField
           id="hotkey-toggle-expand"
-          label="Toggle Expand Hotkey"
+          label={t(settings.language, 'behavior.hotkeyExpand')}
           value={settings.hotkeyToggleExpand}
           defaultValue={DEFAULT_SETTINGS.hotkeyToggleExpand}
           otherHotkeys={[
@@ -150,7 +150,7 @@ export function BehaviorSection({
         />
         <HotkeyField
           id="hotkey-toggle-hide"
-          label="Toggle Hide/Show Hotkey"
+          label={t(settings.language, 'behavior.hotkeyHide')}
           value={settings.hotkeyToggleHide}
           defaultValue={DEFAULT_SETTINGS.hotkeyToggleHide}
           otherHotkeys={[
@@ -163,7 +163,7 @@ export function BehaviorSection({
         />
         <HotkeyField
           id="hotkey-toggle-focus"
-          label="Toggle Focus/Pomodoro Hotkey"
+          label={t(settings.language, 'behavior.hotkeyFocus')}
           value={settings.hotkeyToggleFocus}
           defaultValue={DEFAULT_SETTINGS.hotkeyToggleFocus}
           otherHotkeys={[
@@ -176,7 +176,7 @@ export function BehaviorSection({
         />
         <HotkeyField
           id="hotkey-quick-note"
-          label="Quick Note Hotkey"
+          label={t(settings.language, 'behavior.hotkeyQuickNote')}
           value={settings.hotkeyQuickNote}
           defaultValue={DEFAULT_SETTINGS.hotkeyQuickNote}
           otherHotkeys={[
@@ -193,7 +193,7 @@ export function BehaviorSection({
         <ToggleRow
           id="setting-startup-enabled"
           label={t(settings.language, 'behavior.launchStartup')}
-          description="Uses Windows StartupTask so MyPartner starts automatically when you sign in."
+          description={t(settings.language, 'behavior.startupDesc')}
           checked={settings.startupEnabled}
           disabled={startupPending}
           onChange={onToggleStartup}

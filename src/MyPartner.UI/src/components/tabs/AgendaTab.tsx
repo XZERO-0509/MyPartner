@@ -10,18 +10,26 @@ import {
 } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
 import type { CalendarOccurrence } from '../../bridge/types';
-import { useI18n } from '../../i18n/translations';
+import { getLocaleForLanguage, useI18n, type TranslationKey } from '../../i18n/translations';
 import { islandStore, useIslandStore } from '../../state/islandStore';
 import { formatLocalDateKey, formatTimeShort } from '../../utils/formatters';
 
-const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+const WEEKDAY_KEYS: ReadonlyArray<TranslationKey> = [
+  'weekday.mon',
+  'weekday.tue',
+  'weekday.wed',
+  'weekday.thu',
+  'weekday.fri',
+  'weekday.sat',
+  'weekday.sun',
+];
 
-function formatShortWeekdayLabel(isoTimestamp: string): string {
+function formatShortWeekdayLabel(isoTimestamp: string, locale: string): string {
   const parsed = new Date(isoTimestamp);
   if (Number.isNaN(parsed.getTime())) {
     return '';
   }
-  return parsed.toLocaleDateString('en-US', { weekday: 'short' });
+  return parsed.toLocaleDateString(locale, { weekday: 'short' });
 }
 
 function buildMonthCells(year: number, monthIndex: number): Array<Date | null> {
@@ -44,6 +52,8 @@ function buildMonthCells(year: number, monthIndex: number): Array<Date | null> {
 
 export function AgendaTab() {
   const tr = useI18n();
+  const language = useIslandStore((s) => s.settings.language);
+  const locale = getLocaleForLanguage(language);
   const setTyping = useIslandStore((s) => s.setTyping);
   const scanBusy = useIslandStore((s) => s.agendaScanBusy);
   const statusMessage = useIslandStore((s) => s.agendaScanStatus);
@@ -320,7 +330,7 @@ export function AgendaTab() {
     await loadOccurrences();
   };
 
-  const monthLabel = new Date(viewMonth.year, viewMonth.month, 1).toLocaleDateString([], {
+  const monthLabel = new Date(viewMonth.year, viewMonth.month, 1).toLocaleDateString(locale, {
     month: 'long',
     year: 'numeric',
   });
@@ -401,8 +411,8 @@ export function AgendaTab() {
       {!scanReview && (
         <div className="rounded-xl border border-white/10 bg-white/[0.03] p-2">
           <div className="grid grid-cols-7 gap-1 text-center text-[10px] text-white/45 pb-1">
-            {WEEKDAYS.map((wd) => (
-              <span key={wd}>{wd}</span>
+            {WEEKDAY_KEYS.map((wk) => (
+              <span key={wk}>{tr(wk)}</span>
             ))}
           </div>
           <div className="grid grid-cols-7 gap-1">
@@ -472,7 +482,7 @@ export function AgendaTab() {
 
           <div className="space-y-1 max-h-[240px] overflow-y-auto island-scroll">
             {scanReview.events.map((ev, idx) => {
-              const weekdayLabel = formatShortWeekdayLabel(ev.startAt);
+              const weekdayLabel = formatShortWeekdayLabel(ev.startAt, locale);
               return (
                 <label
                   key={`${ev.startAt}-${idx}`}
@@ -525,7 +535,7 @@ export function AgendaTab() {
         <div className="rounded-xl border border-white/15 bg-white/[0.05] p-2.5 space-y-2">
           <input
             type="text"
-            placeholder="Event title"
+            placeholder={tr('agenda.eventTitlePlaceholder')}
             value={title}
             onFocus={() => setTyping(true)}
             onBlur={() => setTyping(false)}
@@ -534,7 +544,7 @@ export function AgendaTab() {
           />
           <input
             type="text"
-            placeholder="Notes (optional)"
+            placeholder={tr('agenda.notesPlaceholder')}
             value={notes}
             onFocus={() => setTyping(true)}
             onBlur={() => setTyping(false)}
@@ -590,10 +600,10 @@ export function AgendaTab() {
                 onChange={(e) => setReminderMinutes(Number(e.target.value))}
                 className="rounded-lg bg-black/60 border border-white/15 px-2 py-1 text-[11px] text-white tabular-nums"
               >
-                <option value={5}>5m before</option>
-                <option value={15}>15m before</option>
-                <option value={30}>30m before</option>
-                <option value={60}>1h before</option>
+                <option value={5}>{tr('agenda.before5m')}</option>
+                <option value={15}>{tr('agenda.before15m')}</option>
+                <option value={30}>{tr('agenda.before30m')}</option>
+                <option value={60}>{tr('agenda.before1h')}</option>
               </select>
             </div>
             <div className="flex items-center gap-1.5">
@@ -679,7 +689,11 @@ export function AgendaTab() {
                   </span>
                   {occ.event.recurrence !== 'none' && (
                     <span className="rounded bg-white/10 px-1.5 py-0.2 text-[9.5px] uppercase text-white/75">
-                      {occ.event.recurrence}
+                      {occ.event.recurrence === 'daily'
+                        ? tr('agenda.daily')
+                        : occ.event.recurrence === 'weekly'
+                          ? tr('agenda.weekly')
+                          : occ.event.recurrence}
                     </span>
                   )}
                   <span>{occ.event.reminderMinutes}m</span>

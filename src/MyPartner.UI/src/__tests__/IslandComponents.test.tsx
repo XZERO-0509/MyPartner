@@ -206,6 +206,65 @@ describe('Dynamic Island UI Components', () => {
     }
   });
 
+  it('renders full Vietnamese translations across ExpandedCard tabs, FocusTab, NotesTab, ShelfTab, and SystemTab without wrapping tabs', async () => {
+    vi.spyOn(hostBridge, 'send').mockResolvedValue({
+      id: 'vi-1',
+      type: 'ok',
+      ok: true,
+      data: [] as never,
+    });
+
+    act(() => {
+      islandStore.getState().updateSettings({ language: 'vi' });
+      islandStore.getState().expand('focus');
+    });
+
+    render(<ExpandedCard />);
+
+    const tabButtons = screen.getAllByRole('tab');
+    expect(tabButtons).toHaveLength(6);
+    for (const btn of tabButtons) {
+      expect(btn.className).toContain('whitespace-nowrap');
+    }
+    expect(screen.getByRole('tab', { name: 'Trực tiếp' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Tập trung' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Lịch trình' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Ghi chú' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Kệ tệp' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Hệ thống' })).toBeTruthy();
+
+    // FocusTab Vietnamese strings
+    expect(screen.getByRole('button', { name: 'Nghỉ ngắn' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Nghỉ dài' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Bắt đầu' })).toBeTruthy();
+    expect(screen.getByText('Nhiệm vụ tập trung hiện tại')).toBeTruthy();
+    expect(screen.getByText('Chưa liên kết nhiệm vụ')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Chọn việc' })).toBeTruthy();
+    expect(screen.getByText('Phiên')).toBeTruthy();
+    expect(screen.getByText('Hôm nay')).toBeTruthy();
+    expect(screen.getByText('Tuần này')).toBeTruthy();
+
+    // NotesTab Vietnamese strings
+    fireEvent.click(screen.getByRole('tab', { name: 'Ghi chú' }));
+    await waitFor(() => {
+      expect(screen.getByText('Ghi chú nhanh')).toBeTruthy();
+      expect(screen.getByText('Danh sách việc cần làm')).toBeTruthy();
+    });
+
+    // ShelfTab Vietnamese strings
+    fireEvent.click(screen.getByRole('tab', { name: 'Kệ tệp' }));
+    await waitFor(() => {
+      expect(screen.getByText('Kệ tệp tin')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Thêm tệp' })).toBeTruthy();
+    });
+
+    // SystemTab Vietnamese strings
+    fireEvent.click(screen.getByRole('tab', { name: 'Hệ thống' }));
+    await waitFor(() => {
+      expect(screen.getByText('Cảm biến quyền riêng tư')).toBeTruthy();
+    });
+  });
+
   it('renders SplitBubble with secondary hit target and cycles on click and wheel', () => {
     const onCycle = vi.fn();
     const { container } = render(

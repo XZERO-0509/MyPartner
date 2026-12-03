@@ -596,5 +596,20 @@ describe('SettingsApp & 5 Settings Sections', () => {
     });
     expect(screen.getByRole('button', { name: /Hành vi & Màn hình/i })).toBeTruthy();
     expect(screen.getByRole('heading', { name: /Giao diện/i })).toBeTruthy();
+
+    // Navigate all remaining settings tabs in Vietnamese mode to confirm full translation coverage
+    fireEvent.click(screen.getByRole('button', { name: /Hành vi & Màn hình/i }));
+    expect(screen.getByText('Vị trí màn hình')).toBeTruthy();
+    expect(screen.getByText('Chạy cùng Windows khi khởi động')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Mô-đun/i }));
+    expect(screen.getByText('Công tắc mô-đun')).toBeTruthy();
+    expect(screen.getByText('Lời bài hát đồng bộ')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Quyền riêng tư & Bảo mật/i }));
+    expect(screen.getByText('Bảo vệ khi chia sẻ màn hình')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Dữ liệu & Sao lưu/i }));
+    expect(screen.getByRole('button', { name: /Nhập lịch \.ics/i })).toBeTruthy();
   });
 });

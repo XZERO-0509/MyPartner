@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
+import { useI18n } from '../../i18n/translations';
 import { islandStore, useIslandStore } from '../../state/islandStore';
 import { isSafeImageSrc } from '../../utils/colorExtract';
 import { formatFileSize } from '../../utils/formatters';
@@ -20,6 +21,7 @@ import { formatFileSize } from '../../utils/formatters';
 const DRAG_THRESHOLD_PX = 6;
 
 export function ShelfTab() {
+  const tr = useI18n();
   const shelfItems = useIslandStore((s) => s.shelfItems);
   const clipboardEntries = useIslandStore((s) => s.clipboardEntries);
   const isDraggingOverDesktopTop = useIslandStore((s) => s.isDraggingOverDesktopTop);
@@ -196,11 +198,11 @@ export function ShelfTab() {
       >
         <div className="flex items-center justify-between gap-2">
           <div>
-            <div className="text-[11.5px] font-semibold text-white">File Shelf</div>
+            <div className="text-[11.5px] font-semibold text-white">{tr('shelf.title')}</div>
             <div className="text-[10px] text-white/50">
               {isDraggingOverDesktopTop
-                ? 'Release files to pin to Shelf'
-                : 'Drag item out to drop into any app'}
+                ? tr('shelf.dropRelease')
+                : tr('shelf.dragHint')}
             </div>
           </div>
           <button
@@ -209,14 +211,14 @@ export function ShelfTab() {
             className="inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2 py-1 text-[10.5px] font-medium text-white"
           >
             <Plus className="h-3 w-3" />
-            <span>Add Files</span>
+            <span>{tr('shelf.addFiles')}</span>
           </button>
         </div>
 
         <div className="space-y-1 max-h-[115px] overflow-y-auto island-scroll">
           {shelfItems.length === 0 ? (
             <div className="rounded-xl border border-dashed border-white/15 py-3 text-center text-[11px] text-white/45">
-              Drop files onto the Island or click Add Files
+              {tr('shelf.empty')}
             </div>
           ) : (
             shelfItems.map((item) => (
@@ -236,7 +238,7 @@ export function ShelfTab() {
                       </span>
                       {missingItemIds[item.id] && (
                         <span className="rounded bg-[#FF453A]/20 px-1 py-0.5 text-[9px] font-semibold text-[#FF453A] shrink-0">
-                          Missing
+                          {tr('shelf.missing')}
                         </span>
                       )}
                     </div>
@@ -252,7 +254,7 @@ export function ShelfTab() {
                     onClick={() => void handleOpenShelfItem(item.id, item.displayName)}
                     className="rounded px-1.5 py-0.5 text-[10px] bg-white/10 hover:bg-white/20 text-white"
                   >
-                    Open
+                    {tr('shelf.open')}
                   </button>
                   <button
                     type="button"
@@ -260,7 +262,7 @@ export function ShelfTab() {
                     className="rounded px-1.5 py-0.5 text-[10px] bg-white/10 hover:bg-white/20 text-white/85"
                     title="Reveal in Explorer"
                   >
-                    Reveal
+                    {tr('shelf.reveal')}
                   </button>
                   <button
                     type="button"
@@ -268,7 +270,7 @@ export function ShelfTab() {
                     onClick={() => void handleCopyFilePath(item.id, item.filePath)}
                     className="rounded px-1.5 py-0.5 text-[10px] bg-white/10 hover:bg-white/20 text-white/80"
                   >
-                    {copiedFileId === item.id ? 'Copied' : 'Path'}
+                    {copiedFileId === item.id ? tr('shelf.copied') : tr('shelf.path')}
                   </button>
                   <button
                     type="button"
@@ -293,7 +295,7 @@ export function ShelfTab() {
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Clipboard className="h-3.5 w-3.5 text-white/75" />
-            <span className="text-[11.5px] font-semibold text-white">Clipboard</span>
+            <span className="text-[11.5px] font-semibold text-white">{tr('shelf.clipboard')}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <button
@@ -304,12 +306,12 @@ export function ShelfTab() {
               {clipboardCapturePaused ? (
                 <>
                   <PlayCircle className="h-3 w-3 text-[#30D158]" />
-                  <span>Resume</span>
+                  <span>{tr('shelf.resume')}</span>
                 </>
               ) : (
                 <>
                   <PauseCircle className="h-3 w-3 text-[#FF9F0A]" />
-                  <span>Pause</span>
+                  <span>{tr('shelf.pause')}</span>
                 </>
               )}
             </button>
@@ -318,7 +320,7 @@ export function ShelfTab() {
               onClick={() => void handleClearUnpinned()}
               className="rounded-md bg-white/10 hover:bg-[#FF453A]/25 px-2 py-0.5 text-[10px] text-white/85"
             >
-              Clear Unpinned
+              {tr('shelf.clearUnpinned')}
             </button>
           </div>
         </div>
@@ -326,7 +328,7 @@ export function ShelfTab() {
         <div className="space-y-1 max-h-[120px] overflow-y-auto island-scroll">
           {clipboardEntries.length === 0 ? (
             <div className="text-[11px] text-white/45 py-1.5 text-center">
-              Clipboard history is empty
+              {tr('shelf.clipboardEmpty')}
             </div>
           ) : (
             clipboardEntries.map((entry) => (
@@ -345,13 +347,13 @@ export function ShelfTab() {
                     ) : (
                       <span className="inline-flex items-center gap-1 text-[11px] text-white/70">
                         <ImageIcon className="h-3.5 w-3.5 text-[#64D2FF]" />
-                        <span>{privacyMode ? 'Image hidden' : 'Image clip'}</span>
+                        <span>{privacyMode ? tr('shelf.imageHidden') : tr('shelf.imageClip')}</span>
                       </span>
                     )
                   ) : privacyMode ? (
                     <span className="inline-flex items-center gap-1 text-[11px] text-amber-200/80">
                       <EyeOff className="h-3 w-3" />
-                      <span>Hidden in Privacy Mode</span>
+                      <span>{tr('shelf.hiddenPrivacy')}</span>
                     </span>
                   ) : (
                     <span className="text-[11.5px] text-white/90 truncate">
@@ -366,7 +368,7 @@ export function ShelfTab() {
                     aria-label={`Copy clip ${entry.id}`}
                     onClick={() => void hostBridge.send('clipboard:copyItem', { itemId: entry.id }).catch(() => {})}
                     className="p-1 rounded text-white/70 hover:text-white hover:bg-white/10"
-                    title="Copy"
+                    title={tr('shelf.copy')}
                   >
                     <Copy className="h-3 w-3" />
                   </button>
@@ -377,7 +379,7 @@ export function ShelfTab() {
                     className={`p-1 rounded hover:bg-white/10 ${
                       entry.pinned ? 'text-[#FF9F0A]' : 'text-white/45 hover:text-white'
                     }`}
-                    title={entry.pinned ? 'Unpin' : 'Pin'}
+                    title={entry.pinned ? tr('shelf.unpin') : tr('shelf.pin')}
                   >
                     <Pin className="h-3 w-3" />
                   </button>
@@ -386,7 +388,7 @@ export function ShelfTab() {
                     aria-label={`Delete clip ${entry.id}`}
                     onClick={() => void handleDeleteClip(entry.id)}
                     className="p-1 rounded text-white/40 hover:text-[#FF453A] hover:bg-white/10"
-                    title="Delete"
+                    title={tr('shelf.delete')}
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
