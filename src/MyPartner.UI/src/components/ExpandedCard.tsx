@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Calculator,
   ChevronUp,
   EyeOff,
   Pin,
@@ -16,6 +17,7 @@ import {
   resolveEnabledIslandTab,
   useIslandStore,
 } from '../state/islandStore';
+import { CalculatorPanel } from './CalculatorPanel';
 import { PrivacyDots } from './shared/IslandPrimitives';
 import { AgendaTab } from './tabs/AgendaTab';
 import { FocusTab } from './tabs/FocusTab';
@@ -44,6 +46,9 @@ export function ExpandedCard() {
   const setPrivacyMode = useIslandStore((s) => s.setPrivacyMode);
   const privacy = useIslandStore((s) => s.privacy);
   const collapse = useIslandStore((s) => s.collapse);
+  const isCalculatorOpen = useIslandStore((s) => s.isCalculatorOpen);
+  const openCalculator = useIslandStore((s) => s.openCalculator);
+  const closeCalculator = useIslandStore((s) => s.closeCalculator);
 
   const visibleTabs = useMemo(
     () => TABS.filter((tab) => isIslandTabEnabled(tab.id, settings)),
@@ -88,7 +93,7 @@ export function ExpandedCard() {
   };
 
   return (
-    <div className="w-[456px] p-3 text-white select-none">
+    <div className="relative w-[456px] p-3 text-white select-none">
       {/* Top Pill-Tab Bar + Utilities */}
       <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
         <div
@@ -166,20 +171,44 @@ export function ExpandedCard() {
         </div>
       </div>
 
-      {/* Tab Content */}
+      {/* Tab Content or Hidden Calculator Overlay */}
       <div className="pt-2.5 max-h-[345px] overflow-y-auto island-scroll pr-0.5">
-        <AnimatePresence mode="wait" initial={false}>
+        {isCalculatorOpen && settings.moduleCalculatorEnabled ? (
           <motion.div
-            key={effectiveTab}
+            key="calculator"
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.14, ease: 'easeOut' }}
+            transition={{ duration: 0.12, ease: 'easeOut' }}
           >
-            {renderTabPanel()}
+            <CalculatorPanel onClose={closeCalculator} />
           </motion.div>
-        </AnimatePresence>
+        ) : (
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={effectiveTab}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.14, ease: 'easeOut' }}
+            >
+              {renderTabPanel()}
+            </motion.div>
+          </AnimatePresence>
+        )}
       </div>
+
+      {!isCalculatorOpen && settings.moduleCalculatorEnabled && (
+        <button
+          type="button"
+          data-testid="hidden-calculator-trigger"
+          aria-label={tr('calc.title')}
+          title={`${tr('calc.title')} (${settings.hotkeyCalculator})`}
+          onClick={() => openCalculator()}
+          className="absolute bottom-2 right-2 p-1 rounded-full text-white/75 opacity-25 hover:opacity-100 focus-visible:opacity-100 hover:bg-white/10 transition-opacity"
+        >
+          <Calculator className="h-3.5 w-3.5" />
+        </button>
+      )}
     </div>
   );
 }

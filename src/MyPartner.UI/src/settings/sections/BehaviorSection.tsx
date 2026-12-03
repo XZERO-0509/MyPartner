@@ -145,6 +145,7 @@ export function BehaviorSection({
             settings.hotkeyToggleFocus,
             settings.hotkeyQuickNote,
             settings.hotkeyPrivacyMode,
+            settings.hotkeyCalculator,
           ]}
           onChange={(val) => onUpdate('hotkeyToggleExpand', val)}
         />
@@ -158,6 +159,7 @@ export function BehaviorSection({
             settings.hotkeyToggleFocus,
             settings.hotkeyQuickNote,
             settings.hotkeyPrivacyMode,
+            settings.hotkeyCalculator,
           ]}
           onChange={(val) => onUpdate('hotkeyToggleHide', val)}
         />
@@ -171,6 +173,7 @@ export function BehaviorSection({
             settings.hotkeyToggleHide,
             settings.hotkeyQuickNote,
             settings.hotkeyPrivacyMode,
+            settings.hotkeyCalculator,
           ]}
           onChange={(val) => onUpdate('hotkeyToggleFocus', val)}
         />
@@ -184,8 +187,23 @@ export function BehaviorSection({
             settings.hotkeyToggleHide,
             settings.hotkeyToggleFocus,
             settings.hotkeyPrivacyMode,
+            settings.hotkeyCalculator,
           ]}
           onChange={(val) => onUpdate('hotkeyQuickNote', val)}
+        />
+        <HotkeyField
+          id="hotkey-calculator"
+          label={t(settings.language, 'behavior.hotkeyCalculator')}
+          value={settings.hotkeyCalculator}
+          defaultValue={DEFAULT_SETTINGS.hotkeyCalculator}
+          otherHotkeys={[
+            settings.hotkeyToggleExpand,
+            settings.hotkeyToggleHide,
+            settings.hotkeyToggleFocus,
+            settings.hotkeyQuickNote,
+            settings.hotkeyPrivacyMode,
+          ]}
+          onChange={(val) => onUpdate('hotkeyCalculator', val)}
         />
       </SettingCard>
 

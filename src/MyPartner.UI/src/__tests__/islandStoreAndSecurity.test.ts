@@ -643,3 +643,44 @@ describe('safeMarkdown & strict CSP', () => {
     expect(settingsHtml).toContain(expectedCsp);
   });
 });
+
+describe('hidden calculator store behavior', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('toggles via island:command toggleCalculator and prevents auto-collapse on mouse leave while open', () => {
+    const sendMock = vi.fn(async () => ({ ok: true }));
+    const store = createIslandStore({
+      sendCommand: sendMock as never,
+      leaveCollapseDelayMs: 300,
+    });
+
+    store.getState().applyHostMessage({
+      type: 'island:command',
+      payload: { command: 'toggleCalculator' },
+    });
+
+    expect(store.getState().mode).toBe('expanded');
+    expect(store.getState().isCalculatorOpen).toBe(true);
+
+    // Leaving pill while calculator is open must NOT collapse
+    store.getState().onMouseLeavePill();
+    vi.advanceTimersByTime(500);
+    expect(store.getState().mode).toBe('expanded');
+    expect(store.getState().isCalculatorOpen).toBe(true);
+
+    // Toggle off restores tab view and allows normal collapse timing
+    store.getState().applyHostMessage({
+      type: 'island:command',
+      payload: { command: 'toggleCalculator' },
+    });
+    expect(store.getState().isCalculatorOpen).toBe(false);
+    vi.advanceTimersByTime(400);
+    expect(store.getState().mode).toBe('idle');
+  });
+});

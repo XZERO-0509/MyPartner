@@ -46,6 +46,7 @@ internal sealed record HostSettingsSnapshot
     public string HotkeyToggleFocus { get; init; } = "Ctrl+Alt+F";
     public string HotkeyQuickNote { get; init; } = "Ctrl+Alt+N";
     public string HotkeyPrivacyMode { get; init; } = "Ctrl+Alt+P";
+    public string HotkeyCalculator { get; init; } = "Ctrl+Alt+C";
     public bool ModuleMediaEnabled { get; init; } = true;
     public bool LyricsEnabled { get; init; } = true;
     public bool ModulePomodoroEnabled { get; init; } = true;
@@ -53,6 +54,7 @@ internal sealed record HostSettingsSnapshot
     public bool ModuleCalendarEnabled { get; init; } = true;
     public bool ModuleNotesEnabled { get; init; } = true;
     public bool ModuleShelfClipboardEnabled { get; init; } = true;
+    public bool ModuleCalculatorEnabled { get; init; } = true;
     public bool WellnessWaterEnabled { get; init; } = true;
     public bool WellnessEyeBreakEnabled { get; init; } = true;
     public bool WellnessStretchEnabled { get; init; } = true;
@@ -109,6 +111,7 @@ internal sealed record HostSettingsSnapshot
             HotkeyToggleFocus = ReadString(raw, "hotkeyToggleFocus", d.HotkeyToggleFocus),
             HotkeyQuickNote = ReadString(raw, "hotkeyQuickNote", d.HotkeyQuickNote),
             HotkeyPrivacyMode = ReadString(raw, "hotkeyPrivacyMode", d.HotkeyPrivacyMode),
+            HotkeyCalculator = ReadString(raw, "hotkeyCalculator", d.HotkeyCalculator),
             ModuleMediaEnabled = ReadBool(raw, "moduleMediaEnabled", d.ModuleMediaEnabled),
             LyricsEnabled = ReadBool(raw, "lyricsEnabled", d.LyricsEnabled),
             ModulePomodoroEnabled = ReadBool(raw, "modulePomodoroEnabled", d.ModulePomodoroEnabled),
@@ -116,6 +119,7 @@ internal sealed record HostSettingsSnapshot
             ModuleCalendarEnabled = ReadBool(raw, "moduleCalendarEnabled", d.ModuleCalendarEnabled),
             ModuleNotesEnabled = ReadBool(raw, "moduleNotesEnabled", d.ModuleNotesEnabled),
             ModuleShelfClipboardEnabled = ReadBool(raw, "moduleShelfClipboardEnabled", d.ModuleShelfClipboardEnabled),
+            ModuleCalculatorEnabled = ReadBool(raw, "moduleCalculatorEnabled", d.ModuleCalculatorEnabled),
             WellnessWaterEnabled = ReadBool(raw, "wellnessWaterEnabled", d.WellnessWaterEnabled),
             WellnessEyeBreakEnabled = ReadBool(raw, "wellnessEyeBreakEnabled", d.WellnessEyeBreakEnabled),
             WellnessStretchEnabled = ReadBool(raw, "wellnessStretchEnabled", d.WellnessStretchEnabled),
@@ -132,6 +136,7 @@ internal sealed record HostSettingsSnapshot
             [HotkeyAction.ToggleFocus] = HotkeyToggleFocus,
             [HotkeyAction.QuickNote] = HotkeyQuickNote,
             [HotkeyAction.PrivacyMode] = HotkeyPrivacyMode,
+            [HotkeyAction.Calculator] = HotkeyCalculator,
         };
 
     private static string ReadString(IReadOnlyDictionary<string, JsonElement> raw, string key, string fallback)

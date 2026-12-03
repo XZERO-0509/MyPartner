@@ -2,6 +2,13 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [1.1.8.0] - 2026-12-04
+### Added
+- **Hidden Daily Calculator — Standard, Scientific & Programmer BIN/OCT/DEC/HEX (`calculatorEngine.ts`, `CalculatorPanel.tsx`, `ExpandedCard.tsx`, `islandStore.ts`, `GlobalHotkeyManager.cs`, `HostSettingsSnapshot.cs`, `App.xaml.cs`, `translations.ts`):**
+  - Added a subtle bottom-right micro-trigger inside `ExpandedCard` (`opacity-25`, brightening on hover/focus) and global hotkey `Ctrl+Alt+C` (`HotkeyAction.Calculator`, configurable in **Settings → Behavior & Monitors** and toggleable in **Settings → Modules**) that opens a sleek compact calculator without cluttering the 6-tab navigation bar.
+  - Built a 100% offline, custom recursive-descent expression evaluator (zero `eval` / `new Function`) supporting **Standard** daily math, **Scientific** (`DEG/RAD`, trig, `log/ln`, `√`, powers, `n!`, `π`, `e`, implicit multiplication), and **Programmer** (`QWORD` 64-bit / `DWORD` 32-bit / `WORD` 16-bit / `BYTE` 8-bit `BigInt` bitwise `AND`/`OR`/`XOR`/`NOT`/`<<`/`>>`/`MOD` with live clickable 4-row `HEX`/`DEC`/`OCT`/`BIN` conversion and radix-gated keypad), plus full keyboard/numpad input, 1-click Copy, and 10-entry session history.
+  - Localized across all 9 UI languages (`en`, `id`, `ja`, `ko`, `zh`, `vi`, `es`, `fr`, `de`).
+
 ## [1.1.7.0] - 2026-12-03
 ### Added
 - **1-Command Instant Uninstaller (`uninstall.cmd`, `packaging/Uninstall-MyPartner.ps1`, `AppxManifestTests`, `README.md`):**

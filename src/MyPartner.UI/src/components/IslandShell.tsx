@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { AnimationFeel } from '../bridge/types';
 import { focusEngineStore } from '../state/focusEngine';
-import { useIslandStore } from '../state/islandStore';
+import { islandStore, useIslandStore } from '../state/islandStore';
 import { getIslandShadow, hexToRgba, isSafeImageSrc } from '../utils/colorExtract';
 import { formatClockHHmm } from '../utils/formatters';
 import { findActiveLyricIndex } from '../utils/lyrics';
@@ -125,7 +125,12 @@ export function IslandShell() {
     }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        collapse();
+        const state = islandStore.getState();
+        if (state.isCalculatorOpen) {
+          state.closeCalculator();
+        } else {
+          collapse();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);

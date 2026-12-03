@@ -40,7 +40,8 @@ Built with **.NET 9 (WPF + Win32 + WebView2)** and **React + TypeScript + Tailwi
   - Volume/Mute slider, laptop WMI / external DDC/CI display brightness control, live CPU/RAM/Battery/Network pulse.
   - Real-time Camera & Microphone active indicators + **Windows Notification Bridge** with **Do Not Disturb**, per-app muting, and **Privacy Mode**.
 - **Global Hotkeys, System Tray & Backup**
-  - Default shortcuts: `Ctrl+Alt+Space` (Expand), `Ctrl+Alt+H` (Show/Hide), `Ctrl+Alt+F` (Focus), `Ctrl+Alt+N` (Quick Note), `Ctrl+Alt+P` (Privacy Mode).
+  - Default shortcuts: `Ctrl+Alt+Space` (Expand), `Ctrl+Alt+H` (Show/Hide), `Ctrl+Alt+F` (Focus), `Ctrl+Alt+N` (Quick Note), `Ctrl+Alt+P` (Privacy Mode), `Ctrl+Alt+C` (Hidden Calculator).
+  - **Subtle Hidden Calculator (`Std` / `Sci` / `Prog`):** Low-profile bottom-right trigger (`Ctrl+Alt+C`) with Standard, Scientific, and 64-bit Programmer modes (live `HEX` / `DEC` / `OCT` / `BIN` conversion and bitwise ops).
   - Full local JSON export/import backup in **Settings → Data & Backup**.
 
 ### Project Structure
@@ -224,8 +225,8 @@ Dibangun menggunakan **.NET 9 (WPF + Win32 + WebView2)** dan **React + TypeScrip
   - Timer Pomodoro dengan statistik sesi dan opsi jeda media otomatis, timer hitung mundur paralel, stopwatch, alarm (*Snooze* / *Dismiss*), serta pengingat minum air, istirahat mata, dan peregangan.
 - **Agenda, Kalender `.ics` & Scan Jadwal PDF/Foto (`Agenda`)**
   - Kelola jadwal harian, impor kalender `.ics` offline (`RRULE`), dan scan jadwal kuliah/kegiatan dari PDF atau foto 100% offline via Windows OCR dengan daftar centang konfirmasi.
-- **Catatan Cepat (`Notes`), File Shelf & Clipboard History (`Shelf`), Kontrol Sistem (`System`) & Privasi**
-  - Catatan Markdown terenkripsi, File Shelf *drag & drop*, riwayat clipboard terenkripsi, kontrol volume/kecerahan layar, indikator Kamera/Mikrofon aktif, **Notification Bridge**, serta Export/Import JSON.
+- **Catatan Cepat (`Notes`), Kalkulator Tersembunyi (`Ctrl+Alt+C`), File Shelf & Privasi**
+  - Catatan Markdown terenkripsi, **Kalkulator Tersembunyi** samar di pojok kanan bawah (mode Standar, Ilmiah, & Programmer **HEX / DEC / OCT / BIN** 64-bit), File Shelf *drag & drop*, riwayat clipboard terenkripsi, kontrol volume/kecerahan layar, indikator Kamera/Mikrofon aktif, **Notification Bridge**, serta Export/Import JSON.
 
 ### Kebutuhan Sistem
 
@@ -334,7 +335,7 @@ Skrip `install.cmd` otomatis mengecek dependensi, membuild React UI **sebelum** 
   - `Floating Pill` / `Notch-style`、スプリング物理アニメーション、スケール（`85%〜130%`）、不透明度（`20%〜100%`）・アイドル透過（`5%〜100%`）および **9言語 UI**（English / Bahasa Indonesia / 日本語 / 한국어 / 简体中文 / Tiếng Việt / Español / Français / Deutsch）に対応。
 - **Spotify 風ダイナミック背景 ＆ 同期歌詞表示**
   - Windows **SMTC** と連携。拡大カードの歌詞はデフォルト非表示（**歌詞**ボタンで表示）、コンパクトピルではタイピング表示を採用し、日本語・韓国語・中国語・ベトナム語・タイ語など非ラテン文字楽曲の検索＆オフラインキャッシュにも対応。
-- **集中タイマー（`Focus`）・オフライン予定表＆PDF/画像スキャン（`Agenda`）・メモ（`Notes`）・シェルフ＆クリップボード（`Shelf`）・システム／プライバシー表示**
+- **集中タイマー（`Focus`）・オフライン予定表＆PDF/画像スキャン（`Agenda`）・メモ（`Notes`）・隠し電卓（`Ctrl+Alt+C`：標準/関数/2・8・10・16進数）・シェルフ＆クリップボード（`Shelf`）・システム／プライバシー表示**
 
 ### 動作環境
 
@@ -427,8 +428,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparseP
   - Đồng hồ Pomodoro với thống kê và tùy chọn tự tạm dừng nhạc, nhiều bộ đếm ngược song song, đồng hồ bấm giờ, báo thức lặp lại và nhắc uống nước / nghỉ mắt / giãn cơ.
 - **Lịch trình ngoại tuyến, nhập `.ics` & Quét lịch từ PDF/Ảnh (`Agenda`)**
   - Quản lý sự kiện cục bộ, nhập file lịch `.ics` (`RRULE`), và quét thời khóa biểu từ file **PDF / Ảnh** 100% ngoại tuyến bằng Windows OCR có danh sách đánh dấu xác nhận an toàn.
-- **Ghi chú nhanh (`Notes`), Kệ tệp & Lịch sử Clipboard (`Shelf`), Điều khiển hệ thống (`System`) & Quyền riêng tư**
-  - Ghi chú Markdown mã hóa cục bộ, Kệ tệp kéo-thả, lịch sử clipboard văn bản/ảnh mã hóa, thanh âm lượng & độ sáng màn hình (WMI / DDC/CI), đèn báo Camera/Mic đang dùng, **Cầu nối thông báo**, **Chế độ riêng tư** và sao lưu JSON.
+- **Ghi chú nhanh (`Notes`), Máy tính ẩn (`Ctrl+Alt+C`), Kệ tệp & Clipboard (`Shelf`), Hệ thống & Quyền riêng tư**
+  - Ghi chú Markdown mã hóa cục bộ, **Máy tính ẩn** ở góc dưới phải (Cơ bản, Khoa học & Lập trình **HEX / DEC / OCT / BIN**), Kệ tệp kéo-thả, lịch sử clipboard mã hóa, thanh âm lượng & độ sáng màn hình (WMI / DDC/CI), đèn báo Camera/Mic đang dùng, **Cầu nối thông báo**, **Chế độ riêng tư** và sao lưu JSON.
 
 ### Yêu cầu hệ thống
 

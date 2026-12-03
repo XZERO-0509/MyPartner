@@ -93,6 +93,7 @@ export interface IslandStoreState {
   isDragging: boolean;
   isPinned: boolean;
   isModalDialogOpen: boolean;
+  isCalculatorOpen: boolean;
   agendaScanBusy: boolean;
   agendaScanStatus: string | null;
   agendaScanReview: AgendaScanReviewState | null;
@@ -116,6 +117,9 @@ export interface IslandStoreState {
   setDragging: (dragging: boolean) => void;
   setPinned: (pinned: boolean) => void;
   setModalDialogOpen: (open: boolean) => void;
+  openCalculator: () => void;
+  closeCalculator: () => void;
+  toggleCalculator: () => void;
   setAgendaScanBusy: (busy: boolean) => void;
   setAgendaScanStatus: (status: string | null) => void;
   setAgendaScanReview: (review: AgendaScanReviewState | null) => void;
@@ -368,6 +372,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
         s.isDraggingOverDesktopTop ||
         s.isPinned ||
         s.isModalDialogOpen ||
+        s.isCalculatorOpen ||
         s.agendaScanReview !== null
       ) {
         return;
@@ -383,6 +388,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
           latest.isDraggingOverDesktopTop ||
           latest.isPinned ||
           latest.isModalDialogOpen ||
+          latest.isCalculatorOpen ||
           latest.agendaScanReview !== null ||
           latest.isPointerInside
         ) {
@@ -422,6 +428,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       isDragging: false,
       isPinned: false,
       isModalDialogOpen: false,
+      isCalculatorOpen: false,
       agendaScanBusy: false,
       agendaScanStatus: null,
       agendaScanReview: null,
@@ -491,8 +498,8 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
         clearHoverTimer();
         clearLeaveTimer();
         const s = get();
-        if (s.isTyping) {
-          set({ isTyping: false });
+        if (s.isTyping || s.isCalculatorOpen) {
+          set({ isTyping: false, isCalculatorOpen: false });
         }
         emitFocus(false);
         if (s.isSummonedOverFullscreen) {
@@ -519,7 +526,14 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       },
 
       setActiveTab: (tab) => {
-        set((s) => ({ activeTab: resolveEnabledIslandTab(tab, s.settings) }));
+        const wasCalculatorOpen = get().isCalculatorOpen;
+        set((s) => ({
+          activeTab: resolveEnabledIslandTab(tab, s.settings),
+          isCalculatorOpen: false,
+        }));
+        if (wasCalculatorOpen && !get().isTyping) {
+          emitFocus(false);
+        }
       },
 
       setTyping: (typing) => {
@@ -560,6 +574,42 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
           clearLeaveTimer();
         } else {
           scheduleCollapseIfAllowed();
+        }
+      },
+
+      openCalculator: () => {
+        const s = get();
+        if (!s.settings.moduleCalculatorEnabled) {
+          return;
+        }
+        if (s.mode !== 'expanded') {
+          s.expand();
+        }
+        if (get().mode !== 'expanded') {
+          return;
+        }
+        clearLeaveTimer();
+        set({ isCalculatorOpen: true });
+        emitFocus(true);
+      },
+
+      closeCalculator: () => {
+        if (!get().isCalculatorOpen) {
+          return;
+        }
+        set({ isCalculatorOpen: false });
+        if (!get().isTyping) {
+          emitFocus(false);
+        }
+        scheduleCollapseIfAllowed();
+      },
+
+      toggleCalculator: () => {
+        const s = get();
+        if (s.mode === 'expanded' && s.isCalculatorOpen) {
+          s.closeCalculator();
+        } else {
+          s.openCalculator();
         }
       },
 
@@ -752,6 +802,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
           return {
             settings: nextSettings,
             activeTab: resolveEnabledIslandTab(s.activeTab, nextSettings),
+            ...(nextSettings.moduleCalculatorEnabled ? {} : { isCalculatorOpen: false }),
             ...(patch.privacyMode !== undefined ? { privacyMode: patch.privacyMode } : {}),
             ...(patch.dndMode !== undefined ? { dndMode: patch.dndMode } : {}),
           };
@@ -828,6 +879,8 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
               get().setPrivacyMode(enabled ?? !get().privacyMode);
             } else if (command === 'summonOverFullscreen') {
               get().summonOverFullscreen();
+            } else if (command === 'toggleCalculator') {
+              get().toggleCalculator();
             }
             break;
           }

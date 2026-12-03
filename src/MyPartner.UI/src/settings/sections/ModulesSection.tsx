@@ -90,6 +90,13 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
           checked={settings.moduleShelfClipboardEnabled}
           onChange={(val) => onUpdate('moduleShelfClipboardEnabled', val)}
         />
+        <ToggleRow
+          id="module-calculator-enabled"
+          label={t(settings.language, 'modules.calculatorLabel')}
+          description={t(settings.language, 'modules.calculatorDesc')}
+          checked={settings.moduleCalculatorEnabled}
+          onChange={(val) => onUpdate('moduleCalculatorEnabled', val)}
+        />
       </SettingCard>
 
       <SettingCard title={t(settings.language, 'modules.pomodoroCard')}>

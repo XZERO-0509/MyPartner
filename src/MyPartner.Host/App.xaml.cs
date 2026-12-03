@@ -577,6 +577,24 @@ public partial class App : WpfApplication
                 }
 
                 break;
+
+            case HotkeyAction.Calculator:
+                if (!_currentSettings.ModuleCalculatorEnabled)
+                {
+                    break;
+                }
+
+                if (_fullscreenDetector?.IsFullscreen == true &&
+                    _currentSettings.FullscreenAutoHide &&
+                    !_isSummonedOverFullscreen)
+                {
+                    _isSummonedOverFullscreen = true;
+                    _islandWindow?.SetFullscreenHidden(false);
+                    _islandWindow?.PostPushMessage("island:command", new { command = "summonOverFullscreen" });
+                }
+
+                _islandWindow?.PostPushMessage("island:command", new { command = "toggleCalculator" });
+                break;
         }
     }
 

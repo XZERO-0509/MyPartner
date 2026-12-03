@@ -12,6 +12,7 @@ internal enum HotkeyAction
     ToggleFocus = 3,
     QuickNote = 4,
     PrivacyMode = 5,
+    Calculator = 6,
 }
 
 /// <summary>

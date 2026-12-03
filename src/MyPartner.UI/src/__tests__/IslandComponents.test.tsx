@@ -57,6 +57,7 @@ function resetStore() {
     isDragging: false,
     isPinned: false,
     isModalDialogOpen: false,
+    isCalculatorOpen: false,
     agendaScanBusy: false,
     agendaScanStatus: null,
     agendaScanReview: null,
@@ -1778,5 +1779,47 @@ describe('Dynamic Island UI Components', () => {
         expect(content, `${file} must not contain ${sink}`).not.toContain(sink);
       }
     }
+  });
+
+  it('opens the subtle bottom-right calculator, supports BIN/OCT/DEC/HEX mode, and pauses auto-collapse', async () => {
+    act(() => {
+      islandStore.getState().expand('live');
+    });
+    render(<IslandShell />);
+
+    const trigger = screen.getByTestId('hidden-calculator-trigger');
+    expect(trigger.className).toContain('opacity-25');
+    fireEvent.click(trigger);
+
+    expect(screen.getByTestId('calculator-panel')).toBeTruthy();
+
+    // Switch to Programmer mode and compute FF AND 0F
+    fireEvent.click(screen.getByRole('button', { name: 'Prog' }));
+    fireEvent.click(screen.getByTestId('calc-radix-hex'));
+
+    expect((screen.getByRole('button', { name: 'F' }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'F' }));
+    fireEvent.click(screen.getByRole('button', { name: 'F' }));
+    fireEvent.click(screen.getByRole('button', { name: 'AND' }));
+    fireEvent.click(screen.getByRole('button', { name: '0' }));
+    fireEvent.click(screen.getByRole('button', { name: 'F' }));
+    fireEvent.click(screen.getByRole('button', { name: '=' }));
+
+    expect(screen.getByTestId('calculator-display').textContent).toBe('F');
+    expect(screen.getByTestId('calc-radix-dec').textContent).toContain('15');
+    expect(screen.getByTestId('calc-radix-oct').textContent).toContain('17');
+    expect(screen.getByTestId('calc-radix-bin').textContent).toContain('1111');
+
+    // Escape closes calculator first without collapsing Expanded Island
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(islandStore.getState().isCalculatorOpen).toBe(false);
+    expect(islandStore.getState().mode).toBe('expanded');
+  });
+
+  it('hides calculator trigger when moduleCalculatorEnabled is disabled', () => {
+    islandStore.getState().updateSettings({ moduleCalculatorEnabled: false });
+    islandStore.getState().expand('live');
+    render(<ExpandedCard />);
+    expect(screen.queryByTestId('hidden-calculator-trigger')).toBeNull();
   });
 });

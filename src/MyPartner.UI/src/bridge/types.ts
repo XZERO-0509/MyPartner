@@ -317,6 +317,7 @@ export interface SettingsSnapshot {
   hotkeyToggleFocus: string;
   hotkeyQuickNote: string;
   hotkeyPrivacyMode: string;
+  hotkeyCalculator: string;
   moduleMediaEnabled: boolean;
   lyricsEnabled: boolean;
   modulePomodoroEnabled: boolean;
@@ -324,6 +325,7 @@ export interface SettingsSnapshot {
   moduleCalendarEnabled: boolean;
   moduleNotesEnabled: boolean;
   moduleShelfClipboardEnabled: boolean;
+  moduleCalculatorEnabled: boolean;
   wellnessWaterEnabled: boolean;
   wellnessEyeBreakEnabled: boolean;
   wellnessStretchEnabled: boolean;
@@ -370,6 +372,7 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   hotkeyToggleFocus: 'Ctrl+Alt+F',
   hotkeyQuickNote: 'Ctrl+Alt+N',
   hotkeyPrivacyMode: 'Ctrl+Alt+P',
+  hotkeyCalculator: 'Ctrl+Alt+C',
   moduleMediaEnabled: true,
   lyricsEnabled: true,
   modulePomodoroEnabled: true,
@@ -377,6 +380,7 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   moduleCalendarEnabled: true,
   moduleNotesEnabled: true,
   moduleShelfClipboardEnabled: true,
+  moduleCalculatorEnabled: true,
   wellnessWaterEnabled: true,
   wellnessEyeBreakEnabled: true,
   wellnessStretchEnabled: true,
@@ -543,7 +547,8 @@ export type IslandHostCommandName =
   | 'openTab'
   | 'setDnd'
   | 'setPrivacyMode'
-  | 'summonOverFullscreen';
+  | 'summonOverFullscreen'
+  | 'toggleCalculator';
 
 export interface SystemAudioBrightnessPayload {
   volumePercent?: number | null;
