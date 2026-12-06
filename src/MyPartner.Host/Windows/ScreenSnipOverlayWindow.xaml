@@ -1,0 +1,50 @@
+<Window x:Class="MyPartner.Host.Windows.ScreenSnipOverlayWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        AllowsTransparency="True"
+        Background="#59000000"
+        Topmost="True"
+        ShowInTaskbar="False"
+        Cursor="Cross">
+    <Grid x:Name="RootGrid">
+        <Canvas x:Name="SelectionCanvas" IsHitTestVisible="False">
+            <Border x:Name="SelectionRect"
+                    Visibility="Collapsed"
+                    BorderBrush="#64D2FF"
+                    BorderThickness="2"
+                    Background="#1F0A84FF"
+                    CornerRadius="3" />
+            <Border x:Name="DimensionBadge"
+                    Visibility="Collapsed"
+                    Background="#CC09090B"
+                    BorderBrush="#40FFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="7,3">
+                <TextBlock x:Name="DimensionText"
+                           Foreground="#F4F4F5"
+                           FontFamily="Segoe UI"
+                           FontSize="11"
+                           FontWeight="SemiBold" />
+            </Border>
+        </Canvas>
+        <Border VerticalAlignment="Top"
+                HorizontalAlignment="Center"
+                Margin="0,18,0,0"
+                Background="#D909090B"
+                BorderBrush="#33FFFFFF"
+                BorderThickness="1"
+                CornerRadius="99"
+                Padding="14,6"
+                IsHitTestVisible="False">
+            <TextBlock Text="Drag to capture region · Esc or Right-click to cancel"
+                       Foreground="#F4F4F5"
+                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                       FontSize="12"
+                       FontWeight="Medium" />
+        </Border>
+    </Grid>
+</Window>

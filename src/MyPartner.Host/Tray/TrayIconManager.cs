@@ -26,7 +26,8 @@ internal sealed class TrayIconManager : IDisposable
         Action onTogglePrivacyMode,
         Action onOpenSettings,
         Action onQuit,
-        Action? onOpenInstallFolder = null)
+        Action? onOpenInstallFolder = null,
+        Action? onOpenAiStudio = null)
     {
         ArgumentNullException.ThrowIfNull(onToggleShowHide);
         ArgumentNullException.ThrowIfNull(onToggleDnd);
@@ -47,8 +48,13 @@ internal sealed class TrayIconManager : IDisposable
             _dndItem,
             _privacyItem,
             new Forms.ToolStripSeparator(),
-            settingsItem,
         ]);
+        if (onOpenAiStudio is not null)
+        {
+            _menu.Items.Add(new Forms.ToolStripMenuItem("Open AI Studio", null, (_, _) => onOpenAiStudio()));
+        }
+
+        _menu.Items.Add(settingsItem);
         if (onOpenInstallFolder is not null)
         {
             _menu.Items.Add(new Forms.ToolStripMenuItem("Open Install Folder", null, (_, _) => onOpenInstallFolder()));

@@ -126,7 +126,9 @@ export function IslandShell() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         const state = islandStore.getState();
-        if (state.isCalculatorOpen) {
+        if (state.isAiOverlayOpen) {
+          state.closeAiOverlay();
+        } else if (state.isCalculatorOpen) {
           state.closeCalculator();
         } else {
           collapse();

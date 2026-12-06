@@ -13,6 +13,7 @@ internal enum HostOriginWindow
 {
     Island,
     Settings,
+    AiStudio,
 }
 
 /// <summary>
@@ -28,6 +29,7 @@ internal sealed class HostSessionCoordinator
     private readonly StartupTaskService? _startupTaskService;
     private readonly Action<string, object> _pushToIsland;
     private readonly Action<string, object> _pushToSettings;
+    private readonly Action<string, object>? _pushToAiStudio;
     private readonly Func<IReadOnlyList<DisplayMonitorInfo>> _getMonitors;
     private readonly Action<HostSettingsSnapshot> _onSettingsChanged;
     private readonly SemaphoreSlim? _dbGate;
@@ -35,6 +37,8 @@ internal sealed class HostSessionCoordinator
     private readonly Action? _onScheduleDataChanged;
     private readonly Func<IReadOnlyList<HostLiveActivityPayload>>? _getHostActivities;
     private readonly Func<SystemAudioBrightnessPayload?>? _getAudioBrightnessState;
+    private readonly Func<CancellationToken, Task<object?>>? _getAiStatusSnapshotAsync;
+    private readonly Func<CancellationToken, Task<object?>>? _listAiSessionsAsync;
     private readonly CancellationToken _shutdownToken;
     private readonly ConcurrentDictionary<int, Task> _inFlightOperations = new();
     private int _nextOpId;
@@ -55,13 +59,17 @@ internal sealed class HostSessionCoordinator
         ProductivityRepository? productivityRepository = null,
         StartupTaskService? startupTaskService = null,
         Func<SystemAudioBrightnessPayload?>? getAudioBrightnessState = null,
-        CancellationToken shutdownToken = default)
+        CancellationToken shutdownToken = default,
+        Action<string, object>? pushToAiStudio = null,
+        Func<CancellationToken, Task<object?>>? getAiStatusSnapshotAsync = null,
+        Func<CancellationToken, Task<object?>>? listAiSessionsAsync = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _settingsRepository = settingsRepository ?? throw new ArgumentNullException(nameof(settingsRepository));
         _shelfClipboardRepository = shelfClipboardRepository ?? throw new ArgumentNullException(nameof(shelfClipboardRepository));
         _pushToIsland = pushToIsland ?? throw new ArgumentNullException(nameof(pushToIsland));
         _pushToSettings = pushToSettings ?? throw new ArgumentNullException(nameof(pushToSettings));
+        _pushToAiStudio = pushToAiStudio;
         _getMonitors = getMonitors ?? throw new ArgumentNullException(nameof(getMonitors));
         _onSettingsChanged = onSettingsChanged ?? throw new ArgumentNullException(nameof(onSettingsChanged));
         _dbGate = dbGate;
@@ -71,6 +79,8 @@ internal sealed class HostSessionCoordinator
         _productivityRepository = productivityRepository;
         _startupTaskService = startupTaskService;
         _getAudioBrightnessState = getAudioBrightnessState;
+        _getAiStatusSnapshotAsync = getAiStatusSnapshotAsync;
+        _listAiSessionsAsync = listAiSessionsAsync;
         _shutdownToken = shutdownToken;
     }
 
@@ -110,15 +120,68 @@ internal sealed class HostSessionCoordinator
                 ct).ConfigureAwait(false);
         }, cancellationToken);
 
+    public Task<object> BuildAiStudioBootstrapPayloadAsync(
+        string? initialView = null,
+        string? initialSessionId = null,
+        string? initialText = null,
+        CancellationToken cancellationToken = default) =>
+        RunTrackedAsync(async ct =>
+        {
+            HostSettingsSnapshot settings = await RunWithDbGateAsync(
+                () => LoadSettingsCoreAsync(ct),
+                ct).ConfigureAwait(false);
+            object? aiStatus = _getAiStatusSnapshotAsync is not null
+                ? await _getAiStatusSnapshotAsync(ct).ConfigureAwait(false)
+                : null;
+            object? sessions = _listAiSessionsAsync is not null
+                ? await _listAiSessionsAsync(ct).ConfigureAwait(false)
+                : Array.Empty<object>();
+
+            return (object)new
+            {
+                settings,
+                aiStatus,
+                sessions,
+                initialView,
+                initialSessionId,
+                initialText,
+            };
+        }, cancellationToken);
+
     internal static bool IsCommandAllowedForWindow(string commandType, HostOriginWindow originWindow) =>
         originWindow switch
         {
-            HostOriginWindow.Island => commandType is not (
-                "app:setStartup" or
-                "app:exportBackup" or
-                "app:importBackup" or
-                "app:openAppLocation" or
-                "app:runUpdate"),
+            HostOriginWindow.Island => commandType is
+                "island:setHitRects" or
+                "island:requestFocus" or
+                "island:releaseFocus" or
+                "media:control" or
+                "audio:setVolume" or
+                "audio:toggleMute" or
+                "display:setBrightness" or
+                "shelf:startDragOut" or
+                "shelf:openFile" or
+                "shelf:revealFile" or
+                "shelf:removeItem" or
+                "shelf:pickFiles" or
+                "clipboard:copyItem" or
+                "clipboard:togglePin" or
+                "clipboard:deleteItem" or
+                "clipboard:clearUnpinned" or
+                "data:crud" or
+                "calendar:importIcs" or
+                "calendar:scanDocument" or
+                "alarm:snooze" or
+                "alarm:dismiss" or
+                "app:openSettingsWindow" or
+                "app:openAiStudio" or
+                "app:openExternalLink" or
+                "ai:sendPrompt" or
+                "ai:translate" or
+                "ai:promoteToStudio" or
+                "ai:cancelRequest" or
+                "ai:captureSnip" or
+                "ai:getProviderStatus",
             HostOriginWindow.Settings => commandType is
                 "data:crud" or
                 "app:setStartup" or
@@ -126,9 +189,31 @@ internal sealed class HostSessionCoordinator
                 "app:importBackup" or
                 "app:openAppLocation" or
                 "app:runUpdate" or
+                "app:openAiStudio" or
                 "calendar:importIcs" or
                 "clipboard:clearUnpinned" or
-                "shelf:removeItem",
+                "shelf:removeItem" or
+                "ai:getProviderStatus" or
+                "ai:listOllamaModels" or
+                "ai:saveProviderSecret" or
+                "ai:deleteProviderSecret" or
+                "ai:testProviderConnection",
+            HostOriginWindow.AiStudio => commandType is
+                "data:crud" or
+                "app:openExternalLink" or
+                "app:openSettingsWindow" or
+                "ai:sendPrompt" or
+                "ai:translate" or
+                "ai:cancelRequest" or
+                "ai:captureSnip" or
+                "ai:listSessions" or
+                "ai:getSession" or
+                "ai:deleteSession" or
+                "ai:renameSession" or
+                "ai:exportDocument" or
+                "ai:getProviderStatus" or
+                "ai:listOllamaModels" or
+                "studio:windowControl",
             _ => false,
         };
 
@@ -425,6 +510,7 @@ internal sealed class HostSessionCoordinator
         var cmdPayload = new { command = commandName, enabled };
         _pushToIsland("island:command", cmdPayload);
         _pushToSettings("island:command", cmdPayload);
+        _pushToAiStudio?.Invoke("island:command", cmdPayload);
     }
 
     private async Task HandlePostDispatchSyncAsync(
@@ -480,6 +566,15 @@ internal sealed class HostSessionCoordinator
                             cancellationToken).ConfigureAwait(false);
                         _pushToIsland("app:bootstrap", new { timersAlarms = items });
                     }
+                }
+
+                else if (entity is "scratchpad" or "notes" && originWindow == HostOriginWindow.AiStudio)
+                {
+                    _pushToIsland("data:updated", new { entity = "notes" });
+                }
+                else if (entity == "checklist" && originWindow == HostOriginWindow.AiStudio)
+                {
+                    _pushToIsland("data:updated", new { entity = "checklist" });
                 }
 
                 break;
@@ -573,6 +668,11 @@ internal sealed class HostSessionCoordinator
         if (originWindow != HostOriginWindow.Settings)
         {
             _pushToSettings("app:bootstrap", payload);
+        }
+
+        if (originWindow != HostOriginWindow.AiStudio)
+        {
+            _pushToAiStudio?.Invoke("app:bootstrap", payload);
         }
     }
 

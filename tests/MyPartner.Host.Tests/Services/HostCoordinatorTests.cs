@@ -794,6 +794,33 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
         Assert.True(systemActions.RunUpdateCalled);
     }
 
+    [Fact]
+    public void IsCommandAllowedForWindow_EnforcesPhase2APrivilegeBoundaries()
+    {
+        // Island can trigger quick AI/translate/snip & open studio, but never modify API secrets or run exports/backups
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("app:openAiStudio", HostOriginWindow.Island));
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("ai:sendPrompt", HostOriginWindow.Island));
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("ai:promoteToStudio", HostOriginWindow.Island));
+        Assert.False(HostSessionCoordinator.IsCommandAllowedForWindow("ai:saveProviderSecret", HostOriginWindow.Island));
+        Assert.False(HostSessionCoordinator.IsCommandAllowedForWindow("ai:exportDocument", HostOriginWindow.Island));
+        Assert.False(HostSessionCoordinator.IsCommandAllowedForWindow("app:exportBackup", HostOriginWindow.Island));
+
+        // AiStudio can manage sessions, export docs, control chrome, and trigger data:crud actions,
+        // but cannot touch raw provider API keys or backup exports.
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("ai:listSessions", HostOriginWindow.AiStudio));
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("ai:exportDocument", HostOriginWindow.AiStudio));
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("studio:windowControl", HostOriginWindow.AiStudio));
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("data:crud", HostOriginWindow.AiStudio));
+        Assert.False(HostSessionCoordinator.IsCommandAllowedForWindow("ai:saveProviderSecret", HostOriginWindow.AiStudio));
+        Assert.False(HostSessionCoordinator.IsCommandAllowedForWindow("ai:deleteProviderSecret", HostOriginWindow.AiStudio));
+        Assert.False(HostSessionCoordinator.IsCommandAllowedForWindow("app:exportBackup", HostOriginWindow.AiStudio));
+
+        // Settings exclusively owns secret persistence & connection testing
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("ai:saveProviderSecret", HostOriginWindow.Settings));
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("ai:deleteProviderSecret", HostOriginWindow.Settings));
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("ai:testProviderConnection", HostOriginWindow.Settings));
+    }
+
     private sealed class StubAppLocationSystemActions : ISystemWindowActions
     {
         public string? LastTarget { get; private set; }

@@ -1,0 +1,281 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using MyPartner.Core.Ai;
+using MyPartner.Core.Security;
+
+namespace MyPartner.Host.Services.Ai;
+
+/// <summary>
+/// Google Gemini REST provider with <c>x-goog-api-key</c> header auth, SSE streaming,
+/// Vision (<c>inlineData</c>), and native <c>google_search</c> web grounding.
+/// </summary>
+internal sealed class GeminiAiProvider : IAiProvider, IDisposable
+{
+    private const string ApiBase = "https://generativelanguage.googleapis.com/v1beta/models";
+    private readonly HttpClient _http;
+    private readonly bool _ownsHttp;
+
+    public GeminiAiProvider(HttpMessageHandler? handler = null)
+    {
+        _ownsHttp = handler is null;
+        HttpMessageHandler effective = handler ?? new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            ConnectTimeout = TimeSpan.FromSeconds(4),
+        };
+        _http = new HttpClient(effective, disposeHandler: handler is null)
+        {
+            Timeout = TimeSpan.FromMinutes(3),
+        };
+    }
+
+    public string ProviderId => "gemini";
+    public bool SupportsWebSearch => true;
+    public bool RequiresNetwork => true;
+    public bool SupportsVision(AiExecutionRequest request) => true;
+
+    public async IAsyncEnumerable<AiStreamChunk> StreamAsync(
+        AiExecutionRequest request,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (string.IsNullOrWhiteSpace(request.ApiKey))
+        {
+            throw new InvalidOperationException("Gemini API key is not configured. Add it in Settings → AI Provider & Offline.");
+        }
+
+        string safeModel = Uri.EscapeDataString(string.IsNullOrWhiteSpace(request.Model) ? "gemini-2.5-flash" : request.Model.Trim());
+        string endpoint = $"{ApiBase}/{safeModel}:streamGenerateContent?alt=sse";
+
+        object payload = BuildRequestPayload(request);
+        string jsonBody = JsonSerializer.Serialize(payload);
+
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        {
+            Content = new StringContent(jsonBody, Encoding.UTF8, "application/json"),
+        };
+        httpRequest.Headers.TryAddWithoutValidation("x-goog-api-key", request.ApiKey.Trim());
+
+        using HttpResponseMessage response = await _http
+            .SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            string errBody = await SafeReadBodySnippetAsync(response, cancellationToken).ConfigureAwait(false);
+            string safeErr = AiEndpointValidator.RedactSecrets(errBody, request.ApiKey);
+            throw new HttpRequestException(
+                $"Gemini API returned HTTP {(int)response.StatusCode}: {safeErr}",
+                inner: null,
+                statusCode: response.StatusCode);
+        }
+
+        await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+
+        List<AiCitation> seenCitations = [];
+        HashSet<string> seenUrls = new(StringComparer.OrdinalIgnoreCase);
+
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string? line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            if (line is null)
+            {
+                break;
+            }
+
+            if (!line.StartsWith("data:", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string dataJson = line[5..].Trim();
+            if (string.IsNullOrEmpty(dataJson) || dataJson == "[DONE]")
+            {
+                continue;
+            }
+
+            string? delta = null;
+            List<AiCitation>? newCites = null;
+
+            using JsonDocument doc = JsonDocument.Parse(dataJson);
+            if (doc.RootElement.TryGetProperty("candidates", out JsonElement candidates) &&
+                candidates.ValueKind == JsonValueKind.Array &&
+                candidates.GetArrayLength() > 0)
+            {
+                JsonElement cand = candidates[0];
+                if (cand.TryGetProperty("content", out JsonElement content) &&
+                    content.TryGetProperty("parts", out JsonElement parts) &&
+                    parts.ValueKind == JsonValueKind.Array)
+                {
+                    var sb = new StringBuilder();
+                    foreach (JsonElement part in parts.EnumerateArray())
+                    {
+                        if (part.TryGetProperty("text", out JsonElement textEl) &&
+                            textEl.ValueKind == JsonValueKind.String)
+                        {
+                            sb.Append(textEl.GetString());
+                        }
+                    }
+
+                    if (sb.Length > 0)
+                    {
+                        delta = sb.ToString();
+                    }
+                }
+
+                if (cand.TryGetProperty("groundingMetadata", out JsonElement grounding) &&
+                    grounding.TryGetProperty("groundingChunks", out JsonElement chunks) &&
+                    chunks.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (JsonElement chunk in chunks.EnumerateArray())
+                    {
+                        if (chunk.TryGetProperty("web", out JsonElement web) &&
+                            web.ValueKind == JsonValueKind.Object)
+                        {
+                            string? uri = web.TryGetProperty("uri", out JsonElement uEl) && uEl.ValueKind == JsonValueKind.String
+                                ? uEl.GetString()
+                                : null;
+                            string? title = web.TryGetProperty("title", out JsonElement tEl) && tEl.ValueKind == JsonValueKind.String
+                                ? tEl.GetString()
+                                : null;
+
+                            if (!string.IsNullOrWhiteSpace(uri) &&
+                                BridgeSecurityGuard.IsAllowedExternalLink(uri) &&
+                                seenUrls.Add(uri))
+                            {
+                                var cite = new AiCitation(string.IsNullOrWhiteSpace(title) ? uri : title.Trim(), uri);
+                                seenCitations.Add(cite);
+                                newCites ??= [];
+                                newCites.Add(cite);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (delta is not null || newCites is not null)
+            {
+                yield return new AiStreamChunk(
+                    DeltaText: delta,
+                    Citations: seenCitations.Count > 0 ? seenCitations.ToArray() : null,
+                    Done: false);
+            }
+        }
+
+        yield return new AiStreamChunk(
+            DeltaText: null,
+            Citations: seenCitations.Count > 0 ? seenCitations.ToArray() : null,
+            Done: true);
+    }
+
+    public async Task<(bool Ok, string Message)> TestConnectionAsync(
+        AiExecutionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.ApiKey))
+        {
+            return (false, "Missing Gemini API key.");
+        }
+
+        string safeModel = Uri.EscapeDataString(string.IsNullOrWhiteSpace(request.Model) ? "gemini-2.5-flash" : request.Model.Trim());
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{ApiBase}/{safeModel}");
+        req.Headers.TryAddWithoutValidation("x-goog-api-key", request.ApiKey.Trim());
+
+        try
+        {
+            using HttpResponseMessage res = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
+            if (res.IsSuccessStatusCode)
+            {
+                return (true, $"Connected cleanly to Gemini ({request.Model}).");
+            }
+
+            string body = await SafeReadBodySnippetAsync(res, cancellationToken).ConfigureAwait(false);
+            return (false, $"HTTP {(int)res.StatusCode}: {AiEndpointValidator.RedactSecrets(body, request.ApiKey)}");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return (false, AiEndpointValidator.RedactSecrets(ex.Message, request.ApiKey));
+        }
+    }
+
+    internal static object BuildRequestPayload(AiExecutionRequest request)
+    {
+        List<object> contents = [];
+        foreach (AiConversationTurn turn in request.Turns)
+        {
+            string role = turn.Role == "assistant" ? "model" : "user";
+            List<object> parts = [];
+            if (!string.IsNullOrEmpty(turn.Content))
+            {
+                parts.Add(new { text = turn.Content });
+            }
+
+            if (turn.ImagePngBytes is { Length: > 0 })
+            {
+                parts.Add(new
+                {
+                    inlineData = new
+                    {
+                        mimeType = "image/png",
+                        data = Convert.ToBase64String(turn.ImagePngBytes),
+                    },
+                });
+            }
+
+            if (parts.Count > 0)
+            {
+                contents.Add(new { role, parts });
+            }
+        }
+
+        Dictionary<string, object> root = new()
+        {
+            ["contents"] = contents,
+        };
+
+        if (!string.IsNullOrWhiteSpace(request.SystemPrompt))
+        {
+            root["systemInstruction"] = new
+            {
+                parts = new[] { new { text = request.SystemPrompt } },
+            };
+        }
+
+        if (request.WebSearch)
+        {
+            root["tools"] = new object[]
+            {
+                new Dictionary<string, object> { ["google_search"] = new { } },
+            };
+        }
+
+        return root;
+    }
+
+    private static async Task<string> SafeReadBodySnippetAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            string raw = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            return raw.Length > 280 ? raw[..280] : raw;
+        }
+        catch
+        {
+            return response.ReasonPhrase ?? "Request error";
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_ownsHttp)
+        {
+            _http.Dispose();
+        }
+    }
+}

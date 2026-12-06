@@ -71,12 +71,29 @@ public sealed class SecurityGuardsTests : IDisposable
     [InlineData("alarm:snooze", true)]
     [InlineData("alarm:dismiss", true)]
     [InlineData("app:openSettingsWindow", true)]
+    [InlineData("app:openAiStudio", true)]
     [InlineData("app:setStartup", true)]
     [InlineData("app:exportBackup", true)]
     [InlineData("app:importBackup", true)]
     [InlineData("app:openExternalLink", true)]
     [InlineData("app:openAppLocation", true)]
     [InlineData("app:runUpdate", true)]
+    [InlineData("ai:sendPrompt", true)]
+    [InlineData("ai:translate", true)]
+    [InlineData("ai:promoteToStudio", true)]
+    [InlineData("ai:cancelRequest", true)]
+    [InlineData("ai:captureSnip", true)]
+    [InlineData("ai:listSessions", true)]
+    [InlineData("ai:getSession", true)]
+    [InlineData("ai:deleteSession", true)]
+    [InlineData("ai:renameSession", true)]
+    [InlineData("ai:exportDocument", true)]
+    [InlineData("ai:getProviderStatus", true)]
+    [InlineData("ai:listOllamaModels", true)]
+    [InlineData("ai:saveProviderSecret", true)]
+    [InlineData("ai:deleteProviderSecret", true)]
+    [InlineData("ai:testProviderConnection", true)]
+    [InlineData("studio:windowControl", true)]
     [InlineData("shell:exec", false)]
     [InlineData("ISLAND:SETHITRECTS", false)]
     [InlineData("island:setHitRects ", false)]
@@ -213,6 +230,37 @@ public sealed class SecurityGuardsTests : IDisposable
 
         Assert.NotNull(scaledPng);
         AssertPngHeaderAndDimensions(scaledPng, expectedWidth: 512, expectedHeight: 256);
+    }
+
+    [Theory]
+    [InlineData("https://api.openai.com/v1", true)]
+    [InlineData("http://127.0.0.1:1234/v1", true)]
+    [InlineData("http://localhost:1234/v1", true)]
+    [InlineData("http://169.254.169.254/latest/meta-data", false)]
+    [InlineData("https://169.254.169.254/latest/meta-data", false)]
+    [InlineData("https://10.0.0.5/v1", false)]
+    [InlineData("https://172.16.0.10/v1", false)]
+    [InlineData("https://192.168.1.10/v1", false)]
+    [InlineData("http://api.openai.com/v1", false)]
+    [InlineData("file:///C:/Windows/System32", false)]
+    public void AiEndpointValidator_BlocksSsrfPrivateAndRemoteHttpEndpoints(string url, bool expectedValid)
+    {
+        AiEndpointValidationResult res = AiEndpointValidator.ValidateOpenAiBaseUrl(url);
+        Assert.Equal(expectedValid, res.IsValid);
+    }
+
+    [Fact]
+    public void AiEndpointValidator_PinsOllamaToLoopbackAndRedactsSecrets()
+    {
+        Uri lowPort = AiEndpointValidator.BuildPinnedOllamaBaseUri(22);
+        Assert.Equal("http://127.0.0.1:1024/", lowPort.AbsoluteUri);
+
+        Uri highPort = AiEndpointValidator.BuildPinnedOllamaBaseUri(99999);
+        Assert.Equal("http://127.0.0.1:65535/", highPort.AbsoluteUri);
+
+        string redacted = AiEndpointValidator.RedactSecrets("Failed with key AIzaSySecret12345!", "AIzaSySecret12345!");
+        Assert.DoesNotContain("AIzaSySecret12345!", redacted);
+        Assert.Contains("[REDACTED]", redacted);
     }
 
     private static void AssertPngHeaderAndDimensions(byte[] pngBytes, int expectedWidth, int expectedHeight)

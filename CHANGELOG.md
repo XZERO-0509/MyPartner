@@ -2,6 +2,16 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.0.0.0] - 2026-12-06
+### Added
+- **Phase 2A — AI Partner, Universal Translator, Screen-Snip Vision & Glassmorphism AI Studio (`AiStudioWindow`, `AiQuickOverlay`, `AiProviderRouter`, `DocumentExportService`, `SelectToTranslateService`, `ScreenSnipService`):**
+  - **Multi-Provider AI Engine & Auto-Offline Failover:** Added **Google Gemini** (`x-goog-api-key` header auth, streaming, Vision, native `google_search` Web Research citations), **OpenAI-Compatible** endpoints (SSRF-guarded `BaseUrl` + localhost LM Studio support), and **Ollama Local** (`127.0.0.1` loopback-pinned). In `Auto-Offline` mode, network drops or unreachable cloud endpoints automatically fail over pre-token to local Ollama (and surface a warning banner if Web Research is queried offline).
+  - **All-World-Languages Universal Translator & `Select-to-Translate` (`Ctrl+Alt+T`):** Searchable catalog of ~80+ world languages + free-text custom target/register field (`Japanese Keigo (敬語)`, `Academic English`, etc.) and tone presets, plus clipboard-preserving `Ctrl+Alt+T` quick capture from any foreground Windows app without polluting Clipboard History.
+  - **`Screen-Snip Vision` (`Ctrl+Alt+S`) & Offline Windows OCR Fallback:** Multi-monitor DPI-aware drag-to-capture overlay (`ImageSanitizer` RAM PNG bounding/stripping), routed directly to Vision-capable models or automatically backed by Phase 1 multi-language offline Windows `OcrEngine` when offline or text-only models are active.
+  - **Ultra-Lightweight Transparent Glassmorphism `AiStudioWindow` (`studio.html`):** Frameless native Windows 11 DWM `Acrylic` / `Mica` composition (`WindowChrome` + `transparentBackground: true`, Windows 10 `AccentPolicy` fallback, zero scrolling CSS `backdrop-filter: blur()`), Glass Opacity slider (`55%–100%`), Always-on-Top Pin toggle, `Chat & Research`, `Translator Studio`, `Document Studio`, DPAPI-encrypted `ai_sessions`/`ai_messages`/`ai_provider_secrets` (SQLite v2, excluded from `BackupService`), and 1-click confirmed MyPartner actions (`Save to Notes`, `Add to Agenda`, `Add Checklist`, `Start Pomodoro`).
+  - **Native Document Export Engine (`.pdf`, `.docx`, `.xlsx`):** Export summaries, translations, and study guides natively via OS `SaveFileDialog` to **`.pdf`** (script-disabled WebView2 `PrintToPdfAsync` with crisp CJK Kanji/Kana fidelity), **`.docx`** (OpenXML Word), and **`.xlsx`** (OpenXML Excel with frozen headers and CWE-1236 formula-injection neutralization).
+  - **Dynamic Island Quick AI Overlay (`Ctrl+Alt+A`):** Bottom-right micro-trigger beside the Hidden Calculator (`ExpandedCard`) with ephemeral `AI` / `Translate` / `Snip` modes and 1-click `↗ Studio` session promotion, plus full **Settings → AI Partner & Offline** configuration and 9-language localization.
+
 ## [1.1.8.0] - 2026-12-04
 ### Added
 - **Hidden Daily Calculator — Standard, Scientific & Programmer BIN/OCT/DEC/HEX (`calculatorEngine.ts`, `CalculatorPanel.tsx`, `ExpandedCard.tsx`, `islandStore.ts`, `GlobalHotkeyManager.cs`, `HostSettingsSnapshot.cs`, `App.xaml.cs`, `translations.ts`):**

@@ -1,0 +1,318 @@
+using System.Net.Http;
+using System.Net.NetworkInformation;
+using System.Runtime.CompilerServices;
+using System.Text;
+using MyPartner.Core.Ai;
+
+namespace MyPartner.Host.Services.Ai;
+
+internal sealed record AiRoutedChunk(
+    string? DeltaText,
+    IReadOnlyList<AiCitation>? Citations,
+    bool Done,
+    string UsedProvider,
+    string UsedModel,
+    bool IsOfflineFallback,
+    bool WebSearchDegraded);
+
+/// <summary>
+/// Routes AI completions between Cloud (<c>gemini</c> / <c>openaiCompat</c>) and 100% offline <c>ollama</c>,
+/// monitoring network availability and performing automatic pre-token failover in <c>auto</c> mode.
+/// </summary>
+internal sealed class AiProviderRouter : IDisposable
+{
+    private readonly GeminiAiProvider _gemini;
+    private readonly OpenAiCompatibleProvider _openAi;
+    private readonly OllamaLocalProvider _ollama;
+    private readonly Func<bool> _isNetworkAvailable;
+    private readonly Func<byte[], CancellationToken, Task<string>> _ocrFallback;
+    private bool _subscribedNetworkEvent;
+
+    public AiProviderRouter(
+        GeminiAiProvider gemini,
+        OpenAiCompatibleProvider openAi,
+        OllamaLocalProvider ollama,
+        Func<bool>? isNetworkAvailable = null,
+        Func<byte[], CancellationToken, Task<string>>? ocrFallback = null,
+        bool subscribeNetworkEvents = true)
+    {
+        _gemini = gemini ?? throw new ArgumentNullException(nameof(gemini));
+        _openAi = openAi ?? throw new ArgumentNullException(nameof(openAi));
+        _ollama = ollama ?? throw new ArgumentNullException(nameof(ollama));
+        _isNetworkAvailable = isNetworkAvailable ?? (() => NetworkInterface.GetIsNetworkAvailable());
+        _ocrFallback = ocrFallback ?? OfflineOcrHelper.ExtractTextFromPngAsync;
+
+        if (subscribeNetworkEvents)
+        {
+            NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
+            _subscribedNetworkEvent = true;
+        }
+    }
+
+    public event EventHandler? ConnectivityChanged;
+
+    public bool IsNetworkOnline()
+    {
+        try
+        {
+            return _isNetworkAvailable();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async IAsyncEnumerable<AiRoutedChunk> RouteStreamAsync(
+        HostSettingsSnapshot settings,
+        string? geminiKey,
+        string? openAiKey,
+        string systemPrompt,
+        IReadOnlyList<AiConversationTurn> turns,
+        bool webSearchRequested,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        bool online = IsNetworkOnline();
+        string routingMode = settings.AiRoutingMode;
+
+        IAiProvider cloudProvider = settings.AiActiveCloudProvider == "openaiCompat" ? _openAi : _gemini;
+        AiExecutionRequest cloudRequest = BuildExecutionRequest(cloudProvider.ProviderId, settings, geminiKey, openAiKey, systemPrompt, turns, webSearchRequested);
+        AiExecutionRequest ollamaRequest = BuildExecutionRequest("ollama", settings, geminiKey, openAiKey, systemPrompt, turns, webSearch: false);
+
+        if (routingMode == "offlineOnly")
+        {
+            await foreach (AiRoutedChunk chunk in ExecuteWithVisionOcrFallbackAsync(_ollama, ollamaRequest, isOfflineFallback: false, webSearchRequested, cancellationToken).ConfigureAwait(false))
+            {
+                yield return chunk;
+            }
+
+            yield break;
+        }
+
+        if (routingMode == "auto" && !online)
+        {
+            await foreach (AiRoutedChunk chunk in ExecuteWithVisionOcrFallbackAsync(_ollama, ollamaRequest, isOfflineFallback: true, webSearchRequested, cancellationToken).ConfigureAwait(false))
+            {
+                yield return chunk;
+            }
+
+            yield break;
+        }
+
+        // Try active cloud provider first; allow automatic failover to Ollama ONLY if no token was emitted yet.
+        bool emittedAnyDelta = false;
+        bool shouldFailoverToOllama = false;
+        Exception? cloudFailure = null;
+
+        IAsyncEnumerator<AiRoutedChunk>? enumerator = null;
+        try
+        {
+            enumerator = ExecuteWithVisionOcrFallbackAsync(
+                cloudProvider,
+                cloudRequest,
+                isOfflineFallback: false,
+                webSearchRequested,
+                cancellationToken).GetAsyncEnumerator(cancellationToken);
+
+            while (true)
+            {
+                AiRoutedChunk current;
+                try
+                {
+                    if (!await enumerator.MoveNextAsync().ConfigureAwait(false))
+                    {
+                        break;
+                    }
+
+                    current = enumerator.Current;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (IsTransientOrNetworkFailure(ex, settings, cloudProvider.ProviderId, geminiKey))
+                {
+                    cloudFailure = ex;
+                    if (routingMode == "auto" && !emittedAnyDelta)
+                    {
+                        shouldFailoverToOllama = true;
+                        break;
+                    }
+
+                    throw;
+                }
+
+                if (!string.IsNullOrEmpty(current.DeltaText))
+                {
+                    emittedAnyDelta = true;
+                }
+
+                yield return current;
+            }
+        }
+        finally
+        {
+            if (enumerator is not null)
+            {
+                await enumerator.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+
+        if (shouldFailoverToOllama)
+        {
+            await foreach (AiRoutedChunk chunk in ExecuteWithVisionOcrFallbackAsync(_ollama, ollamaRequest, isOfflineFallback: true, webSearchRequested, cancellationToken).ConfigureAwait(false))
+            {
+                yield return chunk;
+            }
+
+            yield break;
+        }
+
+        if (cloudFailure is not null)
+        {
+            throw cloudFailure;
+        }
+    }
+
+    public async Task<(bool Ok, string Message)> TestProviderAsync(
+        string providerId,
+        HostSettingsSnapshot settings,
+        string? geminiKey,
+        string? openAiKey,
+        CancellationToken cancellationToken = default)
+    {
+        IAiProvider provider = providerId switch
+        {
+            "gemini" => _gemini,
+            "openaiCompat" => _openAi,
+            "ollama" => _ollama,
+            _ => throw new ArgumentException($"Unsupported provider '{providerId}'.", nameof(providerId)),
+        };
+
+        AiExecutionRequest req = BuildExecutionRequest(
+            providerId,
+            settings,
+            geminiKey,
+            openAiKey,
+            systemPrompt: string.Empty,
+            turns: [],
+            webSearch: false);
+        return await provider.TestConnectionAsync(req, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async IAsyncEnumerable<AiRoutedChunk> ExecuteWithVisionOcrFallbackAsync(
+        IAiProvider provider,
+        AiExecutionRequest request,
+        bool isOfflineFallback,
+        bool webSearchRequested,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        bool webSearchDegraded = webSearchRequested && !provider.SupportsWebSearch;
+        AiExecutionRequest effectiveRequest = request;
+
+        // If any turn has an image but the target provider/model cannot do native Vision, run local Windows OCR automatically.
+        if (!provider.SupportsVision(request) && request.Turns.Any(static t => t.ImagePngBytes is { Length: > 0 }))
+        {
+            List<AiConversationTurn> converted = new(request.Turns.Count);
+            foreach (AiConversationTurn turn in request.Turns)
+            {
+                if (turn.ImagePngBytes is { Length: > 0 })
+                {
+                    string ocrText = await _ocrFallback(turn.ImagePngBytes, cancellationToken).ConfigureAwait(false);
+                    string augmented = string.IsNullOrWhiteSpace(ocrText)
+                        ? $"{turn.Content}\n\n[Note: Image snip was captured, but no text could be recognized via offline Windows OCR.]"
+                        : $"{turn.Content}\n\n[Extracted Screen-Snip Text via Offline Windows OCR]:\n{ocrText}";
+                    converted.Add(new AiConversationTurn(turn.Role, augmented, null));
+                }
+                else
+                {
+                    converted.Add(turn);
+                }
+            }
+
+            effectiveRequest = request with { Turns = converted };
+        }
+
+        await foreach (AiStreamChunk chunk in provider.StreamAsync(effectiveRequest, cancellationToken).ConfigureAwait(false))
+        {
+            yield return new AiRoutedChunk(
+                chunk.DeltaText,
+                chunk.Citations,
+                chunk.Done,
+                provider.ProviderId,
+                effectiveRequest.Model,
+                isOfflineFallback,
+                webSearchDegraded);
+        }
+    }
+
+    private static bool IsTransientOrNetworkFailure(
+        Exception ex,
+        HostSettingsSnapshot settings,
+        string providerId,
+        string? geminiKey)
+    {
+        if (ex is HttpRequestException || ex is TaskCanceledException)
+        {
+            return true;
+        }
+
+        // If Gemini is active without a key and user is in Auto mode with Ollama installed, allow graceful fallback.
+        if (ex is InvalidOperationException &&
+            providerId == "gemini" &&
+            string.IsNullOrWhiteSpace(geminiKey) &&
+            settings.AiRoutingMode == "auto")
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static AiExecutionRequest BuildExecutionRequest(
+        string providerId,
+        HostSettingsSnapshot settings,
+        string? geminiKey,
+        string? openAiKey,
+        string systemPrompt,
+        IReadOnlyList<AiConversationTurn> turns,
+        bool webSearch) =>
+        providerId switch
+        {
+            "gemini" => new AiExecutionRequest(
+                "gemini",
+                settings.AiGeminiModel,
+                systemPrompt,
+                turns,
+                WebSearch: webSearch,
+                ApiKey: geminiKey),
+            "openaiCompat" => new AiExecutionRequest(
+                "openaiCompat",
+                settings.AiOpenAiModel,
+                systemPrompt,
+                turns,
+                WebSearch: false,
+                ApiKey: openAiKey,
+                BaseUrl: settings.AiOpenAiBaseUrl,
+                OpenAiSupportsVision: settings.AiOpenAiSupportsVision),
+            _ => new AiExecutionRequest(
+                "ollama",
+                settings.AiOllamaModel,
+                systemPrompt,
+                turns,
+                WebSearch: false,
+                OllamaPort: settings.AiOllamaPort),
+        };
+
+    private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e) =>
+        ConnectivityChanged?.Invoke(this, EventArgs.Empty);
+
+    public void Dispose()
+    {
+        if (_subscribedNetworkEvent)
+        {
+            NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+            _subscribedNetworkEvent = false;
+        }
+    }
+}

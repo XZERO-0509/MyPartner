@@ -1,0 +1,24 @@
+<Window x:Class="MyPartner.Host.Windows.AiStudioWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="MyPartner AI Studio"
+        Width="1000"
+        Height="700"
+        MinWidth="760"
+        MinHeight="520"
+        Background="Transparent"
+        WindowStartupLocation="CenterScreen"
+        Icon="/Assets/MyPartner.ico">
+    <WindowChrome.WindowChrome>
+        <WindowChrome GlassFrameThickness="-1"
+                      CaptionHeight="0"
+                      ResizeBorderThickness="6"
+                      CornerRadius="12"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+    <Grid Background="Transparent">
+        <wv2:WebView2 x:Name="StudioWebView" />
+    </Grid>
+</Window>

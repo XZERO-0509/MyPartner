@@ -8,6 +8,7 @@ import {
   PinOff,
   Settings,
   Shield,
+  Sparkles,
 } from 'lucide-react';
 import { hostBridge } from '../bridge/hostBridge';
 import type { IslandTabId } from '../bridge/types';
@@ -17,6 +18,7 @@ import {
   resolveEnabledIslandTab,
   useIslandStore,
 } from '../state/islandStore';
+import { AiQuickOverlay } from './AiQuickOverlay';
 import { CalculatorPanel } from './CalculatorPanel';
 import { PrivacyDots } from './shared/IslandPrimitives';
 import { AgendaTab } from './tabs/AgendaTab';
@@ -49,6 +51,9 @@ export function ExpandedCard() {
   const isCalculatorOpen = useIslandStore((s) => s.isCalculatorOpen);
   const openCalculator = useIslandStore((s) => s.openCalculator);
   const closeCalculator = useIslandStore((s) => s.closeCalculator);
+  const isAiOverlayOpen = useIslandStore((s) => s.isAiOverlayOpen);
+  const openAiOverlay = useIslandStore((s) => s.openAiOverlay);
+  const closeAiOverlay = useIslandStore((s) => s.closeAiOverlay);
 
   const visibleTabs = useMemo(
     () => TABS.filter((tab) => isIslandTabEnabled(tab.id, settings)),
@@ -171,9 +176,18 @@ export function ExpandedCard() {
         </div>
       </div>
 
-      {/* Tab Content or Hidden Calculator Overlay */}
+      {/* Tab Content or Quick Overlays (AI / Calculator) */}
       <div className="pt-2.5 max-h-[345px] overflow-y-auto island-scroll pr-0.5">
-        {isCalculatorOpen && settings.moduleCalculatorEnabled ? (
+        {isAiOverlayOpen && settings.moduleAiEnabled ? (
+          <motion.div
+            key="ai-overlay"
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.12, ease: 'easeOut' }}
+          >
+            <AiQuickOverlay onClose={closeAiOverlay} />
+          </motion.div>
+        ) : isCalculatorOpen && settings.moduleCalculatorEnabled ? (
           <motion.div
             key="calculator"
             initial={{ opacity: 0, y: 4 }}
@@ -197,17 +211,33 @@ export function ExpandedCard() {
         )}
       </div>
 
-      {!isCalculatorOpen && settings.moduleCalculatorEnabled && (
-        <button
-          type="button"
-          data-testid="hidden-calculator-trigger"
-          aria-label={tr('calc.title')}
-          title={`${tr('calc.title')} (${settings.hotkeyCalculator})`}
-          onClick={() => openCalculator()}
-          className="absolute bottom-2 right-2 p-1 rounded-full text-white/75 opacity-25 hover:opacity-100 focus-visible:opacity-100 hover:bg-white/10 transition-opacity"
-        >
-          <Calculator className="h-3.5 w-3.5" />
-        </button>
+      {!isCalculatorOpen && !isAiOverlayOpen && (settings.moduleAiEnabled || settings.moduleCalculatorEnabled) && (
+        <div className="absolute bottom-2 right-2 flex items-center gap-1">
+          {settings.moduleAiEnabled && (
+            <button
+              type="button"
+              data-testid="hidden-ai-trigger"
+              aria-label={tr('ai.quickTitle')}
+              title={`${tr('ai.quickTitle')} (${settings.hotkeyAiQuickOverlay})`}
+              onClick={() => openAiOverlay()}
+              className="p-1 rounded-full text-sky-300/80 opacity-25 hover:opacity-100 focus-visible:opacity-100 hover:bg-white/10 transition-opacity"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {settings.moduleCalculatorEnabled && (
+            <button
+              type="button"
+              data-testid="hidden-calculator-trigger"
+              aria-label={tr('calc.title')}
+              title={`${tr('calc.title')} (${settings.hotkeyCalculator})`}
+              onClick={() => openCalculator()}
+              className="p-1 rounded-full text-white/75 opacity-25 hover:opacity-100 focus-visible:opacity-100 hover:bg-white/10 transition-opacity"
+            >
+              <Calculator className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

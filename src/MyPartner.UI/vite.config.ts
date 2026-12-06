@@ -30,6 +30,7 @@ export default defineConfig(({ command }) => ({
       input: {
         island: resolve(__dirname, 'island.html'),
         settings: resolve(__dirname, 'settings.html'),
+        studio: resolve(__dirname, 'studio.html'),
       },
     },
   },

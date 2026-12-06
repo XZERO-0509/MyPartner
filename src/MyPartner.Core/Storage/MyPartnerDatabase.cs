@@ -11,7 +11,7 @@ public static class MyPartnerDatabase
     /// <summary>
     /// Current SQLite schema version stored via <c>PRAGMA user_version</c>.
     /// </summary>
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
     private const string SchemaSql = """
         CREATE TABLE IF NOT EXISTS settings (
@@ -89,12 +89,43 @@ public static class MyPartnerDatabase
             created_at TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS ai_sessions (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            mode TEXT NOT NULL CHECK (mode IN ('chat', 'translate', 'document')),
+            provider_id TEXT NOT NULL,
+            model_name TEXT NOT NULL,
+            pinned INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS ai_messages (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES ai_sessions(id) ON DELETE CASCADE,
+            role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
+            content_enc BLOB NOT NULL,
+            citations_json TEXT NULL,
+            actions_json TEXT NULL,
+            metadata_json TEXT NULL,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS ai_provider_secrets (
+            provider_id TEXT PRIMARY KEY CHECK (provider_id IN ('gemini', 'openaiCompat')),
+            encrypted_key BLOB NOT NULL,
+            key_hint TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
         CREATE INDEX IF NOT EXISTS idx_calendar_events_start_at ON calendar_events(start_at);
         CREATE INDEX IF NOT EXISTS idx_calendar_events_external_uid ON calendar_events(external_uid);
         CREATE INDEX IF NOT EXISTS idx_clipboard_history_created_at ON clipboard_history(created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_pomodoro_sessions_started_at ON pomodoro_sessions(started_at);
+        CREATE INDEX IF NOT EXISTS idx_ai_sessions_updated_at ON ai_sessions(pinned DESC, updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_ai_messages_session_created ON ai_messages(session_id, created_at ASC);
 
-        PRAGMA user_version = 1;
+        PRAGMA user_version = 2;
         """;
 
     /// <summary>

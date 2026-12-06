@@ -146,6 +146,9 @@ export function BehaviorSection({
             settings.hotkeyQuickNote,
             settings.hotkeyPrivacyMode,
             settings.hotkeyCalculator,
+            settings.hotkeyAiQuickOverlay,
+            settings.hotkeySelectTranslate,
+            settings.hotkeyScreenSnip,
           ]}
           onChange={(val) => onUpdate('hotkeyToggleExpand', val)}
         />
@@ -160,6 +163,9 @@ export function BehaviorSection({
             settings.hotkeyQuickNote,
             settings.hotkeyPrivacyMode,
             settings.hotkeyCalculator,
+            settings.hotkeyAiQuickOverlay,
+            settings.hotkeySelectTranslate,
+            settings.hotkeyScreenSnip,
           ]}
           onChange={(val) => onUpdate('hotkeyToggleHide', val)}
         />
@@ -174,6 +180,9 @@ export function BehaviorSection({
             settings.hotkeyQuickNote,
             settings.hotkeyPrivacyMode,
             settings.hotkeyCalculator,
+            settings.hotkeyAiQuickOverlay,
+            settings.hotkeySelectTranslate,
+            settings.hotkeyScreenSnip,
           ]}
           onChange={(val) => onUpdate('hotkeyToggleFocus', val)}
         />
@@ -188,6 +197,9 @@ export function BehaviorSection({
             settings.hotkeyToggleFocus,
             settings.hotkeyPrivacyMode,
             settings.hotkeyCalculator,
+            settings.hotkeyAiQuickOverlay,
+            settings.hotkeySelectTranslate,
+            settings.hotkeyScreenSnip,
           ]}
           onChange={(val) => onUpdate('hotkeyQuickNote', val)}
         />
@@ -202,8 +214,62 @@ export function BehaviorSection({
             settings.hotkeyToggleFocus,
             settings.hotkeyQuickNote,
             settings.hotkeyPrivacyMode,
+            settings.hotkeyAiQuickOverlay,
+            settings.hotkeySelectTranslate,
+            settings.hotkeyScreenSnip,
           ]}
           onChange={(val) => onUpdate('hotkeyCalculator', val)}
+        />
+        <HotkeyField
+          id="hotkey-ai-overlay"
+          label={t(settings.language, 'behavior.hotkeyAiOverlay')}
+          value={settings.hotkeyAiQuickOverlay}
+          defaultValue={DEFAULT_SETTINGS.hotkeyAiQuickOverlay}
+          otherHotkeys={[
+            settings.hotkeyToggleExpand,
+            settings.hotkeyToggleHide,
+            settings.hotkeyToggleFocus,
+            settings.hotkeyQuickNote,
+            settings.hotkeyPrivacyMode,
+            settings.hotkeyCalculator,
+            settings.hotkeySelectTranslate,
+            settings.hotkeyScreenSnip,
+          ]}
+          onChange={(val) => onUpdate('hotkeyAiQuickOverlay', val)}
+        />
+        <HotkeyField
+          id="hotkey-select-translate"
+          label={t(settings.language, 'behavior.hotkeySelectTranslate')}
+          value={settings.hotkeySelectTranslate}
+          defaultValue={DEFAULT_SETTINGS.hotkeySelectTranslate}
+          otherHotkeys={[
+            settings.hotkeyToggleExpand,
+            settings.hotkeyToggleHide,
+            settings.hotkeyToggleFocus,
+            settings.hotkeyQuickNote,
+            settings.hotkeyPrivacyMode,
+            settings.hotkeyCalculator,
+            settings.hotkeyAiQuickOverlay,
+            settings.hotkeyScreenSnip,
+          ]}
+          onChange={(val) => onUpdate('hotkeySelectTranslate', val)}
+        />
+        <HotkeyField
+          id="hotkey-screen-snip"
+          label={t(settings.language, 'behavior.hotkeyScreenSnip')}
+          value={settings.hotkeyScreenSnip}
+          defaultValue={DEFAULT_SETTINGS.hotkeyScreenSnip}
+          otherHotkeys={[
+            settings.hotkeyToggleExpand,
+            settings.hotkeyToggleHide,
+            settings.hotkeyToggleFocus,
+            settings.hotkeyQuickNote,
+            settings.hotkeyPrivacyMode,
+            settings.hotkeyCalculator,
+            settings.hotkeyAiQuickOverlay,
+            settings.hotkeySelectTranslate,
+          ]}
+          onChange={(val) => onUpdate('hotkeyScreenSnip', val)}
         />
       </SettingCard>
 

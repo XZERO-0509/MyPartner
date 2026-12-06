@@ -40,9 +40,13 @@ Built with **.NET 9 (WPF + Win32 + WebView2)** and **React + TypeScript + Tailwi
   - Volume/Mute slider, laptop WMI / external DDC/CI display brightness control, live CPU/RAM/Battery/Network pulse.
   - Real-time Camera & Microphone active indicators + **Windows Notification Bridge** with **Do Not Disturb**, per-app muting, and **Privacy Mode**.
 - **Global Hotkeys, System Tray & Backup**
-  - Default shortcuts: `Ctrl+Alt+Space` (Expand), `Ctrl+Alt+H` (Show/Hide), `Ctrl+Alt+F` (Focus), `Ctrl+Alt+N` (Quick Note), `Ctrl+Alt+P` (Privacy Mode), `Ctrl+Alt+C` (Hidden Calculator).
+  - Default shortcuts: `Ctrl+Alt+Space` (Expand), `Ctrl+Alt+H` (Show/Hide), `Ctrl+Alt+F` (Focus), `Ctrl+Alt+N` (Quick Note), `Ctrl+Alt+P` (Privacy Mode), `Ctrl+Alt+C` (Hidden Calculator), `Ctrl+Alt+A` (Quick AI Overlay), `Ctrl+Alt+T` (Select-to-Translate), `Ctrl+Alt+S` (Screen-Snip Vision).
   - **Subtle Hidden Calculator (`Std` / `Sci` / `Prog`):** Low-profile bottom-right trigger (`Ctrl+Alt+C`) with Standard, Scientific, and 64-bit Programmer modes (live `HEX` / `DEC` / `OCT` / `BIN` conversion and bitwise ops).
-  - Full local JSON export/import backup in **Settings → Data & Backup**.
+  - **Phase 2A — Multi-Provider AI Partner, Universal Translator & Glassmorphism AI Studio:**
+    - **Multi-Provider + Auto-Offline Failover:** Supports **Google Gemini** (`x-goog-api-key` + Web Research `google_search` citations + Vision), **OpenAI-Compatible** endpoints, and 100% offline **Ollama** (`127.0.0.1:11434`, recommended `gemma3:4b` or `qwen2.5:7b`) with automatic pre-token failover when offline.
+    - **All-Language Translator, `Select-to-Translate` (`Ctrl+Alt+T`) & `Screen-Snip Vision` (`Ctrl+Alt+S`):** Instant translation across any world language/custom register without polluting Clipboard History, plus multi-DPI Screen-Snip Vision with offline Windows OCR fallback.
+    - **Hardware-Accelerated Glassmorphism AI Studio & Native `.pdf` / `.docx` / `.xlsx` Export:** Frameless Windows DWM Acrylic/Mica workspace (`Ctrl+Alt+A` → `↗ Studio`, Always-on-Top Pin, Opacity slider) with DPAPI-encrypted sessions, confirmed **Save to Notes / Agenda / Checklist / Pomodoro** cards, and CJK-complete export to PDF, Word, and Excel.
+  - Full local JSON export/import backup in **Settings → Data & Backup** (API keys stored DPAPI-encrypted locally and never exported).
 
 ### Project Structure
 
@@ -227,6 +231,10 @@ Dibangun menggunakan **.NET 9 (WPF + Win32 + WebView2)** dan **React + TypeScrip
   - Kelola jadwal harian, impor kalender `.ics` offline (`RRULE`), dan scan jadwal kuliah/kegiatan dari PDF atau foto 100% offline via Windows OCR dengan daftar centang konfirmasi.
 - **Catatan Cepat (`Notes`), Kalkulator Tersembunyi (`Ctrl+Alt+C`), File Shelf & Privasi**
   - Catatan Markdown terenkripsi, **Kalkulator Tersembunyi** samar di pojok kanan bawah (mode Standar, Ilmiah, & Programmer **HEX / DEC / OCT / BIN** 64-bit), File Shelf *drag & drop*, riwayat clipboard terenkripsi, kontrol volume/kecerahan layar, indikator Kamera/Mikrofon aktif, **Notification Bridge**, serta Export/Import JSON.
+- **Phase 2A — Partner AI Multi-Provider, Penerjemah Universal & AI Studio Glassmorphism (`Ctrl+Alt+A` / `T` / `S`)**
+  - **Multi-Provider + Failover Otomatis Offline:** Mendukung **Google Gemini** (Web Research `google_search` + sitasi), **OpenAI-Compatible**, dan **Ollama Local** 100% offline (`gemma3:4b` / `qwen2.5:7b`) dengan perpindahan otomatis saat internet terputus.
+  - **Terjemah Semua Bahasa (`Ctrl+Alt+T`) & Screen-Snip Vision (`Ctrl+Alt+S`):** Terjemahkan teks terpilih atau tangkapan layar rumus/kanji Jepang (fallback otomatis Windows OCR offline) ke bahasa/gaya bahasa apa saja tanpa mengotori riwayat clipboard.
+  - **AI Studio Transparan & Export `.pdf` / `.docx` / `.xlsx`:** Jendela glassmorphism Windows DWM Acrylic/Mica ringan (`60–120fps`), pin *Always on Top*, dan export laporan rapi ke PDF, Word, maupun Excel.
 
 ### Kebutuhan Sistem
 

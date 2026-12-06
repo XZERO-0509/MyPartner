@@ -13,6 +13,9 @@ internal enum HotkeyAction
     QuickNote = 4,
     PrivacyMode = 5,
     Calculator = 6,
+    AiQuickOverlay = 7,
+    SelectTranslate = 8,
+    ScreenSnip = 9,
 }
 
 /// <summary>

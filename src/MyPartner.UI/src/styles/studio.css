@@ -1,0 +1,58 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --studio-panel-alpha: 0.56;
+  --studio-surface-alpha: 0.42;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font-family:
+    'Segoe UI Variable Text',
+    'Yu Gothic UI',
+    'Meiryo',
+    'Malgun Gothic',
+    'Microsoft YaHei',
+    system-ui,
+    -apple-system,
+    sans-serif;
+}
+
+/* Native GPU DWM provides Acrylic/Mica blur at OS composition level.
+   Do NOT add backdrop-filter: blur() inside scrollable containers so scrolling stays 60-120fps. */
+.studio-shell {
+  background-color: rgba(11, 14, 21, var(--studio-panel-alpha));
+}
+
+.studio-pane {
+  background-color: rgba(15, 19, 28, var(--studio-surface-alpha));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.studio-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 9999px;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.34);
+}

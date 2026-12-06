@@ -26,12 +26,29 @@ export const ALLOWED_BRIDGE_COMMANDS = [
   'alarm:snooze',
   'alarm:dismiss',
   'app:openSettingsWindow',
+  'app:openAiStudio',
   'app:setStartup',
   'app:exportBackup',
   'app:importBackup',
   'app:openExternalLink',
   'app:openAppLocation',
   'app:runUpdate',
+  'ai:sendPrompt',
+  'ai:translate',
+  'ai:promoteToStudio',
+  'ai:cancelRequest',
+  'ai:captureSnip',
+  'ai:listSessions',
+  'ai:getSession',
+  'ai:deleteSession',
+  'ai:renameSession',
+  'ai:exportDocument',
+  'ai:getProviderStatus',
+  'ai:listOllamaModels',
+  'ai:saveProviderSecret',
+  'ai:deleteProviderSecret',
+  'ai:testProviderConnection',
+  'studio:windowControl',
 ] as const;
 
 export type BridgeCommandType = (typeof ALLOWED_BRIDGE_COMMANDS)[number];
@@ -278,6 +295,116 @@ export type AnimationFeel = 'snappy' | 'balanced' | 'soft';
 export type TriggerMode = 'hoverAndClick' | 'clickOnly';
 export type AppLanguage = 'en' | 'id' | 'ja' | 'ko' | 'zh' | 'vi' | 'es' | 'fr' | 'de';
 
+export type AiProviderId = 'gemini' | 'openaiCompat' | 'ollama';
+export type AiRoutingMode = 'auto' | 'cloudOnly' | 'offlineOnly';
+export type AiTranslateTone = 'natural' | 'formal' | 'casual' | 'academic' | 'concise';
+export type AiStudioBackdrop = 'acrylic' | 'mica';
+export type AiOverlayMode = 'ai' | 'translate' | 'snip';
+export type AiStudioView = 'chat' | 'translate' | 'document';
+
+export interface AiCitation {
+  title: string;
+  url: string;
+}
+
+export interface AiProposedAction {
+  kind: 'saveNote' | 'addAgenda' | 'addChecklist' | 'startPomodoro' | string;
+  label: string;
+  params: Record<string, string>;
+}
+
+export interface AiMessageMetadata {
+  providerId: string;
+  modelName: string;
+  usedWebSearch: boolean;
+  webSearchDegraded: boolean;
+  usedOfflineFallback: boolean;
+  hasImageSnip: boolean;
+}
+
+export interface AiSessionSummary {
+  id: string;
+  title: string;
+  mode: 'chat' | 'translate' | 'document' | string;
+  providerId: string;
+  modelName: string;
+  pinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+  preview?: string | null;
+}
+
+export interface AiMessageRecord {
+  id: string;
+  sessionId: string;
+  role: 'user' | 'assistant' | 'system' | string;
+  content: string;
+  citations: AiCitation[];
+  proposedActions: AiProposedAction[];
+  metadata?: AiMessageMetadata | null;
+  createdAt: string;
+}
+
+export interface AiSessionDetail {
+  session: AiSessionSummary;
+  messages: AiMessageRecord[];
+}
+
+export interface AiProviderSecretInfo {
+  providerId: string;
+  hasKey: boolean;
+  keyHint: string;
+}
+
+export interface AiProviderStatusSnapshot {
+  networkOnline: boolean;
+  activeProvider: string;
+  activeModel: string;
+  routingMode: AiRoutingMode | string;
+  ollamaRunning: boolean;
+  ollamaModels: string[];
+  geminiSecret: AiProviderSecretInfo;
+  openAiSecret: AiProviderSecretInfo;
+  stateBadge: 'online' | 'offlineLocal' | 'offlineFallback' | 'offlineUnavailable' | string;
+}
+
+export interface AiSnipCaptureResult {
+  cancelled: boolean;
+  snipId?: string | null;
+  previewDataUrl?: string | null;
+  width: number;
+  height: number;
+}
+
+export interface AiExportSheet {
+  name: string;
+  headers: string[];
+  rows: string[][];
+}
+
+export interface AiExportResult {
+  cancelled: boolean;
+  success: boolean;
+  savedPath?: string | null;
+  format: string;
+  errorMessage?: string | null;
+}
+
+export interface AiStreamDeltaPayload {
+  requestId: string;
+  sessionId?: string | null;
+  deltaText: string;
+  done: boolean;
+  citations?: AiCitation[] | null;
+  proposedActions?: AiProposedAction[] | null;
+  usedProvider: string;
+  usedModel: string;
+  isOfflineFallback: boolean;
+  webSearchDegraded?: boolean;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+}
+
 export interface SettingsSnapshot {
   style: IslandStyle;
   scalePercent: number;
@@ -318,6 +445,9 @@ export interface SettingsSnapshot {
   hotkeyQuickNote: string;
   hotkeyPrivacyMode: string;
   hotkeyCalculator: string;
+  hotkeyAiQuickOverlay: string;
+  hotkeySelectTranslate: string;
+  hotkeyScreenSnip: string;
   moduleMediaEnabled: boolean;
   lyricsEnabled: boolean;
   modulePomodoroEnabled: boolean;
@@ -326,11 +456,25 @@ export interface SettingsSnapshot {
   moduleNotesEnabled: boolean;
   moduleShelfClipboardEnabled: boolean;
   moduleCalculatorEnabled: boolean;
+  moduleAiEnabled: boolean;
   wellnessWaterEnabled: boolean;
   wellnessEyeBreakEnabled: boolean;
   wellnessStretchEnabled: boolean;
   systemHudEnabled: boolean;
   privacyIndicatorEnabled: boolean;
+  aiActiveCloudProvider: 'gemini' | 'openaiCompat';
+  aiRoutingMode: AiRoutingMode;
+  aiGeminiModel: string;
+  aiOpenAiBaseUrl: string;
+  aiOpenAiModel: string;
+  aiOpenAiSupportsVision: boolean;
+  aiOllamaPort: number;
+  aiOllamaModel: string;
+  aiDefaultTargetLanguage: string;
+  aiDefaultTone: AiTranslateTone;
+  aiStudioBackdrop: AiStudioBackdrop;
+  aiStudioOpacityPercent: number;
+  aiStudioTopmost: boolean;
 }
 
 export const DEFAULT_SETTINGS: SettingsSnapshot = {
@@ -373,6 +517,9 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   hotkeyQuickNote: 'Ctrl+Alt+N',
   hotkeyPrivacyMode: 'Ctrl+Alt+P',
   hotkeyCalculator: 'Ctrl+Alt+C',
+  hotkeyAiQuickOverlay: 'Ctrl+Alt+A',
+  hotkeySelectTranslate: 'Ctrl+Alt+T',
+  hotkeyScreenSnip: 'Ctrl+Alt+S',
   moduleMediaEnabled: true,
   lyricsEnabled: true,
   modulePomodoroEnabled: true,
@@ -381,11 +528,25 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   moduleNotesEnabled: true,
   moduleShelfClipboardEnabled: true,
   moduleCalculatorEnabled: true,
+  moduleAiEnabled: true,
   wellnessWaterEnabled: true,
   wellnessEyeBreakEnabled: true,
   wellnessStretchEnabled: true,
   systemHudEnabled: true,
   privacyIndicatorEnabled: true,
+  aiActiveCloudProvider: 'gemini',
+  aiRoutingMode: 'auto',
+  aiGeminiModel: 'gemini-2.5-flash',
+  aiOpenAiBaseUrl: 'https://api.openai.com/v1',
+  aiOpenAiModel: 'gpt-4o-mini',
+  aiOpenAiSupportsVision: false,
+  aiOllamaPort: 11434,
+  aiOllamaModel: 'gemma3:4b',
+  aiDefaultTargetLanguage: 'Indonesian',
+  aiDefaultTone: 'natural',
+  aiStudioBackdrop: 'acrylic',
+  aiStudioOpacityPercent: 78,
+  aiStudioTopmost: false,
 };
 
 export type DataCrudPayload =
@@ -437,17 +598,17 @@ export type DataCrudPayload =
       recurrenceJson?: string | null;
       enabled?: boolean;
     }
-  | { entity: 'scratchpad'; action: 'list' }
-  | { entity: 'scratchpad'; action: 'get' | 'delete'; id: number }
+  | { entity: 'scratchpad' | 'notes'; action: 'list' }
+  | { entity: 'scratchpad' | 'notes'; action: 'get' | 'delete'; id: number }
   | {
-      entity: 'scratchpad';
+      entity: 'scratchpad' | 'notes';
       action: 'create';
       title?: string;
       content?: string;
       pinned?: boolean;
     }
   | {
-      entity: 'scratchpad';
+      entity: 'scratchpad' | 'notes';
       action: 'update';
       id: number;
       title?: string;
@@ -497,12 +658,72 @@ export interface BridgeCommandPayloadMap {
   'alarm:snooze': { alarmId: number; snoozeMinutes?: number };
   'alarm:dismiss': { alarmId: number };
   'app:openSettingsWindow': Record<string, never>;
+  'app:openAiStudio': { initialView?: AiStudioView; sessionId?: string; initialText?: string };
   'app:setStartup': { enabled: boolean };
   'app:exportBackup': Record<string, never>;
   'app:importBackup': { json?: string };
   'app:openExternalLink': { url: string };
   'app:openAppLocation': { target: 'install' | 'data' };
   'app:runUpdate': Record<string, never>;
+  'ai:sendPrompt': {
+    requestId?: string;
+    sessionId?: string | null;
+    mode?: 'chat' | 'translate' | 'document';
+    prompt?: string;
+    snipId?: string | null;
+    webSearch?: boolean;
+    sourceLanguage?: string;
+    targetLanguage?: string;
+    tone?: string;
+    includeNuance?: boolean;
+    formatPreset?: string;
+    callerWindow?: 'island' | 'aiStudio';
+  };
+  'ai:translate': {
+    requestId?: string;
+    sessionId?: string | null;
+    text?: string;
+    prompt?: string;
+    snipId?: string | null;
+    sourceLanguage?: string;
+    targetLanguage?: string;
+    tone?: string;
+    includeNuance?: boolean;
+    callerWindow?: 'island' | 'aiStudio';
+  };
+  'ai:promoteToStudio': {
+    mode: string;
+    prompt: string;
+    response: string;
+    title?: string;
+    citations?: AiCitation[];
+    proposedActions?: AiProposedAction[];
+    providerId?: string;
+    modelName?: string;
+  };
+  'ai:cancelRequest': { requestId: string };
+  'ai:captureSnip': { callerWindow?: string };
+  'ai:listSessions': Record<string, never>;
+  'ai:getSession': { sessionId: string };
+  'ai:deleteSession': { sessionId: string };
+  'ai:renameSession': { sessionId: string; title?: string; pinned?: boolean };
+  'ai:exportDocument': {
+    format: 'pdf' | 'docx' | 'xlsx';
+    title: string;
+    content: string;
+    citations?: AiCitation[];
+    sheets?: AiExportSheet[];
+  };
+  'ai:getProviderStatus': Record<string, never>;
+  'ai:listOllamaModels': Record<string, never>;
+  'ai:saveProviderSecret': { providerId: 'gemini' | 'openaiCompat'; apiKey: string };
+  'ai:deleteProviderSecret': { providerId: 'gemini' | 'openaiCompat' };
+  'ai:testProviderConnection': { providerId: AiProviderId };
+  'studio:windowControl': {
+    action: 'dragMove' | 'minimize' | 'toggleMaximize' | 'close' | 'setTopmost' | 'setBackdrop';
+    value?: string;
+    enabled?: boolean;
+  };
 }
 
 export interface BridgeCommandResponseMap {
@@ -533,12 +754,29 @@ export interface BridgeCommandResponseMap {
   'alarm:snooze': { alarmId: number; snoozeMinutes: number };
   'alarm:dismiss': { alarmId: number };
   'app:openSettingsWindow': undefined;
+  'app:openAiStudio': undefined;
   'app:setStartup': { enabled: boolean };
   'app:exportBackup': { savedPath?: string | null; cancelled?: boolean; json?: string };
   'app:importBackup': BackupImportResult | { cancelled: true };
   'app:openExternalLink': undefined;
   'app:openAppLocation': { target: 'install' | 'data'; path: string; hasUpdater: boolean };
   'app:runUpdate': { started: boolean; reason: string; repoPath?: string | null };
+  'ai:sendPrompt': { requestId: string; sessionId?: string | null; started: boolean };
+  'ai:translate': { requestId: string; sessionId?: string | null; started: boolean };
+  'ai:promoteToStudio': { sessionId: string | null };
+  'ai:cancelRequest': { requestId: string };
+  'ai:captureSnip': AiSnipCaptureResult;
+  'ai:listSessions': AiSessionSummary[];
+  'ai:getSession': AiSessionDetail;
+  'ai:deleteSession': { deleted: boolean };
+  'ai:renameSession': AiSessionSummary;
+  'ai:exportDocument': AiExportResult;
+  'ai:getProviderStatus': AiProviderStatusSnapshot;
+  'ai:listOllamaModels': string[];
+  'ai:saveProviderSecret': AiProviderSecretInfo;
+  'ai:deleteProviderSecret': { deleted: boolean; providerId: string };
+  'ai:testProviderConnection': { providerId: string; ok: boolean; message: string };
+  'studio:windowControl': undefined;
 }
 
 export type IslandHostCommandName =
@@ -548,7 +786,9 @@ export type IslandHostCommandName =
   | 'setDnd'
   | 'setPrivacyMode'
   | 'summonOverFullscreen'
-  | 'toggleCalculator';
+  | 'toggleCalculator'
+  | 'toggleAiOverlay'
+  | 'openAiOverlay';
 
 export interface SystemAudioBrightnessPayload {
   volumePercent?: number | null;
@@ -568,6 +808,11 @@ export type HostPushMessage =
         clipboardEntries?: ClipboardEntry[];
         timersAlarms?: TimerAlarmItem[];
         audioBrightness?: SystemAudioBrightnessPayload | null;
+        aiStatus?: AiProviderStatusSnapshot | null;
+        sessions?: AiSessionSummary[];
+        initialView?: AiStudioView | null;
+        initialSessionId?: string | null;
+        initialText?: string | null;
       };
     }
   | {
@@ -576,8 +821,22 @@ export type HostPushMessage =
         command: IslandHostCommandName;
         tab?: IslandTabId;
         enabled?: boolean;
+        mode?: AiOverlayMode;
+        text?: string;
+        snip?: AiSnipCaptureResult;
       };
     }
+  | { type: 'ai:status'; payload: AiProviderStatusSnapshot }
+  | { type: 'ai:streamDelta'; payload: AiStreamDeltaPayload }
+  | {
+      type: 'studio:handoff';
+      payload: {
+        initialView?: AiStudioView | null;
+        initialSessionId?: string | null;
+        initialText?: string | null;
+      };
+    }
+  | { type: 'data:updated'; payload: { entity: string } }
   | { type: 'media:state'; payload: MediaStatePayload }
   | { type: 'media:lyrics'; payload: MediaLyricsPayload }
   | { type: 'hud:transient'; payload: TransientHudItem }

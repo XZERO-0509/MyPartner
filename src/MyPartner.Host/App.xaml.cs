@@ -11,6 +11,7 @@ using MyPartner.Core.Repositories;
 using MyPartner.Core.Storage;
 using MyPartner.Host.Interop;
 using MyPartner.Host.Services;
+using MyPartner.Host.Services.Ai;
 using MyPartner.Host.Tray;
 using MyPartner.Host.Windows;
 using WpfApplication = System.Windows.Application;
@@ -37,6 +38,7 @@ public partial class App : WpfApplication
     private HostSessionCoordinator? _coordinator;
     private IslandWindow? _islandWindow;
     private SettingsWindow? _settingsWindow;
+    private AiStudioWindow? _aiStudioWindow;
     private TrayIconManager? _trayIconManager;
     private FullscreenDetector? _fullscreenDetector;
     private GlobalHotkeyManager? _hotkeyManager;
@@ -50,6 +52,12 @@ public partial class App : WpfApplication
     private NotificationBridgeService? _notificationBridgeService;
     private SchedulerService? _schedulerService;
     private StartupTaskService? _startupTaskService;
+    private GeminiAiProvider? _geminiAiProvider;
+    private OpenAiCompatibleProvider? _openAiCompatibleProvider;
+    private OllamaLocalProvider? _ollamaLocalProvider;
+    private AiProviderRouter? _aiProviderRouter;
+    private AiOrchestratorService? _aiOrchestratorService;
+    private SelectToTranslateService? _selectToTranslateService;
 
     private IReadOnlyList<DisplayMonitorInfo> _monitors = [];
     private DisplayMonitorInfo? _targetMonitor;
@@ -140,6 +148,24 @@ public partial class App : WpfApplication
         _trayIconManager?.Dispose();
         _trayIconManager = null;
 
+        _aiOrchestratorService?.Dispose();
+        _aiOrchestratorService = null;
+
+        _aiProviderRouter?.Dispose();
+        _aiProviderRouter = null;
+
+        _geminiAiProvider?.Dispose();
+        _geminiAiProvider = null;
+
+        _openAiCompatibleProvider?.Dispose();
+        _openAiCompatibleProvider = null;
+
+        _ollamaLocalProvider?.Dispose();
+        _ollamaLocalProvider = null;
+
+        _aiStudioWindow?.Close();
+        _aiStudioWindow = null;
+
         _settingsWindow?.Close();
         _settingsWindow = null;
 
@@ -205,6 +231,7 @@ public partial class App : WpfApplication
         var productivityRepo = new ProductivityRepository(_dbConnection);
         var calendarRepo = new CalendarRepository(_dbConnection);
         var shelfClipboardRepo = new ShelfClipboardRepository(_dbConnection, storagePaths.ClipboardImagesDir);
+        var aiRepo = new AiRepository(_dbConnection);
         var backupService = new BackupService(_dbConnection);
 
         _startupTaskService = new StartupTaskService();
@@ -237,7 +264,8 @@ public partial class App : WpfApplication
             startupTaskService: _startupTaskService,
             onBeforeClipboardWrite: () => _clipboardWatcherService?.NotifyHostCopyStarting(),
             onAfterClipboardWrite: seq => _clipboardWatcherService?.NotifyHostCopyCompleted(seq),
-            localDataDir: storagePaths.BaseDir);
+            localDataDir: storagePaths.BaseDir,
+            openAiStudioAsync: OpenOrFocusAiStudioWindowAsync);
 
         var dispatcher = new HostCommandDispatcher(
             settingsRepo,
@@ -263,6 +291,53 @@ public partial class App : WpfApplication
         dispatcher.BindAlarmActions(_schedulerService);
         dispatcher.BindScheduleDocumentScanner(new DocumentScheduleScannerService(Dispatcher, GetActiveDialogOwner));
 
+        _geminiAiProvider = new GeminiAiProvider();
+        _openAiCompatibleProvider = new OpenAiCompatibleProvider();
+        _ollamaLocalProvider = new OllamaLocalProvider();
+        _aiProviderRouter = new AiProviderRouter(_geminiAiProvider, _openAiCompatibleProvider, _ollamaLocalProvider);
+
+        var snipService = new ScreenSnipService(Dispatcher, GetActiveDialogOwner);
+        var exportService = new DocumentExportService(Dispatcher, () => _webViewEnvironment, GetActiveDialogOwner);
+        _selectToTranslateService = new SelectToTranslateService(Dispatcher, _clipboardWatcherService);
+
+        _aiOrchestratorService = new AiOrchestratorService(
+            aiRepo,
+            _aiProviderRouter,
+            _ollamaLocalProvider,
+            snipService,
+            exportService,
+            getSettings: () => _currentSettings,
+            openAiStudio: OpenOrFocusAiStudioWindowAsync,
+            pushToWindow: (targetWindow, type, payload) =>
+            {
+                if (targetWindow == "aiStudio")
+                {
+                    PostToWindowSafely(() => _aiStudioWindow, (w, t, p) => w.PostPushMessage(t, p), type, payload);
+                }
+                else if (targetWindow == "settings")
+                {
+                    PostToWindowSafely(() => _settingsWindow, (w, t, p) => w.PostPushMessage(t, p), type, payload);
+                }
+                else
+                {
+                    PostToIslandSafely(type, payload);
+                }
+            },
+            broadcastAll: (type, payload) =>
+            {
+                PostToIslandSafely(type, payload);
+                PostToWindowSafely(() => _settingsWindow, (w, t, p) => w.PostPushMessage(t, p), type, payload);
+                PostToWindowSafely(() => _aiStudioWindow, (w, t, p) => w.PostPushMessage(t, p), type, payload);
+            },
+            dbGate: _dbGate);
+
+        dispatcher.BindAiHostService(_aiOrchestratorService);
+        dispatcher.BindStudioWindowActions(new StudioWindowActionsAdapter(
+            Dispatcher,
+            () => _aiStudioWindow,
+            settingsRepo,
+            () => _coordinator));
+
         Volatile.Write(ref _monitors, MonitorHelper.EnumerateMonitors());
         _coordinator = new HostSessionCoordinator(
             dispatcher,
@@ -279,7 +354,14 @@ public partial class App : WpfApplication
             productivityRepository: productivityRepo,
             startupTaskService: _startupTaskService,
             getAudioBrightnessState: () => _audioBrightnessService?.GetCurrentSnapshot(),
-            shutdownToken: _shutdownCts.Token);
+            shutdownToken: _shutdownCts.Token,
+            pushToAiStudio: (type, payload) => _aiStudioWindow?.PostPushMessage(type, payload),
+            getAiStatusSnapshotAsync: async ct => _aiOrchestratorService is not null
+                ? await _aiOrchestratorService.GetProviderStatusAsync(ct)
+                : null,
+            listAiSessionsAsync: async ct => _aiOrchestratorService is not null
+                ? await _aiOrchestratorService.ListSessionsAsync(ct)
+                : Array.Empty<object>());
 
         _currentSettings = await _coordinator.ReconcileAndLoadSettingsAsync();
         _targetMonitor = MonitorHelper.SelectTargetMonitor(Volatile.Read(ref _monitors), _currentSettings.TargetMonitorId);
@@ -310,7 +392,8 @@ public partial class App : WpfApplication
             onTogglePrivacyMode: () => RunGuardedAsync(() => _coordinator?.TogglePrivacyModeFromHostAsync() ?? Task.CompletedTask),
             onOpenSettings: () => RunGuardedAsync(OpenOrFocusSettingsWindowAsync),
             onQuit: () => Shutdown(0),
-            onOpenInstallFolder: () => RunGuardedAsync(() => systemActions.OpenAppLocationAsync("install")));
+            onOpenInstallFolder: () => RunGuardedAsync(() => systemActions.OpenAppLocationAsync("install")),
+            onOpenAiStudio: () => RunGuardedAsync(() => OpenOrFocusAiStudioWindowAsync()));
 
         ApplySettingsToHost(_currentSettings);
         _mediaSessionService.Start();
@@ -342,6 +425,11 @@ public partial class App : WpfApplication
                 _audioBrightnessService?.PublishCurrentState();
                 _privacyIndicatorService?.PublishCurrentState();
                 _systemStatusService?.PublishCurrentState();
+                if (_aiOrchestratorService is not null)
+                {
+                    await _aiOrchestratorService.BroadcastStatusAsync(_shutdownCts.Token);
+                }
+
                 if (_fullscreenDetector?.IsFullscreen == true)
                 {
                     _islandWindow?.PostPushMessage("fullscreen:state", new { isFullscreen = true });
@@ -405,6 +493,71 @@ public partial class App : WpfApplication
             {
                 object bootstrap = await _coordinator.BuildSettingsBootstrapPayloadAsync();
                 settingsWindow.PostPushMessage("app:bootstrap", bootstrap);
+                if (_aiOrchestratorService is not null)
+                {
+                    var aiStatus = await _aiOrchestratorService.GetProviderStatusAsync(_shutdownCts.Token);
+                    settingsWindow.PostPushMessage("ai:status", aiStatus);
+                }
+            },
+            shutdownToken: _shutdownCts.Token);
+    }
+
+    private async Task OpenOrFocusAiStudioWindowAsync(
+        string? initialView = null,
+        string? initialSessionId = null,
+        string? initialText = null)
+    {
+        if (_webViewEnvironment is null || _coordinator is null)
+        {
+            return;
+        }
+
+        if (_aiStudioWindow is not null)
+        {
+            if (_aiStudioWindow.WindowState == WindowState.Minimized)
+            {
+                _aiStudioWindow.WindowState = WindowState.Normal;
+            }
+
+            _aiStudioWindow.Show();
+            _ = _aiStudioWindow.Activate();
+            _aiStudioWindow.PostPushMessage("studio:handoff", new
+            {
+                initialView,
+                initialSessionId,
+                initialText,
+            });
+            return;
+        }
+
+        var studioWindow = new AiStudioWindow
+        {
+            Topmost = _currentSettings.AiStudioTopmost,
+        };
+        studioWindow.ApplyBackdrop(_currentSettings.AiStudioBackdrop);
+        studioWindow.Closed += (_, _) =>
+        {
+            _aiStudioWindow = null;
+            UpdateExcludedHandles();
+        };
+
+        _aiStudioWindow = studioWindow;
+        studioWindow.Show();
+        UpdateExcludedHandles();
+
+        string uiDistPath = Path.Combine(AppContext.BaseDirectory, "ui-dist");
+        await studioWindow.InitializeBridgeAsync(
+            _webViewEnvironment,
+            uiDistPath,
+            (rawJson, ct) => _coordinator.HandleWebMessageAsync(rawJson, HostOriginWindow.AiStudio, ct),
+            onInitialLoadCompletedAsync: async () =>
+            {
+                object bootstrap = await _coordinator.BuildAiStudioBootstrapPayloadAsync(
+                    initialView,
+                    initialSessionId,
+                    initialText,
+                    _shutdownCts.Token);
+                studioWindow.PostPushMessage("app:bootstrap", bootstrap);
             },
             shutdownToken: _shutdownCts.Token);
     }
@@ -457,6 +610,16 @@ public partial class App : WpfApplication
         _notificationBridgeService?.UpdateSettings(settings);
         _schedulerService?.UpdateSettings(settings);
         _schedulerService?.SetVisibilityFlags(_fullscreenDetector?.IsFullscreen == true, _isManuallyHidden);
+        _aiStudioWindow?.ApplyBackdrop(settings.AiStudioBackdrop);
+        if (_aiStudioWindow is not null && _aiStudioWindow.Topmost != settings.AiStudioTopmost)
+        {
+            _aiStudioWindow.Topmost = settings.AiStudioTopmost;
+        }
+
+        if (_aiOrchestratorService is not null)
+        {
+            _ = _aiOrchestratorService.BroadcastStatusAsync(_shutdownCts.Token);
+        }
     }
 
     private void UpdateExcludedHandles()
@@ -469,7 +632,8 @@ public partial class App : WpfApplication
         _fullscreenDetector.SetExcludedHandles(
             _islandWindow.WindowHandle,
             _islandWindow.DropOverlayHandle,
-            _settingsWindow?.WindowHandle ?? nint.Zero);
+            _settingsWindow?.WindowHandle ?? nint.Zero,
+            _aiStudioWindow?.WindowHandle ?? nint.Zero);
     }
 
     private void OnFullscreenChanged(object? sender, bool isFullscreen)
@@ -584,17 +748,74 @@ public partial class App : WpfApplication
                     break;
                 }
 
-                if (_fullscreenDetector?.IsFullscreen == true &&
-                    _currentSettings.FullscreenAutoHide &&
-                    !_isSummonedOverFullscreen)
-                {
-                    _isSummonedOverFullscreen = true;
-                    _islandWindow?.SetFullscreenHidden(false);
-                    _islandWindow?.PostPushMessage("island:command", new { command = "summonOverFullscreen" });
-                }
-
+                SummonOverFullscreenIfNeeded();
                 _islandWindow?.PostPushMessage("island:command", new { command = "toggleCalculator" });
                 break;
+
+            case HotkeyAction.AiQuickOverlay:
+                if (!_currentSettings.ModuleAiEnabled)
+                {
+                    break;
+                }
+
+                SummonOverFullscreenIfNeeded();
+                _islandWindow?.PostPushMessage("island:command", new { command = "toggleAiOverlay" });
+                break;
+
+            case HotkeyAction.SelectTranslate:
+                if (!_currentSettings.ModuleAiEnabled || _selectToTranslateService is null)
+                {
+                    break;
+                }
+
+                RunGuardedAsync(async () =>
+                {
+                    string? selected = await _selectToTranslateService.CaptureSelectedTextAsync(_shutdownCts.Token);
+                    SummonOverFullscreenIfNeeded();
+                    _islandWindow?.PostPushMessage("island:command", new
+                    {
+                        command = "openAiOverlay",
+                        mode = "translate",
+                        text = selected ?? string.Empty,
+                    });
+                });
+                break;
+
+            case HotkeyAction.ScreenSnip:
+                if (!_currentSettings.ModuleAiEnabled || _aiOrchestratorService is null)
+                {
+                    break;
+                }
+
+                RunGuardedAsync(async () =>
+                {
+                    var snip = await _aiOrchestratorService.CaptureSnipAsync("island", _shutdownCts.Token);
+                    if (snip.Cancelled)
+                    {
+                        return;
+                    }
+
+                    SummonOverFullscreenIfNeeded();
+                    _islandWindow?.PostPushMessage("island:command", new
+                    {
+                        command = "openAiOverlay",
+                        mode = "snip",
+                        snip,
+                    });
+                });
+                break;
+        }
+    }
+
+    private void SummonOverFullscreenIfNeeded()
+    {
+        if (_fullscreenDetector?.IsFullscreen == true &&
+            _currentSettings.FullscreenAutoHide &&
+            !_isSummonedOverFullscreen)
+        {
+            _isSummonedOverFullscreen = true;
+            _islandWindow?.SetFullscreenHidden(false);
+            _islandWindow?.PostPushMessage("island:command", new { command = "summonOverFullscreen" });
         }
     }
 
@@ -649,13 +870,89 @@ public partial class App : WpfApplication
         _islandWindow?.PostPushMessage("island:command", new { command = "toggleHide" });
     }
 
+    private void PostToWindowSafely<TWindow>(
+        Func<TWindow?> getWindow,
+        Action<TWindow, string, object> post,
+        string type,
+        object payload)
+        where TWindow : class
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(() => PostToWindowSafely(getWindow, post, type, payload));
+            return;
+        }
+
+        TWindow? win = getWindow();
+        if (win is not null)
+        {
+            post(win, type, payload);
+        }
+    }
+
     private Window? GetActiveDialogOwner()
     {
+        if (_aiStudioWindow is { IsVisible: true, IsActive: true })
+        {
+            return _aiStudioWindow;
+        }
+
         if (_settingsWindow is { IsVisible: true })
         {
             return _settingsWindow;
         }
 
+        if (_aiStudioWindow is { IsVisible: true })
+        {
+            return _aiStudioWindow;
+        }
+
         return null;
+    }
+
+    private sealed class StudioWindowActionsAdapter(
+        System.Windows.Threading.Dispatcher dispatcher,
+        Func<AiStudioWindow?> getStudioWindow,
+        SettingsRepository settingsRepository,
+        Func<HostSessionCoordinator?> getCoordinator) : IStudioWindowActions
+    {
+        public async Task ApplyWindowControlAsync(
+            string action,
+            string? stringValue = null,
+            bool? boolValue = null,
+            CancellationToken cancellationToken = default)
+        {
+            await dispatcher.InvokeAsync(() =>
+            {
+                AiStudioWindow? studio = getStudioWindow();
+                studio?.ApplyWindowControl(action, stringValue, boolValue);
+            }, System.Windows.Threading.DispatcherPriority.Normal, cancellationToken).Task.ConfigureAwait(false);
+
+            if (action == "setTopmost" && boolValue.HasValue)
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(boolValue.Value ? "true" : "false");
+                await settingsRepository.SetAsync("aiStudioTopmost", doc.RootElement.Clone(), cancellationToken).ConfigureAwait(false);
+                HostSessionCoordinator? coord = getCoordinator();
+                if (coord is not null)
+                {
+                    _ = await coord.LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+            else if (action == "setBackdrop" && stringValue is "acrylic" or "mica")
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse($"\"{stringValue}\"");
+                await settingsRepository.SetAsync("aiStudioBackdrop", doc.RootElement.Clone(), cancellationToken).ConfigureAwait(false);
+                HostSessionCoordinator? coord = getCoordinator();
+                if (coord is not null)
+                {
+                    _ = await coord.LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
     }
 }

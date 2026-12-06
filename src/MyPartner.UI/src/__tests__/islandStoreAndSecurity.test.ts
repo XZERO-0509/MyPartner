@@ -14,7 +14,7 @@ import { createIslandStore } from '../state/islandStore';
 import { parseSafeMarkdown } from '../utils/safeMarkdown';
 
 describe('bridge contract & hostBridge', () => {
-  it('defines the exact 28 allowlisted commands from BridgeSecurityGuard', () => {
+  it('defines the exact 45 allowlisted commands from BridgeSecurityGuard', () => {
     const expected = [
       'island:setHitRects',
       'island:requestFocus',
@@ -38,14 +38,31 @@ describe('bridge contract & hostBridge', () => {
       'alarm:snooze',
       'alarm:dismiss',
       'app:openSettingsWindow',
+      'app:openAiStudio',
       'app:setStartup',
       'app:exportBackup',
       'app:importBackup',
       'app:openExternalLink',
       'app:openAppLocation',
       'app:runUpdate',
+      'ai:sendPrompt',
+      'ai:translate',
+      'ai:promoteToStudio',
+      'ai:cancelRequest',
+      'ai:captureSnip',
+      'ai:listSessions',
+      'ai:getSession',
+      'ai:deleteSession',
+      'ai:renameSession',
+      'ai:exportDocument',
+      'ai:getProviderStatus',
+      'ai:listOllamaModels',
+      'ai:saveProviderSecret',
+      'ai:deleteProviderSecret',
+      'ai:testProviderConnection',
+      'studio:windowControl',
     ];
-    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(28);
+    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(45);
     expect([...ALLOWED_BRIDGE_COMMANDS].sort()).toEqual([...expected].sort());
   });
 
@@ -631,16 +648,18 @@ describe('safeMarkdown & strict CSP', () => {
     expect(blocks.some((b) => b.type === 'code')).toBe(true);
   });
 
-  it('enforces the exact strict connect-src none CSP meta tag in island.html and settings.html', () => {
+  it('enforces the exact strict connect-src none CSP meta tag in island.html, settings.html, and studio.html', () => {
     const expectedCsp =
       "default-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline';";
     const currentDir = dirname(fileURLToPath(import.meta.url));
     const uiRoot = resolve(currentDir, '../..');
     const islandHtml = readFileSync(resolve(uiRoot, 'island.html'), 'utf8');
     const settingsHtml = readFileSync(resolve(uiRoot, 'settings.html'), 'utf8');
+    const studioHtml = readFileSync(resolve(uiRoot, 'studio.html'), 'utf8');
 
     expect(islandHtml).toContain(expectedCsp);
     expect(settingsHtml).toContain(expectedCsp);
+    expect(studioHtml).toContain(expectedCsp);
   });
 });
 
@@ -681,6 +700,36 @@ describe('hidden calculator store behavior', () => {
     });
     expect(store.getState().isCalculatorOpen).toBe(false);
     vi.advanceTimersByTime(400);
+    expect(store.getState().mode).toBe('idle');
+  });
+
+  it('maintains mutual exclusion between AiQuickOverlay and CalculatorPanel and holds expanded state', () => {
+    const sendMock = vi.fn(async () => ({ ok: true }));
+    const store = createIslandStore({
+      sendCommand: sendMock as never,
+      leaveCollapseDelayMs: 300,
+    });
+
+    store.getState().openCalculator();
+    expect(store.getState().isCalculatorOpen).toBe(true);
+    expect(store.getState().isAiOverlayOpen).toBe(false);
+
+    store.getState().applyHostMessage({
+      type: 'island:command',
+      payload: { command: 'openAiOverlay', mode: 'translate', text: 'おはようございます' },
+    });
+
+    expect(store.getState().isAiOverlayOpen).toBe(true);
+    expect(store.getState().isCalculatorOpen).toBe(false);
+    expect(store.getState().aiOverlayMode).toBe('translate');
+    expect(store.getState().aiOverlayPrefillText).toBe('おはようございます');
+
+    store.getState().onMouseLeavePill();
+    vi.advanceTimersByTime(500);
+    expect(store.getState().mode).toBe('expanded');
+
+    store.getState().closeAiOverlay();
+    vi.advanceTimersByTime(350);
     expect(store.getState().mode).toBe('idle');
   });
 });

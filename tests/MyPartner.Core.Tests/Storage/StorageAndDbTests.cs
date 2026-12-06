@@ -111,6 +111,9 @@ public sealed class StorageAndDbTests : IDisposable
         Assert.Equal(
             new[]
             {
+                "ai_messages",
+                "ai_provider_secrets",
+                "ai_sessions",
                 "calendar_events",
                 "checklist_items",
                 "clipboard_history",
@@ -121,6 +124,37 @@ public sealed class StorageAndDbTests : IDisposable
                 "timers_alarms"
             },
             tables.OrderBy(t => t, StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public async Task DatabaseInitialize_MigratesV1DatabaseToV2WithoutDataLoss()
+    {
+        AppStoragePaths paths = AppStoragePaths.Resolve(CreateTempDir());
+        await using (SqliteConnection legacyConn = new(new SqliteConnectionStringBuilder { DataSource = paths.DbPath, Mode = SqliteOpenMode.ReadWriteCreate }.ToString()))
+        {
+            await legacyConn.OpenAsync();
+            await using SqliteCommand cmd = legacyConn.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL);
+                INSERT INTO settings (key, value_json, updated_at) VALUES ('language', '"ja"', '2026-12-01T00:00:00Z');
+                PRAGMA user_version = 1;
+                """;
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        await using SqliteConnection upgraded = await MyPartnerDatabase.InitializeAsync(paths.DbPath);
+        await using SqliteCommand verCmd = upgraded.CreateCommand();
+        verCmd.CommandText = "PRAGMA user_version;";
+        Assert.Equal(2L, Convert.ToInt64(await verCmd.ExecuteScalarAsync()));
+
+        await using SqliteCommand readCmd = upgraded.CreateCommand();
+        readCmd.CommandText = "SELECT value_json FROM settings WHERE key = 'language';";
+        Assert.Equal("\"ja\"", (await readCmd.ExecuteScalarAsync())?.ToString());
+
+        IReadOnlyList<string> tables = await MyPartnerDatabase.ListTableNamesAsync(upgraded);
+        Assert.Contains("ai_sessions", tables);
+        Assert.Contains("ai_messages", tables);
+        Assert.Contains("ai_provider_secrets", tables);
     }
 
     [Fact]

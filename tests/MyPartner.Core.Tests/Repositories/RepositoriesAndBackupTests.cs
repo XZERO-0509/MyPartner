@@ -384,6 +384,37 @@ public sealed class RepositoriesAndBackupTests : IDisposable
     }
 
     [Fact]
+    public async Task AiRepository_EncryptsMessagesAndSecretsAndExcludesKeysFromBackup()
+    {
+        const string RawGeminiKey = "AIzaSy-Secret-Demo-Key-9876";
+        (SqliteConnection conn, AppStoragePaths _) = await CreateInitializedDbAsync();
+        await using (conn)
+        {
+            var aiRepo = new AiRepository(conn);
+            var savedSecret = await aiRepo.SaveProviderSecretAsync("gemini", RawGeminiKey);
+            Assert.True(savedSecret.HasKey);
+            Assert.Equal("••••9876", savedSecret.KeyHint);
+
+            var maskedInfo = await aiRepo.GetProviderSecretInfoAsync("gemini");
+            Assert.True(maskedInfo.HasKey);
+            Assert.Equal("••••9876", maskedInfo.KeyHint);
+            Assert.Equal(RawGeminiKey, await aiRepo.GetDecryptedProviderSecretAsync("gemini"));
+
+            var session = await aiRepo.CreateSessionAsync("JLPT N2 Prep", "chat", "gemini", "gemini-2.5-flash");
+            await aiRepo.AppendMessageAsync(session.Id, "user", "Explain わけにはいかない with examples");
+            var loaded = await aiRepo.GetSessionAsync(session.Id);
+            Assert.NotNull(loaded);
+            Assert.Single(loaded!.Messages);
+            Assert.Contains("わけにはいかない", loaded.Messages[0].Content);
+
+            BackupService backup = new(conn);
+            string backupJson = await backup.ExportJsonAsync();
+            Assert.DoesNotContain(RawGeminiKey, backupJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("わけにはいかない", backupJson, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task BackupImport_RejectsUncShelfPathsAndPathTraversal()
     {
         (SqliteConnection conn, AppStoragePaths paths) = await CreateInitializedDbAsync();

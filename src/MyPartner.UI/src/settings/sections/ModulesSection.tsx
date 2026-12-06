@@ -97,6 +97,13 @@ export function ModulesSection({ settings, onUpdate }: ModulesSectionProps) {
           checked={settings.moduleCalculatorEnabled}
           onChange={(val) => onUpdate('moduleCalculatorEnabled', val)}
         />
+        <ToggleRow
+          id="module-ai-enabled"
+          label={t(settings.language, 'modules.aiLabel')}
+          description={t(settings.language, 'modules.aiDesc')}
+          checked={settings.moduleAiEnabled}
+          onChange={(val) => onUpdate('moduleAiEnabled', val)}
+        />
       </SettingCard>
 
       <SettingCard title={t(settings.language, 'modules.pomodoroCard')}>

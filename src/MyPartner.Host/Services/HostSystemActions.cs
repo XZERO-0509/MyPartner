@@ -27,6 +27,7 @@ internal sealed class HostSystemActions : ISystemWindowActions
     private readonly Action _requestFocus;
     private readonly Action _releaseFocus;
     private readonly Func<Task> _openSettingsWindowAsync;
+    private readonly Func<string?, string?, string?, Task>? _openAiStudioAsync;
     private readonly Func<Window?> _getDialogOwner;
     private readonly StartupTaskService? _startupTaskService;
     private readonly Action? _onBeforeClipboardWrite;
@@ -43,13 +44,15 @@ internal sealed class HostSystemActions : ISystemWindowActions
         StartupTaskService? startupTaskService = null,
         Action? onBeforeClipboardWrite = null,
         Action<uint>? onAfterClipboardWrite = null,
-        string? localDataDir = null)
+        string? localDataDir = null,
+        Func<string?, string?, string?, Task>? openAiStudioAsync = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _setHitRects = setHitRects ?? throw new ArgumentNullException(nameof(setHitRects));
         _requestFocus = requestFocus ?? throw new ArgumentNullException(nameof(requestFocus));
         _releaseFocus = releaseFocus ?? throw new ArgumentNullException(nameof(releaseFocus));
         _openSettingsWindowAsync = openSettingsWindowAsync ?? throw new ArgumentNullException(nameof(openSettingsWindowAsync));
+        _openAiStudioAsync = openAiStudioAsync;
         _getDialogOwner = getDialogOwner ?? throw new ArgumentNullException(nameof(getDialogOwner));
         _startupTaskService = startupTaskService;
         _onBeforeClipboardWrite = onBeforeClipboardWrite;
@@ -70,6 +73,15 @@ internal sealed class HostSystemActions : ISystemWindowActions
 
     public Task OpenSettingsWindowAsync(CancellationToken cancellationToken = default) =>
         RunOnUiAsync(_openSettingsWindowAsync, cancellationToken);
+
+    public Task OpenAiStudioAsync(
+        string? initialView = null,
+        string? initialSessionId = null,
+        string? initialText = null,
+        CancellationToken cancellationToken = default) =>
+        _openAiStudioAsync is not null
+            ? RunOnUiAsync(() => _openAiStudioAsync(initialView, initialSessionId, initialText), cancellationToken)
+            : Task.CompletedTask;
 
     public async Task<bool> SetStartupAsync(bool enabled, CancellationToken cancellationToken = default)
     {

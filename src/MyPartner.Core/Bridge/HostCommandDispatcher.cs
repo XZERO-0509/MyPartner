@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using MyPartner.Core.Ai;
 using MyPartner.Core.Calendar;
 using MyPartner.Core.Island;
 using MyPartner.Core.Repositories;
@@ -31,6 +32,8 @@ public sealed class HostCommandDispatcher
     private ISystemWindowActions? _systemWindowActions;
     private IAlarmActions? _alarmActions;
     private IScheduleDocumentScanner? _scheduleDocumentScanner;
+    private IAiHostService? _aiHostService;
+    private IStudioWindowActions? _studioWindowActions;
 
     public HostCommandDispatcher(
         SettingsRepository settingsRepository,
@@ -82,6 +85,12 @@ public sealed class HostCommandDispatcher
 
     public void BindScheduleDocumentScanner(IScheduleDocumentScanner scanner) =>
         _scheduleDocumentScanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
+
+    public void BindAiHostService(IAiHostService aiHostService) =>
+        _aiHostService = aiHostService ?? throw new ArgumentNullException(nameof(aiHostService));
+
+    public void BindStudioWindowActions(IStudioWindowActions studioWindowActions) =>
+        _studioWindowActions = studioWindowActions ?? throw new ArgumentNullException(nameof(studioWindowActions));
 
     /// <summary>
     /// Validates and routes <paramref name="envelope"/> against <see cref="BridgeSecurityGuard"/>,
@@ -135,8 +144,14 @@ public sealed class HostCommandDispatcher
                 "calendar:importIcs" => await HandleImportIcsAsync(envelope, source, cancellationToken).ConfigureAwait(false),
                 "calendar:scanDocument" => await HandleScanDocumentAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "alarm:snooze" or "alarm:dismiss" => await HandleAlarmCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
-                "app:openSettingsWindow" or "app:setStartup" or "app:exportBackup" or "app:importBackup" or "app:openExternalLink" or "app:openAppLocation" or "app:runUpdate"
+                "app:openSettingsWindow" or "app:openAiStudio" or "app:setStartup" or "app:exportBackup" or "app:importBackup" or "app:openExternalLink" or "app:openAppLocation" or "app:runUpdate"
                     => await HandleAppCommandAsync(envelope, source, cancellationToken).ConfigureAwait(false),
+                "ai:sendPrompt" or "ai:translate" or "ai:promoteToStudio" or "ai:cancelRequest" or "ai:captureSnip" or
+                "ai:listSessions" or "ai:getSession" or "ai:deleteSession" or "ai:renameSession" or "ai:exportDocument" or
+                "ai:getProviderStatus" or "ai:listOllamaModels" or "ai:saveProviderSecret" or "ai:deleteProviderSecret" or "ai:testProviderConnection"
+                    => await HandleAiCommandAsync(envelope, source, cancellationToken).ConfigureAwait(false),
+                "studio:windowControl"
+                    => await HandleStudioWindowControlAsync(envelope, cancellationToken).ConfigureAwait(false),
                 _ => BridgeResponse.Failure(envelope.Id, envelope.Type, "forbidden_command", "Unsupported command."),
             };
         }
@@ -490,7 +505,7 @@ public sealed class HostCommandDispatcher
             "checklist" => await HandleChecklistCrudAsync(envelope, action, cancellationToken).ConfigureAwait(false),
             "pomodoro" => await HandlePomodoroCrudAsync(envelope, action, cancellationToken).ConfigureAwait(false),
             "timerAlarm" or "timersAlarms" => await HandleTimerAlarmCrudAsync(envelope, action, cancellationToken).ConfigureAwait(false),
-            "scratchpad" => await HandleScratchpadCrudAsync(envelope, action, cancellationToken).ConfigureAwait(false),
+            "scratchpad" or "notes" => await HandleScratchpadCrudAsync(envelope, action, cancellationToken).ConfigureAwait(false),
             "calendar" => await HandleCalendarCrudAsync(envelope, action, cancellationToken).ConfigureAwait(false),
             "shelf" => await HandleShelfCrudAsync(envelope, action, source, cancellationToken).ConfigureAwait(false),
             "clipboard" => await HandleClipboardCrudAsync(envelope, action, cancellationToken).ConfigureAwait(false),
@@ -1117,6 +1132,24 @@ public sealed class HostCommandDispatcher
             case "app:openSettingsWindow":
                 return await HandleSystemWindowUnitAsync(envelope, a => a.OpenSettingsWindowAsync(cancellationToken)).ConfigureAwait(false);
 
+            case "app:openAiStudio":
+            {
+                if (_systemWindowActions is null)
+                {
+                    return ServiceUnavailable(envelope, nameof(ISystemWindowActions));
+                }
+
+                if (!TryGetOptionalStringStrict(envelope.Payload, "initialView", out string? initialView) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "sessionId", out string? sessionId) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "initialText", out string? initialText))
+                {
+                    return InvalidPayload(envelope, "app:openAiStudio optional parameters must be strings.");
+                }
+
+                await _systemWindowActions.OpenAiStudioAsync(initialView, sessionId, initialText, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type);
+            }
+
             case "app:setStartup":
                 if (_systemWindowActions is null)
                 {
@@ -1498,6 +1531,357 @@ public sealed class HostCommandDispatcher
 
         value = parsed;
         return true;
+    }
+
+    private async Task<BridgeResponse> HandleStudioWindowControlAsync(
+        BridgeEnvelope envelope,
+        CancellationToken cancellationToken)
+    {
+        if (_studioWindowActions is null)
+        {
+            return ServiceUnavailable(envelope, nameof(IStudioWindowActions));
+        }
+
+        if (!TryGetRequiredString(envelope.Payload, "action", out string action) ||
+            action is not ("dragMove" or "minimize" or "toggleMaximize" or "close" or "setTopmost" or "setBackdrop"))
+        {
+            return InvalidPayload(envelope, "studio:windowControl requires a valid 'action'.");
+        }
+
+        if (!TryGetOptionalStringStrict(envelope.Payload, "value", out string? stringVal) ||
+            !TryGetOptionalBoolStrict(envelope.Payload, "enabled", out bool? boolVal))
+        {
+            return InvalidPayload(envelope, "studio:windowControl contains invalid option types.");
+        }
+
+        await _studioWindowActions.ApplyWindowControlAsync(action, stringVal, boolVal, cancellationToken).ConfigureAwait(false);
+        return BridgeResponse.Success(envelope.Id, envelope.Type);
+    }
+
+    private async Task<BridgeResponse> HandleAiCommandAsync(
+        BridgeEnvelope envelope,
+        CommandSource source,
+        CancellationToken cancellationToken)
+    {
+        if (_aiHostService is null)
+        {
+            return ServiceUnavailable(envelope, nameof(IAiHostService));
+        }
+
+        switch (envelope.Type)
+        {
+            case "ai:sendPrompt" or "ai:translate":
+            {
+                string defaultMode = envelope.Type == "ai:translate" ? "translate" : "chat";
+                if (!TryGetOptionalStringStrict(envelope.Payload, "requestId", out string? requestId) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "sessionId", out string? sessionId) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "mode", out string? modeOpt) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "prompt", out string? promptOpt) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "text", out string? textAliasOpt) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "snipId", out string? snipId) ||
+                    !TryGetOptionalBoolStrict(envelope.Payload, "webSearch", out bool? webSearchOpt) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "sourceLanguage", out string? sourceLang) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "targetLanguage", out string? targetLang) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "tone", out string? tone) ||
+                    !TryGetOptionalBoolStrict(envelope.Payload, "includeNuance", out bool? includeNuanceOpt) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "formatPreset", out string? formatPreset) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "callerWindow", out string? callerWindow))
+                {
+                    return InvalidPayload(envelope, $"{envelope.Type} contains invalid payload field types.");
+                }
+
+                string effectivePrompt = promptOpt ?? textAliasOpt ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(effectivePrompt) && string.IsNullOrWhiteSpace(snipId))
+                {
+                    return InvalidPayload(envelope, $"{envelope.Type} requires non-empty 'prompt' or 'snipId'.");
+                }
+
+                string normalizedMode = (modeOpt ?? defaultMode) is "chat" or "translate" or "document"
+                    ? (modeOpt ?? defaultMode)
+                    : defaultMode;
+                string effectiveReqId = string.IsNullOrWhiteSpace(requestId) ? Guid.NewGuid().ToString("N") : requestId.Trim();
+
+                var req = new AiPromptDispatchRequest(
+                    effectiveReqId,
+                    string.IsNullOrWhiteSpace(sessionId) ? null : sessionId.Trim(),
+                    normalizedMode,
+                    effectivePrompt,
+                    string.IsNullOrWhiteSpace(snipId) ? null : snipId.Trim(),
+                    webSearchOpt ?? false,
+                    sourceLang,
+                    targetLang,
+                    tone,
+                    includeNuanceOpt ?? false,
+                    formatPreset,
+                    callerWindow);
+
+                object started = await _aiHostService.StartPromptAsync(req, source, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, started);
+            }
+
+            case "ai:promoteToStudio":
+            {
+                if (!TryGetOptionalStringStrict(envelope.Payload, "mode", out string? modeOpt) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "prompt", out string? promptOpt) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "response", out string? responseOpt) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "title", out string? titleOpt) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "providerId", out string? providerIdOpt) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "modelName", out string? modelNameOpt))
+                {
+                    return InvalidPayload(envelope, "ai:promoteToStudio contains invalid field types.");
+                }
+
+                List<AiCitation> citations = [];
+                if (envelope.Payload.TryGetProperty("citations", out JsonElement citesEl) && citesEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (JsonElement item in citesEl.EnumerateArray())
+                    {
+                        if (item.ValueKind == JsonValueKind.Object &&
+                            TryGetOptionalStringStrict(item, "title", out string? ct) &&
+                            TryGetRequiredString(item, "url", out string cu) &&
+                            BridgeSecurityGuard.IsAllowedExternalLink(cu))
+                        {
+                            citations.Add(new AiCitation(ct ?? cu, cu));
+                        }
+                    }
+                }
+
+                List<AiProposedAction> actions = [];
+                if (envelope.Payload.TryGetProperty("proposedActions", out JsonElement actionsEl) && actionsEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (JsonElement item in actionsEl.EnumerateArray())
+                    {
+                        if (item.ValueKind == JsonValueKind.Object &&
+                            TryGetRequiredString(item, "kind", out string kind) &&
+                            TryGetRequiredString(item, "label", out string label))
+                        {
+                            Dictionary<string, string> p = new(StringComparer.OrdinalIgnoreCase);
+                            if (item.TryGetProperty("params", out JsonElement pEl) && pEl.ValueKind == JsonValueKind.Object)
+                            {
+                                foreach (JsonProperty prop in pEl.EnumerateObject())
+                                {
+                                    if (prop.Value.ValueKind == JsonValueKind.String)
+                                    {
+                                        p[prop.Name] = prop.Value.GetString() ?? string.Empty;
+                                    }
+                                }
+                            }
+
+                            actions.Add(new AiProposedAction(kind, label, p));
+                        }
+                    }
+                }
+
+                string? newSessionId = await _aiHostService.PromoteToStudioAsync(
+                    new AiPromoteRequest(
+                        modeOpt ?? "chat",
+                        promptOpt ?? string.Empty,
+                        responseOpt ?? string.Empty,
+                        titleOpt,
+                        citations,
+                        actions,
+                        providerIdOpt,
+                        modelNameOpt),
+                    cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, new { sessionId = newSessionId });
+            }
+
+            case "ai:cancelRequest":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "requestId", out string reqId))
+                {
+                    return InvalidPayload(envelope, "ai:cancelRequest requires 'requestId'.");
+                }
+
+                await _aiHostService.CancelRequestAsync(reqId.Trim(), cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, new { requestId = reqId.Trim() });
+            }
+
+            case "ai:captureSnip":
+            {
+                if (!TryGetOptionalStringStrict(envelope.Payload, "callerWindow", out string? caller))
+                {
+                    return InvalidPayload(envelope, "ai:captureSnip 'callerWindow' must be a string.");
+                }
+
+                AiSnipCaptureResult snip = await _aiHostService.CaptureSnipAsync(caller ?? "island", cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, snip);
+            }
+
+            case "ai:listSessions":
+                return BridgeResponse.Success(
+                    envelope.Id,
+                    envelope.Type,
+                    await _aiHostService.ListSessionsAsync(cancellationToken).ConfigureAwait(false));
+
+            case "ai:getSession":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "sessionId", out string sessionId))
+                {
+                    return InvalidPayload(envelope, "ai:getSession requires 'sessionId'.");
+                }
+
+                AiSessionDetail? detail = await _aiHostService.GetSessionAsync(sessionId.Trim(), cancellationToken).ConfigureAwait(false);
+                return detail is null
+                    ? BridgeResponse.Failure(envelope.Id, envelope.Type, "not_found", $"AI session '{sessionId}' was not found.")
+                    : BridgeResponse.Success(envelope.Id, envelope.Type, detail);
+            }
+
+            case "ai:deleteSession":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "sessionId", out string sessionId))
+                {
+                    return InvalidPayload(envelope, "ai:deleteSession requires 'sessionId'.");
+                }
+
+                bool deleted = await _aiHostService.DeleteSessionAsync(sessionId.Trim(), cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, new { deleted });
+            }
+
+            case "ai:renameSession":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "sessionId", out string sessionId) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "title", out string? title) ||
+                    !TryGetOptionalBoolStrict(envelope.Payload, "pinned", out bool? pinned))
+                {
+                    return InvalidPayload(envelope, "ai:renameSession requires valid 'sessionId' and optional 'title'/'pinned'.");
+                }
+
+                AiSessionSummary? updated = await _aiHostService.RenameSessionAsync(sessionId.Trim(), title, pinned, cancellationToken).ConfigureAwait(false);
+                return updated is null
+                    ? BridgeResponse.Failure(envelope.Id, envelope.Type, "not_found", $"AI session '{sessionId}' was not found.")
+                    : BridgeResponse.Success(envelope.Id, envelope.Type, updated);
+            }
+
+            case "ai:exportDocument":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "format", out string format) ||
+                    (format is not ("pdf" or "docx" or "xlsx")) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "title", out string? title) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "content", out string? content))
+                {
+                    return InvalidPayload(envelope, "ai:exportDocument requires 'format' ('pdf'|'docx'|'xlsx') and string 'title'/'content'.");
+                }
+
+                List<AiCitation> citations = [];
+                if (envelope.Payload.TryGetProperty("citations", out JsonElement citesEl) && citesEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (JsonElement item in citesEl.EnumerateArray())
+                    {
+                        if (item.ValueKind == JsonValueKind.Object &&
+                            TryGetOptionalStringStrict(item, "title", out string? ct) &&
+                            TryGetRequiredString(item, "url", out string cu) &&
+                            BridgeSecurityGuard.IsAllowedExternalLink(cu))
+                        {
+                            citations.Add(new AiCitation(ct ?? cu, cu));
+                        }
+                    }
+                }
+
+                List<AiExportSheet> sheets = [];
+                if (envelope.Payload.TryGetProperty("sheets", out JsonElement sheetsEl) && sheetsEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (JsonElement sheetEl in sheetsEl.EnumerateArray())
+                    {
+                        if (sheetEl.ValueKind != JsonValueKind.Object)
+                        {
+                            continue;
+                        }
+
+                        TryGetOptionalStringStrict(sheetEl, "name", out string? sheetName);
+                        List<string> headers = [];
+                        if (sheetEl.TryGetProperty("headers", out JsonElement hdrEl) && hdrEl.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (JsonElement h in hdrEl.EnumerateArray())
+                            {
+                                headers.Add(h.ValueKind == JsonValueKind.String ? (h.GetString() ?? string.Empty) : h.ToString());
+                            }
+                        }
+
+                        List<IReadOnlyList<string>> rows = [];
+                        if (sheetEl.TryGetProperty("rows", out JsonElement rowsEl) && rowsEl.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (JsonElement rowEl in rowsEl.EnumerateArray())
+                            {
+                                if (rowEl.ValueKind != JsonValueKind.Array)
+                                {
+                                    continue;
+                                }
+
+                                List<string> row = [];
+                                foreach (JsonElement cell in rowEl.EnumerateArray())
+                                {
+                                    row.Add(cell.ValueKind == JsonValueKind.String ? (cell.GetString() ?? string.Empty) : cell.ToString());
+                                }
+
+                                rows.Add(row);
+                            }
+                        }
+
+                        sheets.Add(new AiExportSheet(sheetName ?? "Sheet", headers, rows));
+                    }
+                }
+
+                AiExportResult exportResult = await _aiHostService.ExportDocumentAsync(
+                    new AiExportDocumentRequest(
+                        format,
+                        string.IsNullOrWhiteSpace(title) ? "MyPartner Document" : title.Trim(),
+                        content ?? string.Empty,
+                        citations,
+                        sheets),
+                    cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, exportResult);
+            }
+
+            case "ai:getProviderStatus":
+                return BridgeResponse.Success(
+                    envelope.Id,
+                    envelope.Type,
+                    await _aiHostService.GetProviderStatusAsync(cancellationToken).ConfigureAwait(false));
+
+            case "ai:listOllamaModels":
+                return BridgeResponse.Success(
+                    envelope.Id,
+                    envelope.Type,
+                    await _aiHostService.ListOllamaModelsAsync(cancellationToken).ConfigureAwait(false));
+
+            case "ai:saveProviderSecret":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "providerId", out string providerId) ||
+                    !TryGetRequiredString(envelope.Payload, "apiKey", out string apiKey))
+                {
+                    return InvalidPayload(envelope, "ai:saveProviderSecret requires 'providerId' and non-empty 'apiKey'.");
+                }
+
+                AiProviderSecretInfo info = await _aiHostService.SaveProviderSecretAsync(providerId, apiKey, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, info);
+            }
+
+            case "ai:deleteProviderSecret":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "providerId", out string providerId))
+                {
+                    return InvalidPayload(envelope, "ai:deleteProviderSecret requires 'providerId'.");
+                }
+
+                bool deleted = await _aiHostService.DeleteProviderSecretAsync(providerId, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, new { deleted, providerId });
+            }
+
+            case "ai:testProviderConnection":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "providerId", out string providerId))
+                {
+                    return InvalidPayload(envelope, "ai:testProviderConnection requires 'providerId'.");
+                }
+
+                object testResult = await _aiHostService.TestProviderConnectionAsync(providerId, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, testResult);
+            }
+
+            default:
+                return InvalidPayload(envelope, "Unsupported AI command.");
+        }
     }
 
     private async Task<BridgeResponse> HandleAlarmCommandAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)

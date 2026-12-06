@@ -78,8 +78,83 @@ internal static class Win32Interop
     internal const int DWMWA_CLOAKED = 14;
     internal const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     internal const int DWMWCP_DONOTROUND = 1;
+    internal const int DWMWCP_ROUND = 2;
     internal const int DWMWA_BORDER_COLOR = 34;
     internal const uint DWMWA_COLOR_NONE = 0xFFFFFFFE;
+    internal const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    internal const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
+    internal const int DWMSBT_AUTO = 0;
+    internal const int DWMSBT_NONE = 1;
+    internal const int DWMSBT_MAINWINDOW = 2;
+    internal const int DWMSBT_TRANSIENTWINDOW = 3;
+    internal const int DWMSBT_TABBEDWINDOW = 4;
+
+    internal const int WM_NCLBUTTONDOWN = 0x00A1;
+    internal const int HTCAPTION = 2;
+
+    internal const uint INPUT_KEYBOARD = 1;
+    internal const uint KEYEVENTF_KEYUP = 0x0002;
+    internal const ushort VK_CONTROL = 0x11;
+    internal const ushort VK_C = 0x43;
+
+    internal enum AccentState
+    {
+        ACCENT_DISABLED = 0,
+        ACCENT_ENABLE_GRADIENT = 1,
+        ACCENT_ENABLE_TRANSPARENTGRADIENT = 2,
+        ACCENT_ENABLE_BLURBEHIND = 3,
+        ACCENT_ENABLE_ACRYLICBLURBEHIND = 4,
+        ACCENT_INVALID_STATE = 5,
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct AccentPolicy
+    {
+        public AccentState AccentState;
+        public uint AccentFlags;
+        public uint GradientColor;
+        public uint AnimationId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct WindowCompositionAttributeData
+    {
+        public int Attribute;
+        public nint Data;
+        public int SizeOfData;
+    }
+
+    internal const int WCA_ACCENT_POLICY = 19;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct KEYBDINPUT
+    {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public nuint dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    internal struct INPUT_UNION
+    {
+        [FieldOffset(0)]
+        public KEYBDINPUT ki;
+        [FieldOffset(0)]
+        public long Padding1;
+        [FieldOffset(8)]
+        public long Padding2;
+        [FieldOffset(16)]
+        public long Padding3;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct INPUT
+    {
+        public uint type;
+        public INPUT_UNION U;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct POINT(int X, int Y);
@@ -350,6 +425,19 @@ internal static class Win32Interop
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool EnumDisplayDevicesW(string? lpDevice, uint iDevNum, ref DISPLAY_DEVICEW lpDisplayDevice, uint dwFlags);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    internal static extern nint SendMessageW(nint hWnd, int Msg, nint wParam, nint lParam);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    internal static extern uint SendInput(uint nInputs, [In] INPUT[] pInputs, int cbSize);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    internal static extern int SetWindowCompositionAttribute(nint hwnd, ref WindowCompositionAttributeData data);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     internal static extern nint MonitorFromWindow(nint hwnd, uint dwFlags);

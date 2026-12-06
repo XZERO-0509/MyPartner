@@ -5,11 +5,17 @@ import {
   Palette,
   Shield,
   Sliders,
+  Sparkles,
 } from 'lucide-react';
 import { hostBridge } from '../bridge/hostBridge';
-import { DEFAULT_SETTINGS, type SettingsSnapshot } from '../bridge/types';
+import {
+  DEFAULT_SETTINGS,
+  type AiProviderStatusSnapshot,
+  type SettingsSnapshot,
+} from '../bridge/types';
 import { t, type TranslationKey } from '../i18n/translations';
 import { islandStore } from '../state/islandStore';
+import { AiSettingsSection } from './sections/AiSettingsSection';
 import { AppearanceSection } from './sections/AppearanceSection';
 import { BehaviorSection, type MonitorInfo } from './sections/BehaviorSection';
 import { DataBackupSection } from './sections/DataBackupSection';
@@ -20,6 +26,7 @@ export type SettingsSectionId =
   | 'appearance'
   | 'behavior'
   | 'modules'
+  | 'ai'
   | 'privacy'
   | 'data';
 
@@ -31,6 +38,7 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: 'appearance', labelKey: 'nav.appearance', Icon: Palette },
   { id: 'behavior', labelKey: 'nav.behavior', Icon: Monitor },
   { id: 'modules', labelKey: 'nav.modules', Icon: Sliders },
+  { id: 'ai', labelKey: 'nav.ai', Icon: Sparkles },
   { id: 'privacy', labelKey: 'nav.privacy', Icon: Shield },
   { id: 'data', labelKey: 'nav.data', Icon: Database },
 ];
@@ -90,6 +98,7 @@ export function SettingsApp() {
   const [activeSection, setActiveSection] = useState<SettingsSectionId>('appearance');
   const [settings, setSettings] = useState<SettingsSnapshot>(() => ({ ...DEFAULT_SETTINGS }));
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const [aiStatus, setAiStatus] = useState<AiProviderStatusSnapshot | null>(null);
   const [startupPending, setStartupPending] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
@@ -131,6 +140,11 @@ export function SettingsApp() {
         if (Array.isArray(incomingMonitors)) {
           setMonitors(incomingMonitors);
         }
+        if (message.payload.aiStatus !== undefined) {
+          setAiStatus(message.payload.aiStatus ?? null);
+        }
+      } else if (message.type === 'ai:status') {
+        setAiStatus(message.payload);
       } else if (message.type === 'island:command') {
         if (
           message.payload.command === 'setPrivacyMode' &&
@@ -149,6 +163,11 @@ export function SettingsApp() {
     });
 
     void loadSettingsFromHost();
+    void hostBridge.send('ai:getProviderStatus', {}).then((res) => {
+      if (res.ok && res.data) {
+        setAiStatus(res.data);
+      }
+    }).catch(() => {});
 
     return () => {
       unsubscribe();
@@ -291,6 +310,20 @@ export function SettingsApp() {
             )}
             {activeSection === 'modules' && (
               <ModulesSection settings={settings} onUpdate={handleUpdateSetting} />
+            )}
+            {activeSection === 'ai' && (
+              <AiSettingsSection
+                settings={settings}
+                aiStatus={aiStatus}
+                onUpdate={handleUpdateSetting}
+                onRefreshAiStatus={() => {
+                  void hostBridge.send('ai:getProviderStatus', {}).then((res) => {
+                    if (res.ok && res.data) {
+                      setAiStatus(res.data);
+                    }
+                  }).catch(() => {});
+                }}
+              />
             )}
             {activeSection === 'privacy' && (
               <PrivacySecuritySection settings={settings} onUpdate={handleUpdateSetting} />

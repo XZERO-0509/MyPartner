@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MyPartner.Core.Ai;
 using MyPartner.Core.Island;
 using MyPartner.Core.Repositories;
 using MyPartner.Core.Security;
@@ -213,6 +214,8 @@ public interface ISystemWindowActions
     Task RequestFocusAsync(CancellationToken cancellationToken = default);
     Task ReleaseFocusAsync(CancellationToken cancellationToken = default);
     Task OpenSettingsWindowAsync(CancellationToken cancellationToken = default);
+    Task OpenAiStudioAsync(string? initialView = null, string? initialSessionId = null, string? initialText = null, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
     Task<bool> SetStartupAsync(bool enabled, CancellationToken cancellationToken = default);
     Task OpenExternalLinkAsync(Uri url, CancellationToken cancellationToken = default);
     Task CopyClipboardItemAsync(ClipboardEntry entry, byte[]? imageBytes, CancellationToken cancellationToken = default);
@@ -225,4 +228,63 @@ public interface ISystemWindowActions
 
     Task<AppUpdateLaunchResult> RunUpdateAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new AppUpdateLaunchResult(false, "unsupported", null));
+}
+
+/// <summary>
+/// Parameters for an AI prompt or contextual translation request dispatched from Island or AI Studio.
+/// </summary>
+public sealed record AiPromptDispatchRequest(
+    string RequestId,
+    string? SessionId,
+    string Mode,
+    string Prompt,
+    string? SnipId = null,
+    bool WebSearch = false,
+    string? SourceLanguage = null,
+    string? TargetLanguage = null,
+    string? Tone = null,
+    bool IncludeNuance = false,
+    string? FormatPreset = null,
+    string? CallerWindow = null);
+
+/// <summary>
+/// Parameters for promoting an ephemeral Quick Overlay result into AI Studio.
+/// </summary>
+public sealed record AiPromoteRequest(
+    string Mode,
+    string Prompt,
+    string Response,
+    string? Title = null,
+    IReadOnlyList<AiCitation>? Citations = null,
+    IReadOnlyList<AiProposedAction>? ProposedActions = null,
+    string? ProviderId = null,
+    string? ModelName = null);
+
+/// <summary>
+/// Native AI orchestrator, screen-snip, provider status, and export service contract bound into <see cref="HostCommandDispatcher"/>.
+/// </summary>
+public interface IAiHostService
+{
+    Task<object> StartPromptAsync(AiPromptDispatchRequest request, CommandSource source, CancellationToken cancellationToken = default);
+    Task<string?> PromoteToStudioAsync(AiPromoteRequest request, CancellationToken cancellationToken = default);
+    Task CancelRequestAsync(string requestId, CancellationToken cancellationToken = default);
+    Task<AiSnipCaptureResult> CaptureSnipAsync(string callerWindow, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<AiSessionSummary>> ListSessionsAsync(CancellationToken cancellationToken = default);
+    Task<AiSessionDetail?> GetSessionAsync(string sessionId, CancellationToken cancellationToken = default);
+    Task<bool> DeleteSessionAsync(string sessionId, CancellationToken cancellationToken = default);
+    Task<AiSessionSummary?> RenameSessionAsync(string sessionId, string? title, bool? pinned, CancellationToken cancellationToken = default);
+    Task<AiExportResult> ExportDocumentAsync(AiExportDocumentRequest request, CancellationToken cancellationToken = default);
+    Task<AiProviderStatusSnapshot> GetProviderStatusAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<string>> ListOllamaModelsAsync(CancellationToken cancellationToken = default);
+    Task<AiProviderSecretInfo> SaveProviderSecretAsync(string providerId, string apiKey, CancellationToken cancellationToken = default);
+    Task<bool> DeleteProviderSecretAsync(string providerId, CancellationToken cancellationToken = default);
+    Task<object> TestProviderConnectionAsync(string providerId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Native frameless glassmorphism AI Studio window chrome actions.
+/// </summary>
+public interface IStudioWindowActions
+{
+    Task ApplyWindowControlAsync(string action, string? stringValue = null, bool? boolValue = null, CancellationToken cancellationToken = default);
 }

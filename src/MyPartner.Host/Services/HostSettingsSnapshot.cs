@@ -47,6 +47,9 @@ internal sealed record HostSettingsSnapshot
     public string HotkeyQuickNote { get; init; } = "Ctrl+Alt+N";
     public string HotkeyPrivacyMode { get; init; } = "Ctrl+Alt+P";
     public string HotkeyCalculator { get; init; } = "Ctrl+Alt+C";
+    public string HotkeyAiQuickOverlay { get; init; } = "Ctrl+Alt+A";
+    public string HotkeySelectTranslate { get; init; } = "Ctrl+Alt+T";
+    public string HotkeyScreenSnip { get; init; } = "Ctrl+Alt+S";
     public bool ModuleMediaEnabled { get; init; } = true;
     public bool LyricsEnabled { get; init; } = true;
     public bool ModulePomodoroEnabled { get; init; } = true;
@@ -55,11 +58,25 @@ internal sealed record HostSettingsSnapshot
     public bool ModuleNotesEnabled { get; init; } = true;
     public bool ModuleShelfClipboardEnabled { get; init; } = true;
     public bool ModuleCalculatorEnabled { get; init; } = true;
+    public bool ModuleAiEnabled { get; init; } = true;
     public bool WellnessWaterEnabled { get; init; } = true;
     public bool WellnessEyeBreakEnabled { get; init; } = true;
     public bool WellnessStretchEnabled { get; init; } = true;
     public bool SystemHudEnabled { get; init; } = true;
     public bool PrivacyIndicatorEnabled { get; init; } = true;
+    public string AiActiveCloudProvider { get; init; } = "gemini";
+    public string AiRoutingMode { get; init; } = "auto";
+    public string AiGeminiModel { get; init; } = "gemini-2.5-flash";
+    public string AiOpenAiBaseUrl { get; init; } = "https://api.openai.com/v1";
+    public string AiOpenAiModel { get; init; } = "gpt-4o-mini";
+    public bool AiOpenAiSupportsVision { get; init; }
+    public int AiOllamaPort { get; init; } = 11434;
+    public string AiOllamaModel { get; init; } = "gemma3:4b";
+    public string AiDefaultTargetLanguage { get; init; } = "Indonesian";
+    public string AiDefaultTone { get; init; } = "natural";
+    public string AiStudioBackdrop { get; init; } = "acrylic";
+    public int AiStudioOpacityPercent { get; init; } = 78;
+    public bool AiStudioTopmost { get; init; }
 
     public static HostSettingsSnapshot Default { get; } = new();
 
@@ -112,6 +129,9 @@ internal sealed record HostSettingsSnapshot
             HotkeyQuickNote = ReadString(raw, "hotkeyQuickNote", d.HotkeyQuickNote),
             HotkeyPrivacyMode = ReadString(raw, "hotkeyPrivacyMode", d.HotkeyPrivacyMode),
             HotkeyCalculator = ReadString(raw, "hotkeyCalculator", d.HotkeyCalculator),
+            HotkeyAiQuickOverlay = ReadString(raw, "hotkeyAiQuickOverlay", d.HotkeyAiQuickOverlay),
+            HotkeySelectTranslate = ReadString(raw, "hotkeySelectTranslate", d.HotkeySelectTranslate),
+            HotkeyScreenSnip = ReadString(raw, "hotkeyScreenSnip", d.HotkeyScreenSnip),
             ModuleMediaEnabled = ReadBool(raw, "moduleMediaEnabled", d.ModuleMediaEnabled),
             LyricsEnabled = ReadBool(raw, "lyricsEnabled", d.LyricsEnabled),
             ModulePomodoroEnabled = ReadBool(raw, "modulePomodoroEnabled", d.ModulePomodoroEnabled),
@@ -120,11 +140,25 @@ internal sealed record HostSettingsSnapshot
             ModuleNotesEnabled = ReadBool(raw, "moduleNotesEnabled", d.ModuleNotesEnabled),
             ModuleShelfClipboardEnabled = ReadBool(raw, "moduleShelfClipboardEnabled", d.ModuleShelfClipboardEnabled),
             ModuleCalculatorEnabled = ReadBool(raw, "moduleCalculatorEnabled", d.ModuleCalculatorEnabled),
+            ModuleAiEnabled = ReadBool(raw, "moduleAiEnabled", d.ModuleAiEnabled),
             WellnessWaterEnabled = ReadBool(raw, "wellnessWaterEnabled", d.WellnessWaterEnabled),
             WellnessEyeBreakEnabled = ReadBool(raw, "wellnessEyeBreakEnabled", d.WellnessEyeBreakEnabled),
             WellnessStretchEnabled = ReadBool(raw, "wellnessStretchEnabled", d.WellnessStretchEnabled),
             SystemHudEnabled = ReadBool(raw, "systemHudEnabled", d.SystemHudEnabled),
             PrivacyIndicatorEnabled = ReadBool(raw, "privacyIndicatorEnabled", d.PrivacyIndicatorEnabled),
+            AiActiveCloudProvider = ReadEnumString(raw, "aiActiveCloudProvider", d.AiActiveCloudProvider, "gemini", "openaiCompat"),
+            AiRoutingMode = ReadEnumString(raw, "aiRoutingMode", d.AiRoutingMode, "auto", "cloudOnly", "offlineOnly"),
+            AiGeminiModel = ReadString(raw, "aiGeminiModel", d.AiGeminiModel),
+            AiOpenAiBaseUrl = ReadString(raw, "aiOpenAiBaseUrl", d.AiOpenAiBaseUrl),
+            AiOpenAiModel = ReadString(raw, "aiOpenAiModel", d.AiOpenAiModel),
+            AiOpenAiSupportsVision = ReadBool(raw, "aiOpenAiSupportsVision", d.AiOpenAiSupportsVision),
+            AiOllamaPort = ReadClampedInt(raw, "aiOllamaPort", d.AiOllamaPort, 1024, 65535),
+            AiOllamaModel = ReadString(raw, "aiOllamaModel", d.AiOllamaModel),
+            AiDefaultTargetLanguage = ReadString(raw, "aiDefaultTargetLanguage", d.AiDefaultTargetLanguage),
+            AiDefaultTone = ReadEnumString(raw, "aiDefaultTone", d.AiDefaultTone, "natural", "formal", "casual", "academic", "concise"),
+            AiStudioBackdrop = ReadEnumString(raw, "aiStudioBackdrop", d.AiStudioBackdrop, "acrylic", "mica"),
+            AiStudioOpacityPercent = ReadClampedInt(raw, "aiStudioOpacityPercent", d.AiStudioOpacityPercent, 55, 100),
+            AiStudioTopmost = ReadBool(raw, "aiStudioTopmost", d.AiStudioTopmost),
         };
     }
 
@@ -137,6 +171,9 @@ internal sealed record HostSettingsSnapshot
             [HotkeyAction.QuickNote] = HotkeyQuickNote,
             [HotkeyAction.PrivacyMode] = HotkeyPrivacyMode,
             [HotkeyAction.Calculator] = HotkeyCalculator,
+            [HotkeyAction.AiQuickOverlay] = HotkeyAiQuickOverlay,
+            [HotkeyAction.SelectTranslate] = HotkeySelectTranslate,
+            [HotkeyAction.ScreenSnip] = HotkeyScreenSnip,
         };
 
     private static string ReadString(IReadOnlyDictionary<string, JsonElement> raw, string key, string fallback)

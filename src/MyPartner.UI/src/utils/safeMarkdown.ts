@@ -16,7 +16,8 @@ export type MarkdownBlock =
   | { type: 'paragraph'; children: MarkdownInline[] }
   | { type: 'list'; ordered: boolean; items: MarkdownInline[][] }
   | { type: 'code'; language?: string; content: string }
-  | { type: 'blockquote'; children: MarkdownInline[] };
+  | { type: 'blockquote'; children: MarkdownInline[] }
+  | { type: 'table'; headers: MarkdownInline[][]; rows: MarkdownInline[][][] };
 
 const MAX_INPUT_CHARS = 65_536;
 const MAX_INLINE_DEPTH = 4;
@@ -220,6 +221,36 @@ export function parseSafeMarkdown(rawInput: string): MarkdownBlock[] {
         children: parseInline(headingMatch[2]!.trim()),
       });
       i += 1;
+      continue;
+    }
+
+    // Markdown pipe table | Col1 | Col2 |
+    const nextLine = lines[i + 1]?.trim() ?? '';
+    if (
+      trimmed.includes('|') &&
+      /^\|?[\s:-]+(?:\|[\s:-]+)+\|?$/.test(nextLine)
+    ) {
+      const splitCells = (rowLine: string): string[] =>
+        rowLine
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((c) => c.trim());
+      const headersRaw = splitCells(trimmed);
+      const headers = headersRaw.map((h) => parseInline(h));
+      const rows: MarkdownInline[][][] = [];
+      i += 2;
+      while (i < lines.length && lines[i]!.trim().includes('|')) {
+        const rawCells = splitCells(lines[i]!);
+        const normalized: MarkdownInline[][] = [];
+        for (let c = 0; c < headers.length; c += 1) {
+          normalized.push(parseInline(rawCells[c] ?? ''));
+        }
+        rows.push(normalized);
+        i += 1;
+      }
+      blocks.push({ type: 'table', headers, rows });
       continue;
     }
 

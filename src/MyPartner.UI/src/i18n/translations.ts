@@ -423,6 +423,19 @@ const EN = {
   'calc.errorDivZero': 'Cannot divide by zero',
   'calc.errorInvalid': 'Invalid expression',
   'calc.errorOverflow': 'Value overflow',
+  'nav.ai': 'AI Partner & Offline',
+  'ai.quickTitle': 'Quick AI & Translator',
+  'behavior.hotkeyAiOverlay': 'Toggle Quick AI Overlay Hotkey',
+  'behavior.hotkeySelectTranslate': 'Select-to-Translate Hotkey',
+  'behavior.hotkeyScreenSnip': 'Screen-Snip Vision Hotkey',
+  'modules.aiLabel': 'AI Partner, Translator & Screen-Snip',
+  'modules.aiDesc': 'Enable Quick AI Overlay, Select-to-Translate, Screen-Snip Vision, and Glassmorphism AI Studio.',
+  'aiSettings.title': 'AI Partner & Offline Engine',
+  'aiSettings.description': 'Configure Gemini, OpenAI-Compatible subscriptions, 100% offline Ollama failover, Translator defaults, and AI Studio glass.',
+  'aiSettings.openStudioBtn': 'Open AI Studio',
+  'aiSettings.routingCard': 'AI Routing & Offline Failover',
+  'aiSettings.routingMode': 'Routing Mode',
+  'aiSettings.cloudEngine': 'Preferred Cloud Engine',
 } as const;
 
 export type TranslationKey = keyof typeof EN;
@@ -795,6 +808,19 @@ const ID: Record<TranslationKey, string> = {
   'calc.errorDivZero': 'Tidak bisa membagi dengan nol',
   'calc.errorInvalid': 'Ekspresi tidak valid',
   'calc.errorOverflow': 'Nilai melampaui batas',
+  'nav.ai': 'Partner AI & Offline',
+  'ai.quickTitle': 'AI Cepat & Penerjemah',
+  'behavior.hotkeyAiOverlay': 'Pintasan Overlay AI Cepat',
+  'behavior.hotkeySelectTranslate': 'Pintasan Terjemah Teks Terpilih',
+  'behavior.hotkeyScreenSnip': 'Pintasan Snip Layar Vision',
+  'modules.aiLabel': 'Partner AI, Penerjemah & Screen-Snip',
+  'modules.aiDesc': 'Aktifkan Overlay AI Cepat, Terjemah Teks Terpilih, Screen-Snip Vision, dan AI Studio Glassmorphism.',
+  'aiSettings.title': 'Partner AI & Mesin Offline',
+  'aiSettings.description': 'Atur Gemini, langganan OpenAI-Compatible, failover Ollama 100% offline, default penerjemah, dan kaca AI Studio.',
+  'aiSettings.openStudioBtn': 'Buka AI Studio',
+  'aiSettings.routingCard': 'Routing AI & Failover Offline',
+  'aiSettings.routingMode': 'Mode Routing',
+  'aiSettings.cloudEngine': 'Mesin Cloud Utama',
 };
 
 const JA: Record<TranslationKey, string> = {
@@ -1139,6 +1165,19 @@ const JA: Record<TranslationKey, string> = {
   'calc.errorDivZero': '0 で割ることはできません',
   'calc.errorInvalid': '無効な式です',
   'calc.errorOverflow': '値が範囲外です',
+  'nav.ai': 'AI パートナー & オフライン',
+  'ai.quickTitle': 'クイックAI・翻訳',
+  'behavior.hotkeyAiOverlay': 'クイックAIオーバーレイ切替キー',
+  'behavior.hotkeySelectTranslate': '選択テキスト翻訳キー',
+  'behavior.hotkeyScreenSnip': '画面スニップVisionキー',
+  'modules.aiLabel': 'AIパートナー・翻訳・画面スニップ',
+  'modules.aiDesc': 'クイックAI、選択翻訳、画面スニップVision、グラスモーフィズムAI Studioを有効化します。',
+  'aiSettings.title': 'AIパートナー & オフラインエンジン',
+  'aiSettings.description': 'Gemini、OpenAI互換エンドポイント、100%オフラインOllamaフェイルオーバー、翻訳・Studioガラスを設定します。',
+  'aiSettings.openStudioBtn': 'AI Studioを開く',
+  'aiSettings.routingCard': 'AIルーティング & オフライン切替',
+  'aiSettings.routingMode': 'ルーティングモード',
+  'aiSettings.cloudEngine': '優先クラウドエンジン',
 };
 
 const KO: Record<TranslationKey, string> = {
@@ -1217,6 +1256,19 @@ const KO: Record<TranslationKey, string> = {
   'calc.errorDivZero': '0으로 나눌 수 없습니다',
   'calc.errorInvalid': '잘못된 수식입니다',
   'calc.errorOverflow': '값 오버플로',
+  'nav.ai': 'AI 파트너 및 오프라인',
+  'ai.quickTitle': '빠른 AI 및 번역기',
+  'behavior.hotkeyAiOverlay': '빠른 AI 오버레이 단축키',
+  'behavior.hotkeySelectTranslate': '선택 텍스트 번역 단축키',
+  'behavior.hotkeyScreenSnip': '화면 캡처 Vision 단축키',
+  'modules.aiLabel': 'AI 파트너, 번역기 및 화면 캡처',
+  'modules.aiDesc': '빠른 AI 오버레이, 선택 번역, 화면 캡처 Vision 및 글래스모피즘 AI Studio를 활성화합니다.',
+  'aiSettings.title': 'AI 파트너 및 오프라인 엔진',
+  'aiSettings.description': 'Gemini, OpenAI 호환 엔드포인트, 100% 오프라인 Ollama 장애 조치 및 AI Studio 글래스를 구성합니다.',
+  'aiSettings.openStudioBtn': 'AI Studio 열기',
+  'aiSettings.routingCard': 'AI 라우팅 및 오프라인 전환',
+  'aiSettings.routingMode': '라우팅 모드',
+  'aiSettings.cloudEngine': '기본 클라우드 엔진',
 };
 
 const ZH: Record<TranslationKey, string> = {
@@ -1295,6 +1347,19 @@ const ZH: Record<TranslationKey, string> = {
   'calc.errorDivZero': '不能除以零',
   'calc.errorInvalid': '无效表达式',
   'calc.errorOverflow': '数值溢出',
+  'nav.ai': 'AI 助手与离线引擎',
+  'ai.quickTitle': '快捷 AI 与翻译',
+  'behavior.hotkeyAiOverlay': '快捷 AI 浮层热键',
+  'behavior.hotkeySelectTranslate': '划词翻译热键',
+  'behavior.hotkeyScreenSnip': '截屏视觉识图热键',
+  'modules.aiLabel': 'AI 助手、全语种翻译与截屏识图',
+  'modules.aiDesc': '启用快捷 AI 浮层、划词翻译、截屏识图及毛玻璃 AI Studio 窗口。',
+  'aiSettings.title': 'AI 助手与离线引擎',
+  'aiSettings.description': '配置 Gemini、OpenAI 兼容接口、Ollama 纯离线故障转移、翻译预设及 Studio 毛玻璃外观。',
+  'aiSettings.openStudioBtn': '打开 AI Studio',
+  'aiSettings.routingCard': 'AI 路由与离线切换',
+  'aiSettings.routingMode': '路由模式',
+  'aiSettings.cloudEngine': '首选云端引擎',
 };
 
 const ES: Record<TranslationKey, string> = {
@@ -1360,6 +1425,19 @@ const ES: Record<TranslationKey, string> = {
   'calc.errorDivZero': 'No se puede dividir entre cero',
   'calc.errorInvalid': 'Expresión inválida',
   'calc.errorOverflow': 'Desbordamiento',
+  'nav.ai': 'IA y Modo Sin Conexión',
+  'ai.quickTitle': 'IA Rápida y Traductor',
+  'behavior.hotkeyAiOverlay': 'Atajo de Panel Rápido IA',
+  'behavior.hotkeySelectTranslate': 'Atajo Traducir Selección',
+  'behavior.hotkeyScreenSnip': 'Atajo Recorte de Pantalla Vision',
+  'modules.aiLabel': 'IA Partner, Traductor y Recorte',
+  'modules.aiDesc': 'Habilita panel rápido IA, traducción de selección, Vision por recorte y AI Studio transparente.',
+  'aiSettings.title': 'Asistente IA y Motor Offline',
+  'aiSettings.description': 'Configura Gemini, endpoints compatibles con OpenAI, respaldo 100% offline Ollama y AI Studio.',
+  'aiSettings.openStudioBtn': 'Abrir AI Studio',
+  'aiSettings.routingCard': 'Enrutamiento IA y Respaldo Offline',
+  'aiSettings.routingMode': 'Modo de Enrutamiento',
+  'aiSettings.cloudEngine': 'Motor Cloud Principal',
 };
 
 const FR: Record<TranslationKey, string> = {
@@ -1425,6 +1503,19 @@ const FR: Record<TranslationKey, string> = {
   'calc.errorDivZero': 'Division par zéro impossible',
   'calc.errorInvalid': 'Expression invalide',
   'calc.errorOverflow': 'Dépassement de valeur',
+  'nav.ai': 'IA et Hors ligne',
+  'ai.quickTitle': 'IA Rapide et Traducteur',
+  'behavior.hotkeyAiOverlay': 'Raccourci Panneau IA Rapide',
+  'behavior.hotkeySelectTranslate': 'Raccourci Traduire Sélection',
+  'behavior.hotkeyScreenSnip': 'Raccourci Capture Vision',
+  'modules.aiLabel': 'Partenaire IA, Traducteur et Capture',
+  'modules.aiDesc': 'Active le panneau IA rapide, la traduction par sélection, Capture Vision et AI Studio vitré.',
+  'aiSettings.title': 'Partenaire IA et Moteur Hors ligne',
+  'aiSettings.description': 'Configurez Gemini, OpenAI-Compatible, le basculement Ollama 100% hors ligne et AI Studio.',
+  'aiSettings.openStudioBtn': 'Ouvrir AI Studio',
+  'aiSettings.routingCard': 'Routage IA et Secours Hors ligne',
+  'aiSettings.routingMode': 'Mode de Routage',
+  'aiSettings.cloudEngine': 'Moteur Cloud Principal',
 };
 
 const DE: Record<TranslationKey, string> = {
@@ -1490,6 +1581,19 @@ const DE: Record<TranslationKey, string> = {
   'calc.errorDivZero': 'Division durch Null nicht möglich',
   'calc.errorInvalid': 'Ungültiger Ausdruck',
   'calc.errorOverflow': 'Wertüberlauf',
+  'nav.ai': 'KI-Partner & Offline',
+  'ai.quickTitle': 'Schnell-KI & Übersetzer',
+  'behavior.hotkeyAiOverlay': 'Schnell-KI-Overlay Kurzbefehl',
+  'behavior.hotkeySelectTranslate': 'Auswahl-Übersetzen Kurzbefehl',
+  'behavior.hotkeyScreenSnip': 'Bildschirm-Snip Vision Kurzbefehl',
+  'modules.aiLabel': 'KI-Partner, Übersetzer & Snip',
+  'modules.aiDesc': 'Aktiviert Schnell-KI, Auswahl-Übersetzung, Screen-Snip Vision und Glas-AI-Studio.',
+  'aiSettings.title': 'KI-Partner & Offline-Engine',
+  'aiSettings.description': 'Gemini, OpenAI-kompatible Endpunkte, 100% Offline-Ollama-Failover und AI-Studio konfigurieren.',
+  'aiSettings.openStudioBtn': 'AI Studio öffnen',
+  'aiSettings.routingCard': 'KI-Routing & Offline-Failover',
+  'aiSettings.routingMode': 'Routing-Modus',
+  'aiSettings.cloudEngine': 'Bevorzugte Cloud-Engine',
 };
 
 const VI: Record<TranslationKey, string> = {
@@ -1853,6 +1957,19 @@ const VI: Record<TranslationKey, string> = {
   'calc.errorDivZero': 'Không thể chia cho 0',
   'calc.errorInvalid': 'Biểu thức không hợp lệ',
   'calc.errorOverflow': 'Tràn giá trị',
+  'nav.ai': 'Trợ lý AI & Ngoại tuyến',
+  'ai.quickTitle': 'AI Nhanh & Dịch thuật',
+  'behavior.hotkeyAiOverlay': 'Phím tắt Bảng AI Nhanh',
+  'behavior.hotkeySelectTranslate': 'Phím tắt Dịch Vùng Chọn',
+  'behavior.hotkeyScreenSnip': 'Phím tắt Chụp Màn Hình Vision',
+  'modules.aiLabel': 'Trợ lý AI, Dịch thuật & Chụp Màn Hình',
+  'modules.aiDesc': 'Bật Bảng AI Nhanh, Dịch vùng chọn, Screen-Snip Vision và AI Studio kính mờ.',
+  'aiSettings.title': 'Trợ lý AI & Động cơ Ngoại tuyến',
+  'aiSettings.description': 'Cấu hình Gemini, OpenAI-Compatible, chuyển dự phòng Ollama 100% ngoại tuyến và AI Studio.',
+  'aiSettings.openStudioBtn': 'Mở AI Studio',
+  'aiSettings.routingCard': 'Định tuyến AI & Dự phòng Ngoại tuyến',
+  'aiSettings.routingMode': 'Chế độ Định tuyến',
+  'aiSettings.cloudEngine': 'Công cụ Đám mây Chính',
 };
 
 const DICTIONARIES: Record<AppLanguage, Record<TranslationKey, string>> = {
