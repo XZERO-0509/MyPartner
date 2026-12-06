@@ -147,6 +147,11 @@ internal sealed class OllamaLocalProvider : IAiProvider, IDisposable
             model,
             messages,
             stream = true,
+            options = new
+            {
+                temperature = Math.Clamp(request.Temperature, 0.0, 1.5),
+                num_predict = Math.Clamp(request.MaxOutputTokens, 512, 8192),
+            },
         });
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUri, "/api/chat"))

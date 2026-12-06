@@ -4,8 +4,10 @@
 
 :root {
   color-scheme: dark;
-  --studio-panel-alpha: 0.56;
-  --studio-surface-alpha: 0.42;
+  --studio-bg-alpha: 0.24;
+  --studio-pane-alpha: 0.16;
+  --studio-border-alpha: 0.1;
+  --studio-text-opacity: 0.9;
 }
 
 html,
@@ -28,15 +30,26 @@ body,
     sans-serif;
 }
 
-/* Native GPU DWM provides Acrylic/Mica blur at OS composition level.
-   Do NOT add backdrop-filter: blur() inside scrollable containers so scrolling stays 60-120fps. */
+/* Pure Windows DWM handles glass blur at hardware compositor level.
+   ZERO backdrop-filter: blur() inside WebView2 containers so scrolling runs at 60-120fps. */
 .studio-shell {
-  background-color: rgba(11, 14, 21, var(--studio-panel-alpha));
+  background-color: rgba(11, 14, 21, var(--studio-bg-alpha));
+  border-color: rgba(255, 255, 255, var(--studio-border-alpha));
 }
 
 .studio-pane {
-  background-color: rgba(15, 19, 28, var(--studio-surface-alpha));
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background-color: rgba(15, 19, 28, var(--studio-pane-alpha));
+  border: 1px solid rgba(255, 255, 255, var(--studio-border-alpha));
+}
+
+.studio-content-layer {
+  opacity: var(--studio-text-opacity);
+  transition: opacity 120ms ease-out;
+}
+
+.studio-popover {
+  background-color: rgba(15, 19, 28, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .studio-scroll::-webkit-scrollbar {

@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import {
+  ChevronDown,
+  Eye,
+  EyeOff,
   FileText,
   Languages,
-  Layers,
   MessageSquare,
-  Mic,
   Minus,
   Pin,
   PinOff,
   Settings,
-  Sparkles,
+  SlidersHorizontal,
   Square,
-  Video,
   X,
 } from 'lucide-react';
 import { hostBridge } from '../bridge/hostBridge';
@@ -20,14 +20,15 @@ import {
   type AiCitation,
   type AiMessageRecord,
   type AiProviderStatusSnapshot,
-  type AiRoutingMode,
   type AiSessionSummary,
   type AiStudioBackdrop,
   type AiStudioView,
   type SettingsSnapshot,
 } from '../bridge/types';
+import { AiCapabilitiesPopover } from './AiCapabilitiesPopover';
 import { ChatResearchView } from './ChatResearchView';
 import { DocumentStudioView } from './DocumentStudioView';
+import { GlassAppearancePopover } from './GlassAppearancePopover';
 import { TranslatorStudioView } from './TranslatorStudioView';
 
 export function AiStudioApp() {
@@ -35,8 +36,14 @@ export function AiStudioApp() {
   const [aiStatus, setAiStatus] = useState<AiProviderStatusSnapshot | null>(null);
   const [activeView, setActiveView] = useState<AiStudioView>('chat');
   const [topmost, setTopmost] = useState(false);
-  const [backdrop, setBackdrop] = useState<AiStudioBackdrop>('acrylic');
-  const [opacityPercent, setOpacityPercent] = useState(78);
+
+  const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
+  const [glassPopoverOpen, setGlassPopoverOpen] = useState(false);
+  const [savedPreStealth, setSavedPreStealth] = useState<{
+    windowOpacity: number;
+    textOpacity: number;
+    backdrop: AiStudioBackdrop;
+  } | null>(null);
 
   const [sessions, setSessions] = useState<AiSessionSummary[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -88,8 +95,6 @@ export function AiStudioApp() {
           setSettings((prev) => {
             const merged = { ...prev, ...p.settings };
             setTopmost(merged.aiStudioTopmost);
-            setBackdrop(merged.aiStudioBackdrop);
-            setOpacityPercent(merged.aiStudioOpacityPercent);
             return merged;
           });
         }
@@ -160,40 +165,57 @@ export function AiStudioApp() {
     return () => unsub();
   }, [loadSessionDetail, refreshSessions, streamingRequestId]);
 
+  const updateStudioSetting = useCallback(
+    <K extends keyof SettingsSnapshot>(key: K, value: SettingsSnapshot[K]) => {
+      setSettings((prev) => ({ ...prev, [key]: value }));
+      void hostBridge
+        .send('data:crud', {
+          entity: 'settings',
+          action: 'set',
+          key,
+          value,
+        })
+        .catch(() => {});
+    },
+    [],
+  );
+
   const handleToggleTopmost = () => {
     const next = !topmost;
     setTopmost(next);
+    setSettings((prev) => ({ ...prev, aiStudioTopmost: next }));
     void hostBridge.send('studio:windowControl', { action: 'setTopmost', enabled: next }).catch(() => {});
   };
 
-  const handleToggleBackdrop = () => {
-    const next: AiStudioBackdrop = backdrop === 'acrylic' ? 'mica' : 'acrylic';
-    setBackdrop(next);
+  const handleBackdropChange = (next: AiStudioBackdrop) => {
+    setSettings((prev) => ({ ...prev, aiStudioBackdrop: next }));
     void hostBridge.send('studio:windowControl', { action: 'setBackdrop', value: next }).catch(() => {});
   };
 
-  const handleOpacityChange = (val: number) => {
-    setOpacityPercent(val);
-    void hostBridge
-      .send('data:crud', {
-        entity: 'settings',
-        action: 'set',
-        key: 'aiStudioOpacityPercent',
-        value: val,
-      })
-      .catch(() => {});
+  const handleApplyGlassPreset = (
+    windowOpacity: number,
+    textOpacity: number,
+    nextBackdrop: AiStudioBackdrop,
+    stealth: boolean,
+  ) => {
+    updateStudioSetting('aiStudioOpacityPercent', windowOpacity);
+    updateStudioSetting('aiStudioTextOpacityPercent', textOpacity);
+    updateStudioSetting('aiStudioStealthMode', stealth);
+    handleBackdropChange(nextBackdrop);
   };
 
-  const handleRoutingChange = (mode: AiRoutingMode) => {
-    setSettings((prev) => ({ ...prev, aiRoutingMode: mode }));
-    void hostBridge
-      .send('data:crud', {
-        entity: 'settings',
-        action: 'set',
-        key: 'aiRoutingMode',
-        value: mode,
-      })
-      .catch(() => {});
+  const handleToggleStealth = () => {
+    if (!settings.aiStudioStealthMode) {
+      setSavedPreStealth({
+        windowOpacity: settings.aiStudioOpacityPercent,
+        textOpacity: settings.aiStudioTextOpacityPercent,
+        backdrop: settings.aiStudioBackdrop,
+      });
+      handleApplyGlassPreset(8, 45, 'clear', true);
+    } else {
+      const restore = savedPreStealth ?? { windowOpacity: 24, textOpacity: 90, backdrop: 'acrylic' as AiStudioBackdrop };
+      handleApplyGlassPreset(restore.windowOpacity, restore.textOpacity, restore.backdrop, false);
+    }
   };
 
   const handleSendChatMessage = async (payload: {
@@ -206,7 +228,6 @@ export function AiStudioApp() {
     setStreamingText('');
     setStreamingWebDegraded(false);
 
-    // Optimistic user bubble
     setMessages((prev) => [
       ...prev,
       {
@@ -260,27 +281,41 @@ export function AiStudioApp() {
     setActiveView('document');
   };
 
-  // Convert 55..100 slider into crisp obsidian glass alpha (0.36..0.92)
-  const panelAlpha = Math.max(0.36, Math.min(0.92, (opacityPercent - 55) / 45 * 0.56 + 0.36));
-  const surfaceAlpha = Math.max(0.28, panelAlpha - 0.14);
+  const activeProvider =
+    settings.aiRoutingMode === 'offlineOnly' ? 'ollama' : settings.aiActiveCloudProvider;
+  const activeModel =
+    activeProvider === 'ollama'
+      ? settings.aiOllamaModel
+      : activeProvider === 'openaiCompat'
+        ? settings.aiOpenAiModel
+        : settings.aiGeminiModel;
 
   const badgeOffline =
     aiStatus?.stateBadge === 'offlineFallback' ||
     aiStatus?.stateBadge === 'offlineLocal' ||
-    aiStatus?.stateBadge === 'offlineUnavailable';
+    aiStatus?.stateBadge === 'offlineUnavailable' ||
+    settings.aiRoutingMode === 'offlineOnly';
+
+  // Map 0..100% Window Opacity cleanly down to transparent 0.00 glass
+  const bgAlpha = Math.max(0, Math.min(0.9, (settings.aiStudioOpacityPercent / 100) * 0.9));
+  const paneAlpha = Math.max(0, Math.min(0.55, (settings.aiStudioOpacityPercent / 100) * 0.42));
+  const borderAlpha = Math.max(0.06, Math.min(0.18, 0.06 + (settings.aiStudioOpacityPercent / 100) * 0.1));
+  const textOpacity = Math.max(0.15, Math.min(1, settings.aiStudioTextOpacityPercent / 100));
 
   return (
     <div
       data-testid="ai-studio-root"
-      className="studio-shell h-screen w-screen flex flex-col select-none text-zinc-100 rounded-xl border border-white/15 overflow-hidden"
+      className="studio-shell relative h-screen w-screen flex flex-col select-none text-zinc-100 rounded-xl border overflow-hidden"
       style={
         {
-          '--studio-panel-alpha': String(panelAlpha.toFixed(2)),
-          '--studio-surface-alpha': String(surfaceAlpha.toFixed(2)),
+          '--studio-bg-alpha': bgAlpha.toFixed(2),
+          '--studio-pane-alpha': paneAlpha.toFixed(2),
+          '--studio-border-alpha': borderAlpha.toFixed(2),
+          '--studio-text-opacity': textOpacity.toFixed(2),
         } as CSSProperties
       }
     >
-      {/* Frameless Glassmorphism Title Bar */}
+      {/* Compact 40px Glass Header */}
       <header
         onMouseDown={(e) => {
           if ((e.target as HTMLElement).closest('button, input, select')) {
@@ -290,64 +325,97 @@ export function AiStudioApp() {
             void hostBridge.send('studio:windowControl', { action: 'dragMove' }).catch(() => {});
           }
         }}
-        className="h-11 shrink-0 border-b border-white/10 px-3 flex items-center justify-between gap-2 bg-black/20"
+        className="studio-content-layer h-10 shrink-0 border-b border-white/[0.08] px-3 flex items-center justify-between gap-2"
       >
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-[#0A84FF]/25 border border-sky-400/40 text-sky-300">
-            <Sparkles className="h-3.5 w-3.5" />
+        {/* Left: Discreet Title + Model/Capability Trigger */}
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[11.5px] font-semibold tracking-tight text-white/90 truncate">
+            {settings.aiStudioStealthMode ? 'Workspace' : 'AI Studio'}
           </span>
-          <span className="text-xs font-semibold tracking-tight text-white">
-            MyPartner AI Studio
-          </span>
-          <span
-            data-testid="studio-status-badge"
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-0.5 text-[10.5px] text-zinc-200"
+          <button
+            type="button"
+            data-testid="model-capabilities-trigger"
+            aria-expanded={capabilitiesOpen}
+            onClick={() => {
+              setCapabilitiesOpen((v) => !v);
+              setGlassPopoverOpen(false);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-0.5 text-[10.5px] text-zinc-200 hover:bg-white/10 transition-colors max-w-[205px]"
           >
             <span
-              className={`h-1.5 w-1.5 rounded-full ${badgeOffline ? 'bg-amber-400' : 'bg-emerald-400'}`}
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${badgeOffline ? 'bg-amber-400' : 'bg-emerald-400'}`}
             />
-            <span>
-              {aiStatus
-                ? `${aiStatus.activeProvider === 'ollama' ? 'Ollama' : aiStatus.activeProvider === 'openaiCompat' ? 'OpenAI' : 'Gemini'} · ${aiStatus.activeModel}`
-                : 'Gemini · Online'}
+            <span className="truncate">
+              {activeProvider === 'ollama' ? 'Ollama' : activeProvider === 'openaiCompat' ? 'OpenAI' : 'Gemini'} · {activeModel}
             </span>
-          </span>
+            <ChevronDown className="h-3 w-3 shrink-0 text-zinc-400" />
+          </button>
         </div>
 
-        {/* Glass & Window Controls */}
-        <div className="flex items-center gap-2">
-          <select
-            aria-label="AI routing mode"
-            value={settings.aiRoutingMode}
-            onChange={(e) => handleRoutingChange(e.target.value as AiRoutingMode)}
-            className="rounded-lg border border-white/15 bg-zinc-900/90 px-2 py-1 text-[11px] text-zinc-200 focus:outline-none"
-          >
-            <option value="auto">Auto-Offline</option>
-            <option value="cloudOnly">Cloud Only</option>
-            <option value="offlineOnly">Offline Only</option>
-          </select>
+        {/* Center: Clean 3-Mode Pill Switcher */}
+        <nav
+          aria-label="AI Studio views"
+          className="inline-flex items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.05] p-0.5"
+        >
+          {(
+            [
+              { id: 'chat', label: 'Chat', Icon: MessageSquare },
+              { id: 'translate', label: 'Translate', Icon: Languages },
+              { id: 'document', label: 'Document', Icon: FileText },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = activeView === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveView(id)}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  active
+                    ? 'bg-white/15 text-white'
+                    : 'text-zinc-300 hover:text-white'
+                }`}
+              >
+                <Icon className="h-3 w-3" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
 
-          <label className="hidden sm:inline-flex items-center gap-1.5 text-[10.5px] text-zinc-300">
-            <span>Glass</span>
-            <input
-              type="range"
-              aria-label="Glass opacity"
-              min={55}
-              max={100}
-              value={opacityPercent}
-              onChange={(e) => handleOpacityChange(Number(e.target.value))}
-              className="w-16 accent-[#0A84FF]"
-            />
-          </label>
+        {/* Right: Stealth, Glass & Opacity Popover, Pin, Settings, Min/Max/Close */}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-label={settings.aiStudioStealthMode ? 'Disable stealth glass' : 'Enable stealth glass'}
+            title="Toggle Stealth Mode (discreet low-opacity glass)"
+            onClick={handleToggleStealth}
+            className={`rounded-lg p-1.5 transition-colors ${
+              settings.aiStudioStealthMode
+                ? 'bg-amber-500/20 text-amber-200'
+                : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            {settings.aiStudioStealthMode ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+          </button>
 
           <button
             type="button"
-            onClick={handleToggleBackdrop}
-            title="Switch Windows DWM Backdrop (Acrylic / Mica)"
-            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2 py-1 text-[10.5px] text-zinc-200 hover:bg-white/10"
+            data-testid="glass-opacity-trigger"
+            aria-label="Glass & Opacity settings"
+            aria-expanded={glassPopoverOpen}
+            title="Glass material, window opacity & text opacity"
+            onClick={() => {
+              setGlassPopoverOpen((v) => !v);
+              setCapabilitiesOpen(false);
+            }}
+            className={`rounded-lg p-1.5 transition-colors ${
+              glassPopoverOpen
+                ? 'bg-sky-500/20 text-sky-200'
+                : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+            }`}
           >
-            <Layers className="h-3 w-3 text-sky-300" />
-            <span>{backdrop === 'mica' ? 'Mica' : 'Acrylic'}</span>
+            <SlidersHorizontal className="h-3.5 w-3.5" />
           </button>
 
           <button
@@ -355,10 +423,10 @@ export function AiStudioApp() {
             aria-label={topmost ? 'Unpin always on top' : 'Pin always on top'}
             onClick={handleToggleTopmost}
             title="Pin Always on Top"
-            className={`rounded-lg border p-1.5 transition-colors ${
+            className={`rounded-lg p-1.5 transition-colors ${
               topmost
-                ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
-                : 'border-white/10 bg-white/[0.06] text-zinc-300 hover:text-white'
+                ? 'bg-sky-500/20 text-sky-200'
+                : 'text-zinc-300 hover:bg-white/10 hover:text-white'
             }`}
           >
             {topmost ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
@@ -368,7 +436,7 @@ export function AiStudioApp() {
             type="button"
             aria-label="Open Settings"
             onClick={() => void hostBridge.send('app:openSettingsWindow', {}).catch(() => {})}
-            className="rounded-lg border border-white/10 bg-white/[0.06] p-1.5 text-zinc-300 hover:text-white"
+            className="rounded-lg p-1.5 text-zinc-300 hover:bg-white/10 hover:text-white"
           >
             <Settings className="h-3.5 w-3.5" />
           </button>
@@ -402,105 +470,78 @@ export function AiStudioApp() {
         </div>
       </header>
 
-      {/* Main Workspace Rail + Active View */}
-      <div className="flex-1 min-h-0 flex p-3 gap-3">
-        <nav
-          aria-label="AI Studio workspace"
-          className="studio-pane w-44 shrink-0 rounded-2xl p-2 flex flex-col justify-between"
-        >
-          <div className="space-y-1">
-            {(
-              [
-                { id: 'chat', label: 'Chat & Research', Icon: MessageSquare },
-                { id: 'translate', label: 'Translator Studio', Icon: Languages },
-                { id: 'document', label: 'Document Studio', Icon: FileText },
-              ] as const
-            ).map(({ id, label, Icon }) => {
-              const active = activeView === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setActiveView(id)}
-                  className={`w-full flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium transition-colors ${
-                    active
-                      ? 'bg-white/15 text-white border border-white/15'
-                      : 'text-zinc-300 hover:bg-white/[0.06] border border-transparent'
-                  }`}
-                >
-                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-sky-400' : 'text-zinc-400'}`} />
-                  <span className="truncate">{label}</span>
-                </button>
-              );
-            })}
-          </div>
+      {/* Floating Popovers (Opaque readable popups) */}
+      {capabilitiesOpen && (
+        <AiCapabilitiesPopover
+          settings={settings}
+          aiStatus={aiStatus}
+          onUpdateSetting={updateStudioSetting}
+          onClose={() => setCapabilitiesOpen(false)}
+        />
+      )}
 
-          {/* Modular Hooks reserved for Phase 2B / 2C */}
-          <div className="space-y-1 pt-2 border-t border-white/10 text-[10.5px] text-zinc-500">
-            <div className="px-2 py-1 flex items-center justify-between opacity-75">
-              <span className="inline-flex items-center gap-1.5">
-                <Mic className="h-3 w-3" />
-                <span>Live Subtitles</span>
-              </span>
-              <span className="rounded bg-white/10 px-1 py-0.2 text-[9px]">2B</span>
-            </div>
-            <div className="px-2 py-1 flex items-center justify-between opacity-75">
-              <span className="inline-flex items-center gap-1.5">
-                <Video className="h-3 w-3" />
-                <span>Video Transcribe</span>
-              </span>
-              <span className="rounded bg-white/10 px-1 py-0.2 text-[9px]">2C</span>
-            </div>
-          </div>
-        </nav>
+      {glassPopoverOpen && (
+        <GlassAppearancePopover
+          windowOpacityPercent={settings.aiStudioOpacityPercent}
+          textOpacityPercent={settings.aiStudioTextOpacityPercent}
+          backdrop={settings.aiStudioBackdrop}
+          stealthMode={settings.aiStudioStealthMode}
+          onWindowOpacityChange={(val) => updateStudioSetting('aiStudioOpacityPercent', val)}
+          onTextOpacityChange={(val) => updateStudioSetting('aiStudioTextOpacityPercent', val)}
+          onBackdropChange={handleBackdropChange}
+          onApplyPreset={handleApplyGlassPreset}
+          onClose={() => setGlassPopoverOpen(false)}
+        />
+      )}
 
-        <main className="flex-1 min-w-0 min-h-0">
-          {activeView === 'chat' && (
-            <ChatResearchView
-              sessions={sessions}
-              activeSessionId={activeSessionId}
-              messages={messages}
-              streamingText={streamingText}
-              streamingRequestId={streamingRequestId}
-              streamingWebDegraded={streamingWebDegraded}
-              privacyMode={settings.privacyMode}
-              aiStatus={aiStatus}
-              onSelectSession={(id) => void loadSessionDetail(id)}
-              onNewSession={() => {
-                setActiveSessionId(null);
-                setMessages([]);
-              }}
-              onDeleteSession={(id) => void handleDeleteSession(id)}
-              onRenameSession={(id, t, p) => void handleRenameSession(id, t, p)}
-              onSendMessage={(p) => void handleSendChatMessage(p)}
-              onCancelStream={() => {
-                if (streamingRequestId) {
-                  void hostBridge.send('ai:cancelRequest', { requestId: streamingRequestId }).catch(() => {});
-                  setStreamingRequestId(null);
-                }
-              }}
-              onSendToDocument={handleSendToDocument}
-            />
-          )}
+      {/* Main Content Area (Respects independent Text Opacity) */}
+      <main className="studio-content-layer flex-1 min-h-0 p-2.5">
+        {activeView === 'chat' && (
+          <ChatResearchView
+            sessions={sessions}
+            activeSessionId={activeSessionId}
+            messages={messages}
+            streamingText={streamingText}
+            streamingRequestId={streamingRequestId}
+            streamingWebDegraded={streamingWebDegraded}
+            privacyMode={settings.privacyMode}
+            stealthMode={settings.aiStudioStealthMode}
+            aiStatus={aiStatus}
+            onSelectSession={(id) => void loadSessionDetail(id)}
+            onNewSession={() => {
+              setActiveSessionId(null);
+              setMessages([]);
+            }}
+            onDeleteSession={(id) => void handleDeleteSession(id)}
+            onRenameSession={(id, t, p) => void handleRenameSession(id, t, p)}
+            onSendMessage={(p) => void handleSendChatMessage(p)}
+            onCancelStream={() => {
+              if (streamingRequestId) {
+                void hostBridge.send('ai:cancelRequest', { requestId: streamingRequestId }).catch(() => {});
+                setStreamingRequestId(null);
+              }
+            }}
+            onSendToDocument={handleSendToDocument}
+          />
+        )}
 
-          {activeView === 'translate' && (
-            <TranslatorStudioView
-              defaultTargetLanguage={settings.aiDefaultTargetLanguage}
-              defaultTone={settings.aiDefaultTone}
-              initialText={translatePrefill}
-              onSendToDocument={(t, c) => handleSendToDocument(t, c)}
-            />
-          )}
+        {activeView === 'translate' && (
+          <TranslatorStudioView
+            defaultTargetLanguage={settings.aiDefaultTargetLanguage}
+            defaultTone={settings.aiDefaultTone}
+            initialText={translatePrefill}
+            onSendToDocument={(t, c) => handleSendToDocument(t, c)}
+          />
+        )}
 
-          {activeView === 'document' && (
-            <DocumentStudioView
-              initialTitle={docTitle}
-              initialContent={docContent}
-              initialCitations={docCitations}
-            />
-          )}
-        </main>
-      </div>
+        {activeView === 'document' && (
+          <DocumentStudioView
+            initialTitle={docTitle}
+            initialContent={docContent}
+            initialCitations={docCitations}
+          />
+        )}
+      </main>
     </div>
   );
 }

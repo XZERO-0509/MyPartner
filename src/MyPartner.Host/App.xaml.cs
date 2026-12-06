@@ -943,7 +943,7 @@ public partial class App : WpfApplication
                     _ = await coord.LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
                 }
             }
-            else if (action == "setBackdrop" && stringValue is "acrylic" or "mica")
+            else if (action == "setBackdrop" && stringValue is "acrylic" or "mica" or "clear")
             {
                 using var doc = System.Text.Json.JsonDocument.Parse($"\"{stringValue}\"");
                 await settingsRepository.SetAsync("aiStudioBackdrop", doc.RootElement.Clone(), cancellationToken).ConfigureAwait(false);

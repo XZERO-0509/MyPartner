@@ -53,13 +53,29 @@ internal sealed class OpenAiCompatibleProvider : IAiProvider, IDisposable
         }
 
         string url = $"{endpointCheck.NormalizedUri.AbsoluteUri.TrimEnd('/')}/chat/completions";
+        string effectiveModel = string.IsNullOrWhiteSpace(request.Model) ? "gpt-4o-mini" : request.Model.Trim();
         List<object> messages = BuildMessages(request);
-        string bodyJson = JsonSerializer.Serialize(new
+        Dictionary<string, object> payloadObj = new()
         {
-            model = string.IsNullOrWhiteSpace(request.Model) ? "gpt-4o-mini" : request.Model.Trim(),
-            messages,
-            stream = true,
-        });
+            ["model"] = effectiveModel,
+            ["messages"] = messages,
+            ["stream"] = true,
+            ["temperature"] = Math.Clamp(request.Temperature, 0.0, 1.5),
+            ["max_tokens"] = Math.Clamp(request.MaxOutputTokens, 512, 8192),
+        };
+
+        string lowerModel = effectiveModel.ToLowerInvariant();
+        if (request.ThinkingLevel is "low" or "medium" or "high" &&
+            (lowerModel.Contains("o1", StringComparison.Ordinal) ||
+             lowerModel.Contains("o3", StringComparison.Ordinal) ||
+             lowerModel.Contains("o4", StringComparison.Ordinal) ||
+             lowerModel.Contains("reasoner", StringComparison.Ordinal) ||
+             lowerModel.Contains("gpt-5", StringComparison.Ordinal)))
+        {
+            payloadObj["reasoning_effort"] = request.ThinkingLevel;
+        }
+
+        string bodyJson = JsonSerializer.Serialize(payloadObj);
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, url)
         {
@@ -119,6 +135,76 @@ internal sealed class OpenAiCompatibleProvider : IAiProvider, IDisposable
         }
 
         yield return new AiStreamChunk(Done: true);
+    }
+
+    public static readonly string[] DefaultPresetModels =
+    [
+        "gpt-4o-mini",
+        "gpt-4o",
+        "o4-mini",
+        "deepseek-chat",
+        "deepseek-reasoner",
+        "neon",
+    ];
+
+    public async Task<IReadOnlyList<string>> ListModelsAsync(
+        string? baseUrl,
+        string? apiKey,
+        CancellationToken cancellationToken = default)
+    {
+        AiEndpointValidationResult endpointCheck = _skipDnsCheckForMock
+            ? AiEndpointValidator.ValidateOpenAiBaseUrl(baseUrl)
+            : await AiEndpointValidator.ValidateOpenAiBaseUrlWithDnsAsync(baseUrl, cancellationToken).ConfigureAwait(false);
+
+        if (!endpointCheck.IsValid || endpointCheck.NormalizedUri is null)
+        {
+            return DefaultPresetModels;
+        }
+
+        string url = $"{endpointCheck.NormalizedUri.AbsoluteUri.TrimEnd('/')}/models";
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        if (!string.IsNullOrWhiteSpace(apiKey))
+        {
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+        }
+
+        try
+        {
+            using HttpResponseMessage res = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode)
+            {
+                return DefaultPresetModels;
+            }
+
+            string json = await res.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            using JsonDocument doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("data", out JsonElement dataEl) ||
+                dataEl.ValueKind != JsonValueKind.Array)
+            {
+                return DefaultPresetModels;
+            }
+
+            HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+            List<string> results = [];
+            foreach (JsonElement item in dataEl.EnumerateArray())
+            {
+                if (item.TryGetProperty("id", out JsonElement idEl) &&
+                    idEl.ValueKind == JsonValueKind.String)
+                {
+                    string? id = idEl.GetString();
+                    if (!string.IsNullOrWhiteSpace(id) && seen.Add(id.Trim()))
+                    {
+                        results.Add(id.Trim());
+                    }
+                }
+            }
+
+            return results.Count > 0 ? results : DefaultPresetModels;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return DefaultPresetModels;
+        }
     }
 
     public async Task<(bool Ok, string Message)> TestConnectionAsync(

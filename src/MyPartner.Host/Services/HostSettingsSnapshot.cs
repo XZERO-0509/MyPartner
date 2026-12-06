@@ -74,8 +74,15 @@ internal sealed record HostSettingsSnapshot
     public string AiOllamaModel { get; init; } = "gemma3:4b";
     public string AiDefaultTargetLanguage { get; init; } = "Indonesian";
     public string AiDefaultTone { get; init; } = "natural";
+    public string AiThinkingLevel { get; init; } = "low";
+    public int AiTemperaturePercent { get; init; } = 70;
+    public int AiMaxOutputTokens { get; init; } = 4096;
+    public string AiSystemPersona { get; init; } = "default";
+    public string AiCustomSystemPrompt { get; init; } = string.Empty;
     public string AiStudioBackdrop { get; init; } = "acrylic";
-    public int AiStudioOpacityPercent { get; init; } = 78;
+    public int AiStudioOpacityPercent { get; init; } = 24;
+    public int AiStudioTextOpacityPercent { get; init; } = 90;
+    public bool AiStudioStealthMode { get; init; }
     public bool AiStudioTopmost { get; init; }
 
     public static HostSettingsSnapshot Default { get; } = new();
@@ -156,8 +163,15 @@ internal sealed record HostSettingsSnapshot
             AiOllamaModel = ReadString(raw, "aiOllamaModel", d.AiOllamaModel),
             AiDefaultTargetLanguage = ReadString(raw, "aiDefaultTargetLanguage", d.AiDefaultTargetLanguage),
             AiDefaultTone = ReadEnumString(raw, "aiDefaultTone", d.AiDefaultTone, "natural", "formal", "casual", "academic", "concise"),
-            AiStudioBackdrop = ReadEnumString(raw, "aiStudioBackdrop", d.AiStudioBackdrop, "acrylic", "mica"),
-            AiStudioOpacityPercent = ReadClampedInt(raw, "aiStudioOpacityPercent", d.AiStudioOpacityPercent, 55, 100),
+            AiThinkingLevel = ReadEnumString(raw, "aiThinkingLevel", d.AiThinkingLevel, "off", "low", "medium", "high"),
+            AiTemperaturePercent = ReadClampedInt(raw, "aiTemperaturePercent", d.AiTemperaturePercent, 0, 150),
+            AiMaxOutputTokens = ReadClampedInt(raw, "aiMaxOutputTokens", d.AiMaxOutputTokens, 512, 8192),
+            AiSystemPersona = ReadEnumString(raw, "aiSystemPersona", d.AiSystemPersona, "default", "concise", "tutor", "coder", "academic", "japanese"),
+            AiCustomSystemPrompt = ReadOptionalBoundedString(raw, "aiCustomSystemPrompt", 2000),
+            AiStudioBackdrop = ReadEnumString(raw, "aiStudioBackdrop", d.AiStudioBackdrop, "acrylic", "mica", "clear"),
+            AiStudioOpacityPercent = ReadClampedInt(raw, "aiStudioOpacityPercent", d.AiStudioOpacityPercent, 0, 100),
+            AiStudioTextOpacityPercent = ReadClampedInt(raw, "aiStudioTextOpacityPercent", d.AiStudioTextOpacityPercent, 15, 100),
+            AiStudioStealthMode = ReadBool(raw, "aiStudioStealthMode", d.AiStudioStealthMode),
             AiStudioTopmost = ReadBool(raw, "aiStudioTopmost", d.AiStudioTopmost),
         };
     }
@@ -188,6 +202,17 @@ internal sealed record HostSettingsSnapshot
         }
 
         return fallback;
+    }
+
+    private static string ReadOptionalBoundedString(IReadOnlyDictionary<string, JsonElement> raw, string key, int maxLength)
+    {
+        if (raw.TryGetValue(key, out JsonElement elem) && elem.ValueKind == JsonValueKind.String)
+        {
+            string val = (elem.GetString() ?? string.Empty).Trim();
+            return val.Length > maxLength ? val[..maxLength] : val;
+        }
+
+        return string.Empty;
     }
 
     private static string ReadEnumString(

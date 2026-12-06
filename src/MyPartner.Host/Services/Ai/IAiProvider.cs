@@ -18,7 +18,10 @@ internal sealed record AiExecutionRequest(
     string? ApiKey = null,
     string? BaseUrl = null,
     int OllamaPort = 11434,
-    bool OpenAiSupportsVision = false);
+    bool OpenAiSupportsVision = false,
+    double Temperature = 0.7,
+    int MaxOutputTokens = 4096,
+    string ThinkingLevel = "low");
 
 internal sealed record AiStreamChunk(
     string? DeltaText = null,

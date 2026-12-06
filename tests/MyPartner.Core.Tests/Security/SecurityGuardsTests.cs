@@ -90,6 +90,7 @@ public sealed class SecurityGuardsTests : IDisposable
     [InlineData("ai:exportDocument", true)]
     [InlineData("ai:getProviderStatus", true)]
     [InlineData("ai:listOllamaModels", true)]
+    [InlineData("ai:listProviderModels", true)]
     [InlineData("ai:saveProviderSecret", true)]
     [InlineData("ai:deleteProviderSecret", true)]
     [InlineData("ai:testProviderConnection", true)]

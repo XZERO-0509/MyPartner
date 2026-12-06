@@ -173,14 +173,58 @@ describe('Phase 2A AI Partner, Translator & Glassmorphism AI Studio UI', () => {
     expect(withoutComments).not.toContain('backdrop-filter');
 
     render(<AiStudioApp />);
-    expect(screen.getByText('MyPartner AI Studio')).toBeTruthy();
-    expect(screen.getByLabelText('Glass opacity')).toBeTruthy();
-    expect(screen.getByLabelText('AI routing mode')).toBeTruthy();
+    expect(screen.getByText('AI Studio')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /Translator Studio/i }));
+    // Test Model & Capabilities popover (switch custom model e.g. neon, thinking depth, persona)
+    fireEvent.click(screen.getByTestId('model-capabilities-trigger'));
+    const customModelInput = screen.getByLabelText('Custom model ID');
+    fireEvent.change(customModelInput, { target: { value: 'neon' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(hostBridge.send).toHaveBeenCalledWith('data:crud', expect.objectContaining({
+      entity: 'settings',
+      action: 'set',
+      key: 'aiGeminiModel',
+      value: 'neon',
+    }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'High' }));
+    expect(hostBridge.send).toHaveBeenCalledWith('data:crud', expect.objectContaining({
+      entity: 'settings',
+      action: 'set',
+      key: 'aiThinkingLevel',
+      value: 'high',
+    }));
+
+    // Test Glass & Opacity popover (independent Window 0-100% + Text 15-100% + Clear backdrop + Stealth toggle)
+    fireEvent.click(screen.getByTestId('glass-opacity-trigger'));
+    const windowSlider = screen.getByLabelText('Glass window opacity');
+    fireEvent.change(windowSlider, { target: { value: '5' } });
+    expect(hostBridge.send).toHaveBeenCalledWith('data:crud', expect.objectContaining({
+      entity: 'settings',
+      action: 'set',
+      key: 'aiStudioOpacityPercent',
+      value: 5,
+    }));
+
+    const textSlider = screen.getByLabelText('Text content opacity');
+    fireEvent.change(textSlider, { target: { value: '45' } });
+    expect(hostBridge.send).toHaveBeenCalledWith('data:crud', expect.objectContaining({
+      entity: 'settings',
+      action: 'set',
+      key: 'aiStudioTextOpacityPercent',
+      value: 45,
+    }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(hostBridge.send).toHaveBeenCalledWith('studio:windowControl', {
+      action: 'setBackdrop',
+      value: 'clear',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Translate' }));
     expect(screen.getByPlaceholderText(/Paste Japanese, English/i)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /Document Studio/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Document' }));
     expect(screen.getByRole('button', { name: /Export \.pdf/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Export \.docx/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Export \.xlsx/i })).toBeTruthy();

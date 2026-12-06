@@ -222,6 +222,21 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
         return models;
     }
 
+    public async Task<IReadOnlyList<string>> ListProviderModelsAsync(
+        string providerId,
+        CancellationToken cancellationToken = default)
+    {
+        HostSettingsSnapshot settings = _getSettings();
+        (string? geminiKey, string? openAiKey) = await RunWithDbAsync(async () =>
+        {
+            string? g = await _aiRepository.GetDecryptedProviderSecretAsync("gemini", cancellationToken).ConfigureAwait(false);
+            string? o = await _aiRepository.GetDecryptedProviderSecretAsync("openaiCompat", cancellationToken).ConfigureAwait(false);
+            return (g, o);
+        }, cancellationToken).ConfigureAwait(false);
+
+        return await _router.ListProviderModelsAsync(providerId, settings, geminiKey, openAiKey, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<AiProviderSecretInfo> SaveProviderSecretAsync(
         string providerId,
         string apiKey,
@@ -552,9 +567,27 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
                 """;
         }
 
-        return """
-            You are MyPartner AI Partner — a concise, practical, high-precision desktop study and work companion.
-            Write clear, well-structured Markdown answers tailored to students and knowledge workers.
+        string personaInstruction = settings.AiSystemPersona switch
+        {
+            "concise" => "Respond ultra-concisely using tight bullet points and minimal prose.",
+            "tutor" => "Act as an encouraging Study Tutor: break down concepts step-by-step with clear analogies and quick check-yourself questions.",
+            "coder" => "Act as a Senior Software Engineer: prioritize clean, production-grade code, edge cases, and precise technical trade-offs.",
+            "academic" => "Write in rigorous Academic Research style with clear structure, evidence-based reasoning, and formal clarity.",
+            "japanese" => "Act as a Japanese Sensei: explain grammar nuances, Kanji readings with furigana parentheses, and natural/keigo usage cleanly.",
+            _ => "Write clear, well-structured Markdown answers tailored to students and knowledge workers.",
+        };
+
+        string thinkingNote = settings.AiThinkingLevel == "high"
+            ? "Reason carefully through complex problems before answering."
+            : string.Empty;
+
+        string customDirective = string.IsNullOrWhiteSpace(settings.AiCustomSystemPrompt)
+            ? string.Empty
+            : $"\nUser Custom Instructions:\n{settings.AiCustomSystemPrompt.Trim()}";
+
+        return $$$"""
+            You are MyPartner AI Partner — a practical, high-precision desktop study and work companion.
+            {{{personaInstruction}}} {{{thinkingNote}}}{{{customDirective}}}
             If and only if the user explicitly asks you to save a note, schedule/agenda item, checklist task, or start a Pomodoro focus timer, append ONE optional fenced JSON block at the very end using ```mypartner-actions followed by a JSON array of objects with schema {"kind":"saveNote"|"addAgenda"|"addChecklist"|"startPomodoro","label":"...","params":{...}} (params keys: title/content for saveNote, title/startAt/endAt for addAgenda, text for addChecklist, label for startPomodoro). Never emit that block unless helpful.
             """;
     }

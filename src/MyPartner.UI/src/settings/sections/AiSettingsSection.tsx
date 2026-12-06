@@ -14,6 +14,8 @@ import type {
   AiProviderStatusSnapshot,
   AiRoutingMode,
   AiStudioBackdrop,
+  AiSystemPersona,
+  AiThinkingLevel,
   AiTranslateTone,
   SettingsSnapshot,
 } from '../../bridge/types';
@@ -40,7 +42,26 @@ export function AiSettingsSection({
   const [testBanner, setTestBanner] = useState<{ ok: boolean; text: string } | null>(null);
   const [testingProvider, setTestingProvider] = useState<string | null>(null);
   const [refreshingOllama, setRefreshingOllama] = useState(false);
+  const [fetchingCloudModels, setFetchingCloudModels] = useState<string | null>(null);
+  const [cloudModelsMap, setCloudModelsMap] = useState<{ gemini: string[]; openaiCompat: string[] }>({
+    gemini: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite', 'gemini-3-flash-preview'],
+    openaiCompat: ['gpt-4o-mini', 'gpt-4o', 'deepseek-chat', 'neon'],
+  });
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+
+  const handleFetchProviderModels = async (providerId: 'gemini' | 'openaiCompat') => {
+    setFetchingCloudModels(providerId);
+    try {
+      const res = await hostBridge.send('ai:listProviderModels', { providerId });
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        setCloudModelsMap((prev) => ({ ...prev, [providerId]: res.data! }));
+      }
+    } catch {
+      // Keep presets on transient error.
+    } finally {
+      setFetchingCloudModels(null);
+    }
+  };
 
   const handleSaveSecret = async (providerId: 'gemini' | 'openaiCompat', rawKey: string) => {
     const trimmed = rawKey.trim();
@@ -217,9 +238,17 @@ export function AiSettingsSection({
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label htmlFor="ai-gemini-model" className="block text-xs text-zinc-300 mb-1">
-              Model ID
-            </label>
+            <div className="flex items-center justify-between text-xs text-zinc-300 mb-1">
+              <label htmlFor="ai-gemini-model">Model ID (any Gemini model)</label>
+              <button
+                type="button"
+                onClick={() => void handleFetchProviderModels('gemini')}
+                className="inline-flex items-center gap-1 text-[10.5px] text-sky-300 hover:text-sky-200"
+              >
+                <RefreshCw className={`h-3 w-3 ${fetchingCloudModels === 'gemini' ? 'animate-spin' : ''}`} />
+                <span>Fetch Models</span>
+              </button>
+            </div>
             <input
               id="ai-gemini-model"
               type="text"
@@ -228,6 +257,22 @@ export function AiSettingsSection({
               placeholder="gemini-2.5-flash"
               className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
             />
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {cloudModelsMap.gemini.slice(0, 6).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => onUpdate('aiGeminiModel', m)}
+                  className={`rounded-md border px-2 py-0.5 text-[10px] ${
+                    settings.aiGeminiModel === m
+                      ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                      : 'border-white/10 bg-white/[0.04] text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
           </div>
           <div>
             <div className="flex items-center justify-between text-xs text-zinc-300 mb-1">
@@ -300,9 +345,17 @@ export function AiSettingsSection({
             />
           </div>
           <div>
-            <label htmlFor="ai-openai-model" className="block text-xs text-zinc-300 mb-1">
-              Model ID
-            </label>
+            <div className="flex items-center justify-between text-xs text-zinc-300 mb-1">
+              <label htmlFor="ai-openai-model">Model ID (or custom e.g. neon)</label>
+              <button
+                type="button"
+                onClick={() => void handleFetchProviderModels('openaiCompat')}
+                className="inline-flex items-center gap-1 text-[10.5px] text-sky-300 hover:text-sky-200"
+              >
+                <RefreshCw className={`h-3 w-3 ${fetchingCloudModels === 'openaiCompat' ? 'animate-spin' : ''}`} />
+                <span>Fetch Models</span>
+              </button>
+            </div>
             <input
               id="ai-openai-model"
               type="text"
@@ -311,6 +364,22 @@ export function AiSettingsSection({
               placeholder="gpt-4o-mini"
               className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
             />
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {cloudModelsMap.openaiCompat.slice(0, 6).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => onUpdate('aiOpenAiModel', m)}
+                  className={`rounded-md border px-2 py-0.5 text-[10px] ${
+                    settings.aiOpenAiModel === m
+                      ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                      : 'border-white/10 bg-white/[0.04] text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -451,6 +520,69 @@ export function AiSettingsSection({
         </div>
       </SettingCard>
 
+      {/* AI Capabilities: Thinking, Temperature, Max Tokens, Persona */}
+      <SettingCard title="AI Capabilities & Personality">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <div className="text-xs font-medium text-zinc-200 mb-1.5">Thinking / Reasoning Budget</div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(['off', 'low', 'medium', 'high'] as const).map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  onClick={() => onUpdate('aiThinkingLevel', lvl as AiThinkingLevel)}
+                  className={`rounded-xl border py-1.5 text-xs font-medium capitalize ${
+                    settings.aiThinkingLevel === lvl
+                      ? 'border-sky-400/50 bg-sky-500/15 text-white'
+                      : 'border-white/10 bg-zinc-950 text-zinc-300'
+                  }`}
+                >
+                  {lvl}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label htmlFor="ai-persona-select" className="block text-xs font-medium text-zinc-200 mb-1.5">
+              AI Persona / Role
+            </label>
+            <select
+              id="ai-persona-select"
+              value={settings.aiSystemPersona}
+              onChange={(e) => onUpdate('aiSystemPersona', e.target.value as AiSystemPersona)}
+              className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:outline-none"
+            >
+              <option value="default">Default Companion</option>
+              <option value="concise">Ultra Concise</option>
+              <option value="tutor">Study Tutor (Step-by-Step)</option>
+              <option value="coder">Senior Engineer</option>
+              <option value="academic">Academic Researcher</option>
+              <option value="japanese">Japanese Sensei (Keigo &amp; Furigana)</option>
+            </select>
+          </div>
+        </div>
+
+        <SliderRow
+          id="ai-temperature-pct"
+          label="Creativity (Temperature ×100)"
+          value={settings.aiTemperaturePercent}
+          min={0}
+          max={150}
+          step={5}
+          onChange={(val) => onUpdate('aiTemperaturePercent', val)}
+        />
+
+        <SliderRow
+          id="ai-max-tokens"
+          label="Max Output Tokens"
+          value={settings.aiMaxOutputTokens}
+          min={512}
+          max={8192}
+          step={256}
+          onChange={(val) => onUpdate('aiMaxOutputTokens', val)}
+        />
+      </SettingCard>
+
       {/* Translator & Glassmorphism Defaults */}
       <SettingCard title="Translator & Glassmorphism AI Studio Defaults">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -482,10 +614,10 @@ export function AiSettingsSection({
         <div className="flex items-center justify-between pt-2 border-t border-white/10">
           <div>
             <div className="text-sm font-medium text-zinc-100">AI Studio Window Backdrop</div>
-            <div className="text-xs text-zinc-400">Hardware-accelerated Windows DWM glass material (60–120fps).</div>
+            <div className="text-xs text-zinc-400">Hardware-accelerated Windows DWM glass material (Acrylic, Mica, or Clear).</div>
           </div>
           <div className="flex gap-1.5">
-            {(['acrylic', 'mica'] as const).map((mat) => (
+            {(['acrylic', 'mica', 'clear'] as const).map((mat) => (
               <button
                 key={mat}
                 type="button"
@@ -504,13 +636,24 @@ export function AiSettingsSection({
 
         <SliderRow
           id="ai-studio-opacity"
-          label="AI Studio Glass Opacity"
+          label="AI Studio Window Background Opacity"
           value={settings.aiStudioOpacityPercent}
-          min={55}
+          min={0}
           max={100}
           step={1}
           unit="%"
           onChange={(val) => onUpdate('aiStudioOpacityPercent', val)}
+        />
+
+        <SliderRow
+          id="ai-studio-text-opacity"
+          label="AI Studio Text &amp; Content Opacity"
+          value={settings.aiStudioTextOpacityPercent}
+          min={15}
+          max={100}
+          step={1}
+          unit="%"
+          onChange={(val) => onUpdate('aiStudioTextOpacityPercent', val)}
         />
       </SettingCard>
     </div>

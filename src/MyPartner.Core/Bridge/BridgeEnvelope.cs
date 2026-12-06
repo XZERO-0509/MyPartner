@@ -276,6 +276,7 @@ public interface IAiHostService
     Task<AiExportResult> ExportDocumentAsync(AiExportDocumentRequest request, CancellationToken cancellationToken = default);
     Task<AiProviderStatusSnapshot> GetProviderStatusAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<string>> ListOllamaModelsAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<string>> ListProviderModelsAsync(string providerId, CancellationToken cancellationToken = default);
     Task<AiProviderSecretInfo> SaveProviderSecretAsync(string providerId, string apiKey, CancellationToken cancellationToken = default);
     Task<bool> DeleteProviderSecretAsync(string providerId, CancellationToken cancellationToken = default);
     Task<object> TestProviderConnectionAsync(string providerId, CancellationToken cancellationToken = default);

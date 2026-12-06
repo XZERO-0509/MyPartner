@@ -196,6 +196,62 @@ public sealed class AiRouterAndProviderTests
         Assert.Equal("Lecture 1", actions[0].Params["title"]);
     }
 
+    [Fact]
+    public async Task GeminiProvider_IncludesGenerationAndThinkingConfigAndListsLiveModels()
+    {
+        string? capturedBody = null;
+        string modelsJson = """
+            {
+              "models": [
+                { "name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/gemini-custom-neon", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"] }
+              ]
+            }
+            """;
+
+        using var handler = new StubHttpHandler(async (req, ct) =>
+        {
+            if (req.Method == HttpMethod.Get)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(modelsJson, Encoding.UTF8, "application/json"),
+                };
+            }
+
+            capturedBody = await req.Content!.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}\n\ndata: [DONE]\n", Encoding.UTF8, "text/event-stream"),
+            };
+        });
+
+        using var provider = new GeminiAiProvider(handler);
+        IReadOnlyList<string> liveModels = await provider.ListModelsAsync("AIzaSyKey");
+        Assert.Contains("gemini-custom-neon", liveModels);
+        Assert.DoesNotContain("text-embedding-004", liveModels);
+
+        var execReq = new AiExecutionRequest(
+            "gemini",
+            "gemini-2.5-pro",
+            "Sys",
+            [new AiConversationTurn("user", "Prove it")],
+            ApiKey: "AIzaSyKey",
+            Temperature: 1.1,
+            MaxOutputTokens: 6144,
+            ThinkingLevel: "high");
+
+        await foreach (var _ in provider.StreamAsync(execReq)) { }
+
+        Assert.NotNull(capturedBody);
+        using var doc = System.Text.Json.JsonDocument.Parse(capturedBody!);
+        var genCfg = doc.RootElement.GetProperty("generationConfig");
+        Assert.Equal(1.1, genCfg.GetProperty("temperature").GetDouble(), 2);
+        Assert.Equal(6144, genCfg.GetProperty("maxOutputTokens").GetInt32());
+        Assert.Equal(16384, genCfg.GetProperty("thinkingConfig").GetProperty("thinkingBudget").GetInt32());
+    }
+
     private sealed class StubHttpHandler(
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
     {

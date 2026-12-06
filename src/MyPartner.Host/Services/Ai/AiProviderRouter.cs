@@ -174,6 +174,20 @@ internal sealed class AiProviderRouter : IDisposable
         }
     }
 
+    public async Task<IReadOnlyList<string>> ListProviderModelsAsync(
+        string providerId,
+        HostSettingsSnapshot settings,
+        string? geminiKey,
+        string? openAiKey,
+        CancellationToken cancellationToken = default) =>
+        providerId switch
+        {
+            "gemini" => await _gemini.ListModelsAsync(geminiKey, cancellationToken).ConfigureAwait(false),
+            "openaiCompat" => await _openAi.ListModelsAsync(settings.AiOpenAiBaseUrl, openAiKey, cancellationToken).ConfigureAwait(false),
+            "ollama" => await _ollama.ListModelsAsync(settings.AiOllamaPort, cancellationToken).ConfigureAwait(false),
+            _ => throw new ArgumentException($"Unsupported provider '{providerId}'.", nameof(providerId)),
+        };
+
     public async Task<(bool Ok, string Message)> TestProviderAsync(
         string providerId,
         HostSettingsSnapshot settings,
@@ -276,8 +290,13 @@ internal sealed class AiProviderRouter : IDisposable
         string? openAiKey,
         string systemPrompt,
         IReadOnlyList<AiConversationTurn> turns,
-        bool webSearch) =>
-        providerId switch
+        bool webSearch)
+    {
+        double temp = Math.Clamp(settings.AiTemperaturePercent / 100.0, 0.0, 1.5);
+        int maxTokens = Math.Clamp(settings.AiMaxOutputTokens, 512, 8192);
+        string thinking = settings.AiThinkingLevel;
+
+        return providerId switch
         {
             "gemini" => new AiExecutionRequest(
                 "gemini",
@@ -285,7 +304,10 @@ internal sealed class AiProviderRouter : IDisposable
                 systemPrompt,
                 turns,
                 WebSearch: webSearch,
-                ApiKey: geminiKey),
+                ApiKey: geminiKey,
+                Temperature: temp,
+                MaxOutputTokens: maxTokens,
+                ThinkingLevel: thinking),
             "openaiCompat" => new AiExecutionRequest(
                 "openaiCompat",
                 settings.AiOpenAiModel,
@@ -294,15 +316,22 @@ internal sealed class AiProviderRouter : IDisposable
                 WebSearch: false,
                 ApiKey: openAiKey,
                 BaseUrl: settings.AiOpenAiBaseUrl,
-                OpenAiSupportsVision: settings.AiOpenAiSupportsVision),
+                OpenAiSupportsVision: settings.AiOpenAiSupportsVision,
+                Temperature: temp,
+                MaxOutputTokens: maxTokens,
+                ThinkingLevel: thinking),
             _ => new AiExecutionRequest(
                 "ollama",
                 settings.AiOllamaModel,
                 systemPrompt,
                 turns,
                 WebSearch: false,
-                OllamaPort: settings.AiOllamaPort),
+                OllamaPort: settings.AiOllamaPort,
+                Temperature: temp,
+                MaxOutputTokens: maxTokens,
+                ThinkingLevel: thinking),
         };
+    }
 
     private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e) =>
         ConnectivityChanged?.Invoke(this, EventArgs.Empty);

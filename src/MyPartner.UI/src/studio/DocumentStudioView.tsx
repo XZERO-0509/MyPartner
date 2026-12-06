@@ -112,7 +112,7 @@ export function DocumentStudioView({
             onChange={(e) => setTitle(e.target.value)}
             aria-label="Document title"
             placeholder="Document title..."
-            className="w-full max-w-xs rounded-xl border border-white/15 bg-black/40 px-3 py-1.5 text-xs font-medium text-white focus:border-sky-400 focus:outline-none"
+            className="w-full max-w-xs rounded-xl border border-white/15 bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-white focus:border-sky-400/60 focus:outline-none"
           />
 
           <div className="flex items-center gap-1">
@@ -188,13 +188,13 @@ export function DocumentStudioView({
             value={content}
             onChange={(e) => setContent(e.target.value)}
             placeholder="# Meeting or Lecture Summary&#10;&#10;| Term | Reading | Meaning |&#10;| --- | --- | --- |&#10;| 予定 | よてい | Schedule |"
-            className="flex-1 resize-none rounded-xl border border-white/10 bg-black/40 p-3 font-mono text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none studio-scroll"
+            className="flex-1 resize-none rounded-xl border border-white/10 bg-white/[0.03] p-3 font-mono text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-400/70 focus:border-sky-400/60 focus:outline-none studio-scroll"
           />
         </div>
 
         <div className="studio-pane rounded-2xl p-3 flex flex-col min-h-0">
           <div className="text-[11px] text-zinc-400 pb-2">Live Print Preview</div>
-          <div className="flex-1 min-h-0 overflow-y-auto studio-scroll rounded-xl border border-white/10 bg-black/25 p-3">
+          <div className="flex-1 min-h-0 overflow-y-auto studio-scroll rounded-xl border border-white/10 bg-white/[0.02] p-3">
             {content.trim() ? (
               <SafeMarkdownView content={content} citations={citations} />
             ) : (

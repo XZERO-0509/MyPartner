@@ -2,6 +2,16 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.0.1.0] - 2026-12-06
+### Fixed & Improved
+- **True DWM Glassmorphism, Zero Double Caption Buttons & Stealth Mode (`AiStudioWindow.xaml.cs`, `Win32Interop.cs`, `AiStudioApp.tsx`, `studio.css`, `GlassAppearancePopover.tsx`):**
+  - Cleared WPF `HwndSource.CompositionTarget.BackgroundColor = Colors.Transparent` and stripped `WS_CAPTION | WS_SYSMENU` cleanly so native Windows minimize/maximize/close buttons no longer paint behind custom React controls and background desktop/windows remain clearly visible through the glass.
+  - Added independent **Window Background Opacity (`0%–100%`)**, **Text & UI Opacity (`15%–100%`)**, 3 DWM glass materials (**`Acrylic`**, **`Mica`**, and ultra-transparent **`Clear`**), and a 1-click **Stealth Mode** toggle (`Workspace` discreet title + low-opacity overlay) so AI Studio stays clean and unobtrusive.
+  - Replaced fixed sidebars inside AI Studio with a compact 40px top switcher pill (`Chat` | `Translate` | `Document`), a collapsible session history drawer, and airy translucent panes.
+- **Full AI Capabilities & Live Model Switching (`GeminiAiProvider`, `OpenAiCompatibleProvider`, `OllamaLocalProvider`, `AiOrchestratorService`, `AiCapabilitiesPopover.tsx`, `AiSettingsSection.tsx`):**
+  - Added `ai:listProviderModels` live model fetching plus curated presets and free-text custom model input (e.g. `gemini-2.5-flash`, `gemini-2.5-pro`, `gemini-3-flash-preview`, `gpt-4o`, `deepseek-chat`, `neon`, `gemma3:4b`).
+  - Added **Thinking Depth** (`Off` / `Low` / `Medium` / `High`), **Temperature (`0.0–1.5`)**, **Max Output Tokens (`512–8192`)**, **AI Persona** (`Default`, `Concise`, `Study Tutor`, `Senior Coder`, `Academic`, `Japanese Sensei`), and **Custom System Instructions**.
+
 ## [2.0.0.0] - 2026-12-06
 ### Added
 - **Phase 2A — AI Partner, Universal Translator, Screen-Snip Vision & Glassmorphism AI Studio (`AiStudioWindow`, `AiQuickOverlay`, `AiProviderRouter`, `DocumentExportService`, `SelectToTranslateService`, `ScreenSnipService`):**

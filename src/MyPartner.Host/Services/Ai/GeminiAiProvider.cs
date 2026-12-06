@@ -174,6 +174,101 @@ internal sealed class GeminiAiProvider : IAiProvider, IDisposable
             Done: true);
     }
 
+    public static readonly string[] DefaultPresetModels =
+    [
+        "gemini-2.5-flash",
+        "gemini-2.5-pro",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash",
+        "gemini-3-flash-preview",
+        "gemini-3-pro-preview",
+    ];
+
+    public async Task<IReadOnlyList<string>> ListModelsAsync(string? apiKey, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            return DefaultPresetModels;
+        }
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, ApiBase);
+        req.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey.Trim());
+
+        try
+        {
+            using HttpResponseMessage res = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode)
+            {
+                return DefaultPresetModels;
+            }
+
+            string json = await res.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            using JsonDocument doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("models", out JsonElement modelsEl) ||
+                modelsEl.ValueKind != JsonValueKind.Array)
+            {
+                return DefaultPresetModels;
+            }
+
+            HashSet<string> discovered = new(StringComparer.OrdinalIgnoreCase);
+            List<string> ordered = [];
+            foreach (string preset in DefaultPresetModels)
+            {
+                if (discovered.Add(preset))
+                {
+                    ordered.Add(preset);
+                }
+            }
+
+            foreach (JsonElement modelEl in modelsEl.EnumerateArray())
+            {
+                string? name = modelEl.TryGetProperty("name", out JsonElement nEl) && nEl.ValueKind == JsonValueKind.String
+                    ? nEl.GetString()
+                    : null;
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    continue;
+                }
+
+                bool supportsGen = false;
+                if (modelEl.TryGetProperty("supportedGenerationMethods", out JsonElement methodsEl) &&
+                    methodsEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (JsonElement m in methodsEl.EnumerateArray())
+                    {
+                        if (m.ValueKind == JsonValueKind.String &&
+                            string.Equals(m.GetString(), "generateContent", StringComparison.Ordinal))
+                        {
+                            supportsGen = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!supportsGen)
+                {
+                    continue;
+                }
+
+                string clean = name.StartsWith("models/", StringComparison.OrdinalIgnoreCase)
+                    ? name["models/".Length..]
+                    : name;
+                if (!clean.Contains("embedding", StringComparison.OrdinalIgnoreCase) &&
+                    !clean.Contains("aqa", StringComparison.OrdinalIgnoreCase) &&
+                    discovered.Add(clean))
+                {
+                    ordered.Add(clean);
+                }
+            }
+
+            return ordered;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return DefaultPresetModels;
+        }
+    }
+
     public async Task<(bool Ok, string Message)> TestConnectionAsync(
         AiExecutionRequest request,
         CancellationToken cancellationToken = default)
@@ -254,6 +349,35 @@ internal sealed class GeminiAiProvider : IAiProvider, IDisposable
                 new Dictionary<string, object> { ["google_search"] = new { } },
             };
         }
+
+        Dictionary<string, object> generationConfig = new()
+        {
+            ["temperature"] = Math.Clamp(request.Temperature, 0.0, 1.5),
+            ["maxOutputTokens"] = Math.Clamp(request.MaxOutputTokens, 512, 8192),
+        };
+
+        string normalizedModel = (request.Model ?? string.Empty).Trim().ToLowerInvariant();
+        if (normalizedModel.StartsWith("gemini-2.5", StringComparison.Ordinal) ||
+            normalizedModel.StartsWith("gemini-3", StringComparison.Ordinal))
+        {
+            int? budget = request.ThinkingLevel switch
+            {
+                "off" => normalizedModel.Contains("pro", StringComparison.Ordinal) ? 128 : 0,
+                "low" => 1024,
+                "medium" => 4096,
+                "high" => 16384,
+                _ => null,
+            };
+            if (budget.HasValue)
+            {
+                generationConfig["thinkingConfig"] = new Dictionary<string, object>
+                {
+                    ["thinkingBudget"] = budget.Value,
+                };
+            }
+        }
+
+        root["generationConfig"] = generationConfig;
 
         return root;
     }

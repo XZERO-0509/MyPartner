@@ -50,6 +50,7 @@ public static class BridgeSecurityGuard
             "ai:exportDocument",
             "ai:getProviderStatus",
             "ai:listOllamaModels",
+            "ai:listProviderModels",
             "ai:saveProviderSecret",
             "ai:deleteProviderSecret",
             "ai:testProviderConnection",

@@ -14,6 +14,10 @@ internal static class Win32Interop
 
     internal const uint WS_CAPTION = 0x00C00000;
     internal const uint WS_MAXIMIZE = 0x01000000;
+    internal const uint WS_SYSMENU = 0x00080000;
+    internal const uint WS_THICKFRAME = 0x00040000;
+    internal const uint WS_MINIMIZEBOX = 0x00020000;
+    internal const uint WS_MAXIMIZEBOX = 0x00010000;
 
     internal const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 

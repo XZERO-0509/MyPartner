@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 using Microsoft.Web.WebView2.Core;
 using MyPartner.Core.Bridge;
 using MyPartner.Host.Interop;
@@ -10,7 +11,7 @@ namespace MyPartner.Host.Windows;
 
 /// <summary>
 /// Frameless hardware-accelerated glassmorphism AI Studio window hosting <c>studio.html</c>
-/// with native Windows 11 DWM Acrylic/Mica backdrops (and Windows 10 AccentPolicy fallback).
+/// with native Windows 11 DWM Acrylic/Mica/Clear backdrops (and Windows 10 AccentPolicy fallback).
 /// </summary>
 internal partial class AiStudioWindow : Window
 {
@@ -48,7 +49,13 @@ internal partial class AiStudioWindow : Window
 
     public void ApplyBackdrop(string? mode)
     {
-        _backdropMode = string.Equals(mode, "mica", StringComparison.OrdinalIgnoreCase) ? "mica" : "acrylic";
+        _backdropMode = mode?.ToLowerInvariant() switch
+        {
+            "mica" => "mica",
+            "clear" => "clear",
+            _ => "acrylic",
+        };
+
         if (WindowHandle == 0)
         {
             return;
@@ -56,9 +63,12 @@ internal partial class AiStudioWindow : Window
 
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621))
         {
-            int backdropType = _backdropMode == "mica"
-                ? Win32Interop.DWMSBT_MAINWINDOW
-                : Win32Interop.DWMSBT_TRANSIENTWINDOW;
+            int backdropType = _backdropMode switch
+            {
+                "mica" => Win32Interop.DWMSBT_MAINWINDOW,
+                "clear" => Win32Interop.DWMSBT_NONE,
+                _ => Win32Interop.DWMSBT_TRANSIENTWINDOW,
+            };
             _ = Win32Interop.DwmSetWindowAttribute(
                 WindowHandle,
                 Win32Interop.DWMWA_SYSTEMBACKDROP_TYPE,
@@ -67,7 +77,7 @@ internal partial class AiStudioWindow : Window
         }
         else
         {
-            ApplyWindows10AcrylicFallback(WindowHandle);
+            ApplyWindows10BackdropFallback(WindowHandle, _backdropMode);
         }
     }
 
@@ -113,6 +123,27 @@ internal partial class AiStudioWindow : Window
         base.OnSourceInitialized(e);
         WindowHandle = new WindowInteropHelper(this).Handle;
 
+        // Clear WPF composition target so WebView2 DefaultBackgroundColor = Transparent composites directly over DWM glass.
+        if (HwndSource.FromHwnd(WindowHandle) is HwndSource hwndSource &&
+            hwndSource.CompositionTarget is not null)
+        {
+            hwndSource.CompositionTarget.BackgroundColor = Colors.Transparent;
+        }
+
+        // Strip WS_CAPTION and WS_SYSMENU while keeping resize frame + min/max box styles so native caption buttons never paint behind React chrome.
+        uint style = Win32Interop.GetWindowStyle(WindowHandle);
+        style &= ~(Win32Interop.WS_CAPTION | Win32Interop.WS_SYSMENU);
+        style |= Win32Interop.WS_THICKFRAME | Win32Interop.WS_MINIMIZEBOX | Win32Interop.WS_MAXIMIZEBOX;
+        _ = Win32Interop.SetWindowLongPtr(WindowHandle, Win32Interop.GWL_STYLE, new nint(unchecked((int)style)));
+        _ = Win32Interop.SetWindowPos(
+            WindowHandle,
+            0,
+            0,
+            0,
+            0,
+            0,
+            Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOZORDER | Win32Interop.SWP_FRAMECHANGED);
+
         var margins = new Win32Interop.MARGINS(-1);
         _ = Win32Interop.DwmExtendFrameIntoClientArea(WindowHandle, ref margins);
 
@@ -132,14 +163,17 @@ internal partial class AiStudioWindow : Window
         base.OnClosed(e);
     }
 
-    private static void ApplyWindows10AcrylicFallback(nint hwnd)
+    private static void ApplyWindows10BackdropFallback(nint hwnd, string mode)
     {
+        bool isClear = mode == "clear";
         var accent = new Win32Interop.AccentPolicy
         {
-            AccentState = Win32Interop.AccentState.ACCENT_ENABLE_ACRYLICBLURBEHIND,
+            AccentState = isClear
+                ? Win32Interop.AccentState.ACCENT_ENABLE_TRANSPARENTGRADIENT
+                : Win32Interop.AccentState.ACCENT_ENABLE_ACRYLICBLURBEHIND,
             AccentFlags = 2,
-            // ABGR dark obsidian tint (alpha ~0xB8)
-            GradientColor = 0xB8101218,
+            // ABGR tint (ultra-light for clear, translucent frosted charcoal for acrylic/mica)
+            GradientColor = isClear ? 0x18101218u : 0x66101218u,
             AnimationId = 0,
         };
 

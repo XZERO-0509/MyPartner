@@ -45,6 +45,7 @@ export const ALLOWED_BRIDGE_COMMANDS = [
   'ai:exportDocument',
   'ai:getProviderStatus',
   'ai:listOllamaModels',
+  'ai:listProviderModels',
   'ai:saveProviderSecret',
   'ai:deleteProviderSecret',
   'ai:testProviderConnection',
@@ -298,7 +299,9 @@ export type AppLanguage = 'en' | 'id' | 'ja' | 'ko' | 'zh' | 'vi' | 'es' | 'fr' 
 export type AiProviderId = 'gemini' | 'openaiCompat' | 'ollama';
 export type AiRoutingMode = 'auto' | 'cloudOnly' | 'offlineOnly';
 export type AiTranslateTone = 'natural' | 'formal' | 'casual' | 'academic' | 'concise';
-export type AiStudioBackdrop = 'acrylic' | 'mica';
+export type AiStudioBackdrop = 'acrylic' | 'mica' | 'clear';
+export type AiThinkingLevel = 'off' | 'low' | 'medium' | 'high';
+export type AiSystemPersona = 'default' | 'concise' | 'tutor' | 'coder' | 'academic' | 'japanese';
 export type AiOverlayMode = 'ai' | 'translate' | 'snip';
 export type AiStudioView = 'chat' | 'translate' | 'document';
 
@@ -472,8 +475,15 @@ export interface SettingsSnapshot {
   aiOllamaModel: string;
   aiDefaultTargetLanguage: string;
   aiDefaultTone: AiTranslateTone;
+  aiThinkingLevel: AiThinkingLevel;
+  aiTemperaturePercent: number;
+  aiMaxOutputTokens: number;
+  aiSystemPersona: AiSystemPersona;
+  aiCustomSystemPrompt: string;
   aiStudioBackdrop: AiStudioBackdrop;
   aiStudioOpacityPercent: number;
+  aiStudioTextOpacityPercent: number;
+  aiStudioStealthMode: boolean;
   aiStudioTopmost: boolean;
 }
 
@@ -544,8 +554,15 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   aiOllamaModel: 'gemma3:4b',
   aiDefaultTargetLanguage: 'Indonesian',
   aiDefaultTone: 'natural',
+  aiThinkingLevel: 'low',
+  aiTemperaturePercent: 70,
+  aiMaxOutputTokens: 4096,
+  aiSystemPersona: 'default',
+  aiCustomSystemPrompt: '',
   aiStudioBackdrop: 'acrylic',
-  aiStudioOpacityPercent: 78,
+  aiStudioOpacityPercent: 24,
+  aiStudioTextOpacityPercent: 90,
+  aiStudioStealthMode: false,
   aiStudioTopmost: false,
 };
 
@@ -716,6 +733,7 @@ export interface BridgeCommandPayloadMap {
   };
   'ai:getProviderStatus': Record<string, never>;
   'ai:listOllamaModels': Record<string, never>;
+  'ai:listProviderModels': { providerId: AiProviderId };
   'ai:saveProviderSecret': { providerId: 'gemini' | 'openaiCompat'; apiKey: string };
   'ai:deleteProviderSecret': { providerId: 'gemini' | 'openaiCompat' };
   'ai:testProviderConnection': { providerId: AiProviderId };
@@ -773,6 +791,7 @@ export interface BridgeCommandResponseMap {
   'ai:exportDocument': AiExportResult;
   'ai:getProviderStatus': AiProviderStatusSnapshot;
   'ai:listOllamaModels': string[];
+  'ai:listProviderModels': string[];
   'ai:saveProviderSecret': AiProviderSecretInfo;
   'ai:deleteProviderSecret': { deleted: boolean; providerId: string };
   'ai:testProviderConnection': { providerId: string; ok: boolean; message: string };

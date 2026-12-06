@@ -236,7 +236,7 @@ export function TranslatorStudioView({
             value={sourceText}
             onChange={(e) => setSourceText(e.target.value)}
             placeholder="Paste Japanese, English, Indonesian, or any world language..."
-            className="flex-1 resize-none rounded-xl border border-white/10 bg-black/35 p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none studio-scroll"
+            className="flex-1 resize-none rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-400/70 focus:border-sky-400/60 focus:outline-none studio-scroll"
           />
         </div>
 
@@ -267,7 +267,7 @@ export function TranslatorStudioView({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto studio-scroll rounded-xl border border-white/10 bg-black/25 p-3">
+          <div className="flex-1 min-h-0 overflow-y-auto studio-scroll rounded-xl border border-white/10 bg-white/[0.02] p-3">
             {translatedText ? (
               <SafeMarkdownView content={translatedText} />
             ) : (

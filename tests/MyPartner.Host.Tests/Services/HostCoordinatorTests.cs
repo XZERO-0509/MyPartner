@@ -819,6 +819,9 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
         Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("ai:saveProviderSecret", HostOriginWindow.Settings));
         Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("ai:deleteProviderSecret", HostOriginWindow.Settings));
         Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("ai:testProviderConnection", HostOriginWindow.Settings));
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("ai:listProviderModels", HostOriginWindow.Settings));
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("ai:listProviderModels", HostOriginWindow.AiStudio));
+        Assert.False(HostSessionCoordinator.IsCommandAllowedForWindow("ai:listProviderModels", HostOriginWindow.Island));
     }
 
     private sealed class StubAppLocationSystemActions : ISystemWindowActions

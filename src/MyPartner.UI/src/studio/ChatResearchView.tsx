@@ -5,6 +5,7 @@ import {
   Edit2,
   FileOutput,
   Globe,
+  History,
   MessageSquarePlus,
   Pin,
   PinOff,
@@ -30,6 +31,7 @@ export interface ChatResearchViewProps {
   streamingRequestId: string | null;
   streamingWebDegraded: boolean;
   privacyMode: boolean;
+  stealthMode: boolean;
   aiStatus: AiProviderStatusSnapshot | null;
   onSelectSession: (sessionId: string) => void;
   onNewSession: () => void;
@@ -48,6 +50,7 @@ export function ChatResearchView({
   streamingRequestId,
   streamingWebDegraded,
   privacyMode,
+  stealthMode,
   aiStatus,
   onSelectSession,
   onNewSession,
@@ -57,6 +60,7 @@ export function ChatResearchView({
   onCancelStream,
   onSendToDocument,
 }: ChatResearchViewProps) {
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [promptInput, setPromptInput] = useState('');
   const [webSearch, setWebSearch] = useState(false);
   const [pendingSnip, setPendingSnip] = useState<AiSnipCaptureResult | null>(null);
@@ -99,123 +103,171 @@ export function ChatResearchView({
   };
 
   return (
-    <div className="flex h-full min-h-0 gap-3">
-      {/* Left Session History Sidebar */}
-      <aside className="studio-pane w-56 shrink-0 rounded-2xl p-2.5 flex flex-col min-h-0">
-        <button
-          type="button"
-          onClick={onNewSession}
-          className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-medium text-white hover:bg-white/15 transition-colors"
-        >
-          <MessageSquarePlus className="h-3.5 w-3.5 text-sky-400" />
-          <span>New Chat</span>
-        </button>
+    <div className="flex h-full min-h-0 gap-2.5">
+      {/* Collapsible Session History Drawer */}
+      {historyOpen && (
+        <aside className="studio-pane w-56 shrink-0 rounded-2xl p-2.5 flex flex-col min-h-0">
+          <div className="flex items-center justify-between gap-1.5">
+            <button
+              type="button"
+              onClick={onNewSession}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/15 transition-colors"
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5 text-sky-400" />
+              <span>New Chat</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Close history"
+              onClick={() => setHistoryOpen(false)}
+              className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
 
-        <div className="mt-2.5 flex-1 min-h-0 overflow-y-auto studio-scroll space-y-1">
-          {sessions.map((session) => {
-            const active = session.id === activeSessionId;
-            const displayTitle = privacyMode ? '•••• Private Session' : session.title;
-            return (
-              <div
-                key={session.id}
-                className={`group rounded-xl px-2.5 py-2 text-xs transition-colors border ${
-                  active
-                    ? 'border-sky-400/35 bg-sky-500/15 text-white'
-                    : 'border-transparent hover:bg-white/[0.06] text-zinc-300'
-                }`}
-              >
-                {renamingId === session.id ? (
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="text"
-                      value={renameDraft}
-                      onChange={(e) => setRenameDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          commitRename(session.id);
-                        } else if (e.key === 'Escape') {
-                          setRenamingId(null);
-                        }
-                      }}
-                      className="flex-1 min-w-0 rounded bg-black/50 px-1.5 py-0.5 text-[11px] text-white border border-sky-400/50 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      aria-label="Confirm rename"
-                      onClick={() => commitRename(session.id)}
-                      className="p-0.5 text-emerald-300"
-                    >
-                      <Check className="h-3 w-3" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-1">
-                    <button
-                      type="button"
-                      onClick={() => onSelectSession(session.id)}
-                      className="flex-1 min-w-0 text-left truncate font-medium"
-                    >
-                      {displayTitle}
-                    </button>
-                    <div className="flex items-center gap-0.5 opacity-60 group-hover:opacity-100">
-                      <button
-                        type="button"
-                        aria-label={session.pinned ? 'Unpin session' : 'Pin session'}
-                        onClick={() => onRenameSession(session.id, undefined, !session.pinned)}
-                        className="rounded p-1 hover:bg-white/10"
-                      >
-                        {session.pinned ? (
-                          <Pin className="h-3 w-3 text-sky-300" />
-                        ) : (
-                          <PinOff className="h-3 w-3" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Rename session"
-                        onClick={() => {
-                          setRenamingId(session.id);
-                          setRenameDraft(session.title);
+          <div className="mt-2.5 flex-1 min-h-0 overflow-y-auto studio-scroll space-y-1">
+            {sessions.map((session) => {
+              const active = session.id === activeSessionId;
+              const displayTitle = privacyMode ? '•••• Private' : session.title;
+              return (
+                <div
+                  key={session.id}
+                  className={`group rounded-xl px-2.5 py-1.5 text-xs transition-colors border ${
+                    active
+                      ? 'border-sky-400/35 bg-sky-500/15 text-white'
+                      : 'border-transparent hover:bg-white/[0.06] text-zinc-300'
+                  }`}
+                >
+                  {renamingId === session.id ? (
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            commitRename(session.id);
+                          } else if (e.key === 'Escape') {
+                            setRenamingId(null);
+                          }
                         }}
-                        className="rounded p-1 hover:bg-white/10"
-                      >
-                        <Edit2 className="h-3 w-3" />
-                      </button>
+                        className="flex-1 min-w-0 rounded bg-white/10 px-1.5 py-0.5 text-[11px] text-white border border-sky-400/50 focus:outline-none"
+                      />
                       <button
                         type="button"
-                        aria-label="Delete session"
-                        onClick={() => onDeleteSession(session.id)}
-                        className="rounded p-1 hover:bg-rose-500/20 hover:text-rose-300"
+                        aria-label="Confirm rename"
+                        onClick={() => commitRename(session.id)}
+                        className="p-0.5 text-emerald-300"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Check className="h-3 w-3" />
                       </button>
                     </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onSelectSession(session.id)}
+                        className="flex-1 min-w-0 text-left truncate font-medium"
+                      >
+                        {displayTitle}
+                      </button>
+                      <div className="flex items-center gap-0.5 opacity-60 group-hover:opacity-100">
+                        <button
+                          type="button"
+                          aria-label={session.pinned ? 'Unpin session' : 'Pin session'}
+                          onClick={() => onRenameSession(session.id, undefined, !session.pinned)}
+                          className="rounded p-1 hover:bg-white/10"
+                        >
+                          {session.pinned ? (
+                            <Pin className="h-3 w-3 text-sky-300" />
+                          ) : (
+                            <PinOff className="h-3 w-3" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Rename session"
+                          onClick={() => {
+                            setRenamingId(session.id);
+                            setRenameDraft(session.title);
+                          }}
+                          className="rounded p-1 hover:bg-white/10"
+                        >
+                          <Edit2 className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Delete session"
+                          onClick={() => onDeleteSession(session.id)}
+                          className="rounded p-1 hover:bg-rose-500/20 hover:text-rose-300"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="mt-0.5 text-[10px] text-zinc-400 truncate">
+                    {session.modelName}
                   </div>
-                )}
-                <div className="mt-0.5 text-[10px] text-zinc-400 truncate">
-                  {session.mode} · {session.modelName}
                 </div>
-              </div>
-            );
-          })}
-          {sessions.length === 0 && (
-            <p className="px-2 py-4 text-center text-[11px] text-zinc-400">
-              Start a conversation or research topic. Sessions are DPAPI-encrypted locally.
-            </p>
+              );
+            })}
+            {sessions.length === 0 && (
+              <p className="px-2 py-4 text-center text-[11px] text-zinc-400">
+                No saved conversations yet.
+              </p>
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* Airy Glass Main Conversation Surface */}
+      <section className="studio-pane flex-1 min-w-0 rounded-2xl flex flex-col min-h-0 overflow-hidden">
+        {/* Compact Action Subbar */}
+        <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/[0.08]">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Toggle chat history"
+              onClick={() => setHistoryOpen((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition-colors ${
+                historyOpen
+                  ? 'bg-white/15 text-white'
+                  : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <History className="h-3.5 w-3.5" />
+              <span>History ({sessions.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={onNewSession}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-zinc-300 hover:bg-white/10 hover:text-white transition-colors"
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5 text-sky-400" />
+              <span>New</span>
+            </button>
+          </div>
+
+          {stealthMode && (
+            <span className="text-[10px] tracking-wide uppercase text-zinc-400">
+              Stealth Glass
+            </span>
           )}
         </div>
-      </aside>
 
-      {/* Main Conversation Stream */}
-      <section className="studio-pane flex-1 min-w-0 rounded-2xl flex flex-col min-h-0 overflow-hidden">
-        <div className="flex-1 min-h-0 overflow-y-auto studio-scroll p-4 space-y-4">
+        {/* Messages */}
+        <div className="flex-1 min-h-0 overflow-y-auto studio-scroll p-3.5 space-y-3.5">
           {messages.length === 0 && !streamingRequestId && (
-            <div className="h-full flex flex-col items-center justify-center text-center space-y-2 py-12">
-              <div className="text-base font-semibold text-white">
-                MyPartner AI & Web Research Studio
-              </div>
-              <p className="max-w-md text-xs text-zinc-300 leading-relaxed">
-                Ask deep study or work questions, toggle <strong className="text-sky-300">Web Search</strong> for cited live sources, or capture a <strong className="text-sky-300">Screen-Snip</strong> of slides, code, or Japanese kanji.
+            <div className="h-full flex flex-col items-center justify-center text-center space-y-1.5 py-8">
+              <p className="text-xs font-medium text-zinc-200">
+                {stealthMode ? 'Ready for notes or quick lookup.' : 'Ask anything, enable Web Research, or Snip your screen.'}
+              </p>
+              <p className="text-[11px] text-zinc-400 max-w-md">
+                {stealthMode
+                  ? 'Glass & text opacity stay tuned cleanly above your active window.'
+                  : 'Click the model badge at top-left to switch Gemini / Pro / Neon / Ollama or adjust Thinking depth.'}
               </p>
             </div>
           )}
@@ -228,14 +280,14 @@ export function ChatResearchView({
                 className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
               >
                 <div
-                  className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 border ${
+                  className={`max-w-[90%] rounded-2xl px-3.5 py-2 border ${
                     isUser
-                      ? 'border-sky-400/30 bg-[#0A84FF]/20 text-white'
+                      ? 'border-sky-400/25 bg-sky-500/15 text-white'
                       : 'border-white/10 bg-white/[0.04] text-zinc-100'
                   }`}
                 >
                   {isUser ? (
-                    <p className="whitespace-pre-wrap text-[13px]">{msg.content}</p>
+                    <p className="whitespace-pre-wrap text-[12.5px]">{msg.content}</p>
                   ) : (
                     <SafeMarkdownView
                       content={msg.content}
@@ -247,7 +299,7 @@ export function ChatResearchView({
                 </div>
 
                 {!isUser && msg.content.trim() && (
-                  <div className="mt-1 flex items-center gap-2 text-[10.5px] text-zinc-400">
+                  <div className="mt-1 flex items-center gap-2 text-[10px] text-zinc-400">
                     <span>
                       {msg.metadata?.usedOfflineFallback ? 'Auto-Offline · ' : ''}
                       {msg.metadata?.modelName || aiStatus?.activeModel || ''}
@@ -255,12 +307,12 @@ export function ChatResearchView({
                     <button
                       type="button"
                       onClick={() =>
-                        onSendToDocument('AI Studio Summary', msg.content, msg.citations)
+                        onSendToDocument('Summary', msg.content, msg.citations)
                       }
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-sky-300 hover:bg-white/10"
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-sky-300 hover:bg-white/10"
                     >
                       <FileOutput className="h-3 w-3" />
-                      <span>Send to Document Studio</span>
+                      <span>To Document</span>
                     </button>
                   </div>
                 )}
@@ -270,7 +322,7 @@ export function ChatResearchView({
 
           {streamingRequestId && (
             <div className="flex flex-col items-start">
-              <div className="max-w-[88%] rounded-2xl border border-sky-400/25 bg-white/[0.05] px-3.5 py-2.5">
+              <div className="max-w-[90%] rounded-2xl border border-sky-400/25 bg-white/[0.04] px-3.5 py-2">
                 <SafeMarkdownView
                   content={streamingText || 'Thinking...'}
                   webSearchDegraded={streamingWebDegraded}
@@ -280,18 +332,18 @@ export function ChatResearchView({
           )}
         </div>
 
-        {/* Composer */}
-        <div className="border-t border-white/10 p-3 space-y-2 bg-black/25">
+        {/* Light-Glass Composer */}
+        <div className="border-t border-white/[0.08] p-2.5 space-y-2">
           {pendingSnip?.previewDataUrl && (
             <div className="flex items-center justify-between rounded-xl border border-white/15 bg-white/[0.05] px-2.5 py-1.5">
               <div className="flex items-center gap-2.5">
                 <img
                   src={pendingSnip.previewDataUrl}
                   alt="Attached screen snip"
-                  className="h-10 w-16 rounded object-cover border border-white/15"
+                  className="h-9 w-14 rounded object-cover border border-white/15"
                 />
-                <span className="text-xs text-zinc-200">
-                  Attached Screen-Snip ({pendingSnip.width}×{pendingSnip.height}px)
+                <span className="text-[11px] text-zinc-200">
+                  Snip ({pendingSnip.width}×{pendingSnip.height}px)
                 </span>
               </div>
               <button
@@ -316,8 +368,8 @@ export function ChatResearchView({
                   handleSend();
                 }
               }}
-              placeholder="Ask anything, paste lecture notes, or explain a screenshot..."
-              className="flex-1 resize-none rounded-xl border border-white/15 bg-black/45 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+              placeholder="Write prompt or paste notes..."
+              className="flex-1 resize-none rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400/70 focus:border-sky-400/60 focus:outline-none"
             />
             <div className="flex items-center gap-1.5">
               <button
@@ -328,7 +380,7 @@ export function ChatResearchView({
                 className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-medium transition-colors ${
                   webSearch
                     ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
-                    : 'border-white/15 bg-white/[0.06] text-zinc-300 hover:bg-white/10'
+                    : 'border-white/15 bg-white/[0.05] text-zinc-300 hover:bg-white/10'
                 }`}
               >
                 <Globe className="h-3.5 w-3.5" />
@@ -338,7 +390,7 @@ export function ChatResearchView({
                 type="button"
                 onClick={() => void handleCaptureSnip()}
                 title="Attach Screen-Snip Vision"
-                className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/[0.06] px-2.5 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10"
+                className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/[0.05] px-2.5 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10"
               >
                 <Camera className="h-3.5 w-3.5 text-sky-300" />
                 <span>Snip</span>
@@ -356,7 +408,7 @@ export function ChatResearchView({
                 <button
                   type="button"
                   onClick={handleSend}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#0A84FF] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#1b8eff]"
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#0A84FF]/85 px-3.5 py-2 text-xs font-medium text-white hover:bg-[#0A84FF]"
                 >
                   <Send className="h-3.5 w-3.5" />
                   <span>Send</span>

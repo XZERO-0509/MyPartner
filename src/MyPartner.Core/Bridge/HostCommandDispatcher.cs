@@ -148,7 +148,7 @@ public sealed class HostCommandDispatcher
                     => await HandleAppCommandAsync(envelope, source, cancellationToken).ConfigureAwait(false),
                 "ai:sendPrompt" or "ai:translate" or "ai:promoteToStudio" or "ai:cancelRequest" or "ai:captureSnip" or
                 "ai:listSessions" or "ai:getSession" or "ai:deleteSession" or "ai:renameSession" or "ai:exportDocument" or
-                "ai:getProviderStatus" or "ai:listOllamaModels" or "ai:saveProviderSecret" or "ai:deleteProviderSecret" or "ai:testProviderConnection"
+                "ai:getProviderStatus" or "ai:listOllamaModels" or "ai:listProviderModels" or "ai:saveProviderSecret" or "ai:deleteProviderSecret" or "ai:testProviderConnection"
                     => await HandleAiCommandAsync(envelope, source, cancellationToken).ConfigureAwait(false),
                 "studio:windowControl"
                     => await HandleStudioWindowControlAsync(envelope, cancellationToken).ConfigureAwait(false),
@@ -1844,6 +1844,20 @@ public sealed class HostCommandDispatcher
                     envelope.Id,
                     envelope.Type,
                     await _aiHostService.ListOllamaModelsAsync(cancellationToken).ConfigureAwait(false));
+
+            case "ai:listProviderModels":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "providerId", out string providerId) ||
+                    providerId is not ("gemini" or "openaiCompat" or "ollama"))
+                {
+                    return InvalidPayload(envelope, "ai:listProviderModels requires 'providerId' ('gemini'|'openaiCompat'|'ollama').");
+                }
+
+                return BridgeResponse.Success(
+                    envelope.Id,
+                    envelope.Type,
+                    await _aiHostService.ListProviderModelsAsync(providerId, cancellationToken).ConfigureAwait(false));
+            }
 
             case "ai:saveProviderSecret":
             {

@@ -195,6 +195,7 @@ internal sealed class HostSessionCoordinator
                 "shelf:removeItem" or
                 "ai:getProviderStatus" or
                 "ai:listOllamaModels" or
+                "ai:listProviderModels" or
                 "ai:saveProviderSecret" or
                 "ai:deleteProviderSecret" or
                 "ai:testProviderConnection",
@@ -213,6 +214,7 @@ internal sealed class HostSessionCoordinator
                 "ai:exportDocument" or
                 "ai:getProviderStatus" or
                 "ai:listOllamaModels" or
+                "ai:listProviderModels" or
                 "studio:windowControl",
             _ => false,
         };
