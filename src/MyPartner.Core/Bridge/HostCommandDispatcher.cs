@@ -1543,7 +1543,7 @@ public sealed class HostCommandDispatcher
         }
 
         if (!TryGetRequiredString(envelope.Payload, "action", out string action) ||
-            action is not ("dragMove" or "minimize" or "toggleMaximize" or "close" or "setTopmost" or "setBackdrop"))
+            action is not ("dragMove" or "minimize" or "toggleMaximize" or "close" or "setTopmost" or "setBackdrop" or "setTheme"))
         {
             return InvalidPayload(envelope, "studio:windowControl requires a valid 'action'.");
         }

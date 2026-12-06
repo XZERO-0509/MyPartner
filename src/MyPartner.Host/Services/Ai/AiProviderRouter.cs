@@ -70,14 +70,16 @@ internal sealed class AiProviderRouter : IDisposable
         string systemPrompt,
         IReadOnlyList<AiConversationTurn> turns,
         bool webSearchRequested,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        [EnumeratorCancellation] CancellationToken cancellationToken = default,
+        string? resolvedCloudModelOverride = null,
+        string? resolvedOllamaModelOverride = null)
     {
         bool online = IsNetworkOnline();
         string routingMode = settings.AiRoutingMode;
 
         IAiProvider cloudProvider = settings.AiActiveCloudProvider == "openaiCompat" ? _openAi : _gemini;
-        AiExecutionRequest cloudRequest = BuildExecutionRequest(cloudProvider.ProviderId, settings, geminiKey, openAiKey, systemPrompt, turns, webSearchRequested);
-        AiExecutionRequest ollamaRequest = BuildExecutionRequest("ollama", settings, geminiKey, openAiKey, systemPrompt, turns, webSearch: false);
+        AiExecutionRequest cloudRequest = BuildExecutionRequest(cloudProvider.ProviderId, settings, geminiKey, openAiKey, systemPrompt, turns, webSearchRequested, resolvedCloudModelOverride);
+        AiExecutionRequest ollamaRequest = BuildExecutionRequest("ollama", settings, geminiKey, openAiKey, systemPrompt, turns, webSearch: false, resolvedOllamaModelOverride);
 
         if (routingMode == "offlineOnly")
         {
@@ -188,6 +190,19 @@ internal sealed class AiProviderRouter : IDisposable
             _ => throw new ArgumentException($"Unsupported provider '{providerId}'.", nameof(providerId)),
         };
 
+    public async Task<(bool LiveOk, IReadOnlyList<string> Models)> ProbeLiveCloudModelsAsync(
+        string providerId,
+        HostSettingsSnapshot settings,
+        string? geminiKey,
+        string? openAiKey,
+        CancellationToken cancellationToken = default) =>
+        providerId switch
+        {
+            "gemini" => await _gemini.ListLiveModelsAsync(geminiKey, cancellationToken).ConfigureAwait(false),
+            "openaiCompat" => await _openAi.ListLiveModelsAsync(settings.AiOpenAiBaseUrl, openAiKey, cancellationToken).ConfigureAwait(false),
+            _ => (false, []),
+        };
+
     public async Task<(bool Ok, string Message)> TestProviderAsync(
         string providerId,
         HostSettingsSnapshot settings,
@@ -290,17 +305,19 @@ internal sealed class AiProviderRouter : IDisposable
         string? openAiKey,
         string systemPrompt,
         IReadOnlyList<AiConversationTurn> turns,
-        bool webSearch)
+        bool webSearch,
+        string? modelOverride = null)
     {
         double temp = Math.Clamp(settings.AiTemperaturePercent / 100.0, 0.0, 1.5);
         int maxTokens = Math.Clamp(settings.AiMaxOutputTokens, 512, 8192);
         string thinking = settings.AiThinkingLevel;
+        string? overrideModel = string.IsNullOrWhiteSpace(modelOverride) ? null : modelOverride.Trim();
 
         return providerId switch
         {
             "gemini" => new AiExecutionRequest(
                 "gemini",
-                settings.AiGeminiModel,
+                overrideModel ?? settings.AiGeminiModel,
                 systemPrompt,
                 turns,
                 WebSearch: webSearch,
@@ -310,7 +327,7 @@ internal sealed class AiProviderRouter : IDisposable
                 ThinkingLevel: thinking),
             "openaiCompat" => new AiExecutionRequest(
                 "openaiCompat",
-                settings.AiOpenAiModel,
+                overrideModel ?? settings.AiOpenAiModel,
                 systemPrompt,
                 turns,
                 WebSearch: false,
@@ -322,7 +339,7 @@ internal sealed class AiProviderRouter : IDisposable
                 ThinkingLevel: thinking),
             _ => new AiExecutionRequest(
                 "ollama",
-                settings.AiOllamaModel,
+                overrideModel ?? settings.AiOllamaModel,
                 systemPrompt,
                 turns,
                 WebSearch: false,

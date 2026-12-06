@@ -46,6 +46,39 @@ describe('Phase 2A AI Partner, Translator & Glassmorphism AI Studio UI', () => {
             geminiSecret: { providerId: 'gemini', hasKey: true, keyHint: '••••1234' },
             openAiSecret: { providerId: 'openaiCompat', hasKey: false, keyHint: '' },
             stateBadge: 'online',
+            activeTier: 'auto',
+            detectedCloudModels: ['gemini-2.5-flash', 'gemini-2.5-flash-lite'],
+            tiers: [
+              {
+                tierId: 'auto',
+                modelId: 'gemini-2.5-flash',
+                displayModel: 'Beradaptasi dengan kebutuhan...',
+                providerId: 'gemini',
+                unlocked: true,
+              },
+              {
+                tierId: 'everyday',
+                modelId: 'gemini-2.5-flash-lite',
+                displayModel: 'Gemini 2.5 Flash Lite',
+                providerId: 'gemini',
+                unlocked: true,
+              },
+              {
+                tierId: 'deep',
+                modelId: 'gemini-2.5-flash',
+                displayModel: 'Gemini 2.5 Flash',
+                providerId: 'gemini',
+                unlocked: true,
+              },
+              {
+                tierId: 'complex',
+                modelId: '',
+                displayModel: 'Pro / Complex',
+                providerId: 'gemini',
+                unlocked: false,
+                lockReason: 'Model Pro/Complex tidak tersedia pada API key ini',
+              },
+            ],
           } as never,
         };
       }
@@ -165,7 +198,7 @@ describe('Phase 2A AI Partner, Translator & Glassmorphism AI Studio UI', () => {
     });
   });
 
-  it('renders AiStudioApp glass controls cleanly without scrolling CSS backdrop-filter blur', () => {
+  it('renders VisionOS spatial glass UI, Light/Dark toggle, tiered AI selector, and opacity sliders without backdrop-filter blur', async () => {
     const currentDir = dirname(fileURLToPath(import.meta.url));
     const studioCss = readFileSync(resolve(currentDir, '../styles/studio.css'), 'utf8');
     // CSS rule check (ignoring explanatory comments) ensures zero heavy backdrop-filter rules
@@ -175,8 +208,43 @@ describe('Phase 2A AI Partner, Translator & Glassmorphism AI Studio UI', () => {
     render(<AiStudioApp />);
     expect(screen.getByText('AI Studio')).toBeTruthy();
 
-    // Test Model & Capabilities popover (switch custom model e.g. neon, thinking depth, persona)
+    // Light -> Dark spatial glass polarity switch
+    fireEvent.click(screen.getByTestId('studio-theme-dark'));
+    expect(hostBridge.send).toHaveBeenCalledWith('studio:windowControl', {
+      action: 'setTheme',
+      value: 'dark',
+    });
+
+    // Open tiered AI & reasoning popover
     fireEvent.click(screen.getByTestId('model-capabilities-trigger'));
+    await waitFor(() => {
+      expect(screen.getByTestId('ai-tier-complex')).toBeTruthy();
+    });
+
+    // Clicking a locked tier shows actionable lock reason instead of changing model
+    fireEvent.click(screen.getByTestId('ai-tier-complex'));
+    expect(screen.getByText(/Model Pro\/Complex tidak tersedia/i)).toBeTruthy();
+
+    // Selecting an unlocked tier updates both aiModelTier & provider model
+    fireEvent.click(screen.getByTestId('ai-tier-everyday'));
+    expect(hostBridge.send).toHaveBeenCalledWith('data:crud', expect.objectContaining({
+      entity: 'settings',
+      action: 'set',
+      key: 'aiModelTier',
+      value: 'everyday',
+    }));
+
+    // Collapsible Tingkat penalaran selection
+    fireEvent.click(screen.getByTestId('reasoning-high'));
+    expect(hostBridge.send).toHaveBeenCalledWith('data:crud', expect.objectContaining({
+      entity: 'settings',
+      action: 'set',
+      key: 'aiThinkingLevel',
+      value: 'high',
+    }));
+
+    // Expand Provider & Kustom drawer to apply custom model (e.g. neon)
+    fireEvent.click(screen.getByTestId('toggle-provider-custom'));
     const customModelInput = screen.getByLabelText('Custom model ID');
     fireEvent.change(customModelInput, { target: { value: 'neon' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
@@ -187,15 +255,7 @@ describe('Phase 2A AI Partner, Translator & Glassmorphism AI Studio UI', () => {
       value: 'neon',
     }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'High' }));
-    expect(hostBridge.send).toHaveBeenCalledWith('data:crud', expect.objectContaining({
-      entity: 'settings',
-      action: 'set',
-      key: 'aiThinkingLevel',
-      value: 'high',
-    }));
-
-    // Test Glass & Opacity popover (independent Window 0-100% + Text 15-100% + Clear backdrop + Stealth toggle)
+    // Test Glass & Opacity popover (independent Window 0-100% + Text 15-100% + Clear backdrop)
     fireEvent.click(screen.getByTestId('glass-opacity-trigger'));
     const windowSlider = screen.getByLabelText('Glass window opacity');
     fireEvent.change(windowSlider, { target: { value: '5' } });

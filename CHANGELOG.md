@@ -2,6 +2,14 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.1.0.0] - 2026-12-06
+### Added & Redesigned
+- **VisionOS Spatial Frosted Glass UI & Light/Dark Polarity (`AiStudioApp.tsx`, `studio.css`, `AiStudioWindow.xaml.cs`, `ChatResearchView.tsx`, `TranslatorStudioView.tsx`, `DocumentStudioView.tsx`):**
+  - Redesigned **AI Studio** around floating glass capsules — top header pill with Quick Ask bar and `Light | Dark` theme switch, vertical left workspace/tool rail, `28px` rounded central frosted glass canvas with VisionOS Bento quick-launch cards, and floating bottom workspace switcher (`Chat`, `Translate`, `Document`, `+`).
+  - Added native Windows DWM Light/Dark frosted glass polarity (`setTheme`) alongside independent **Window Background Opacity (`0%–100%`)**, **Text & UI Opacity (`15%–100%`)**, **`Acrylic` / `Mica` / `Clear`** materials, and 1-click **Stealth Mode**.
+- **Subscription & Device-Aware Tiered AI Selector (`AiTierResolver.cs`, `AiOrchestratorService.cs`, `AiCapabilitiesPopover.tsx`, `AiSettingsSection.tsx`):**
+  - Automatically probes the user's configured Gemini API key (`ListLiveModelsAsync`), OpenAI-Compatible endpoint, or local Ollama instance (`api/tags` parameter sizes) to populate 4 capability tiers — **Otomatis** (`Beradaptasi dengan kebutuhan...`), **Bantuan sehari-hari**, **Analisis lebih dalam**, and **Kode & tugas rumit** — showing crisp lock states (`🔒`) with actionable setup guidance when a subscription/local model tier is not yet available on the device, paired with a collapsible **Tingkat penalaran** selector (**Rendah** / **Menengah** / **Tinggi**) and an expandable **Provider & Kustom** drawer.
+
 ## [2.0.1.0] - 2026-12-06
 ### Fixed & Improved
 - **True DWM Glassmorphism, Zero Double Caption Buttons & Stealth Mode (`AiStudioWindow.xaml.cs`, `Win32Interop.cs`, `AiStudioApp.tsx`, `studio.css`, `GlassAppearancePopover.tsx`):**

@@ -17,6 +17,7 @@ internal partial class AiStudioWindow : Window
 {
     private WebViewBridgeHost? _bridgeHost;
     private string _backdropMode = "acrylic";
+    private string _themeMode = "light";
 
     public AiStudioWindow()
     {
@@ -77,8 +78,26 @@ internal partial class AiStudioWindow : Window
         }
         else
         {
-            ApplyWindows10BackdropFallback(WindowHandle, _backdropMode);
+            ApplyWindows10BackdropFallback(WindowHandle, _backdropMode, _themeMode);
         }
+    }
+
+    public void ApplyTheme(string? theme)
+    {
+        _themeMode = string.Equals(theme, "dark", StringComparison.OrdinalIgnoreCase) ? "dark" : "light";
+        if (WindowHandle == 0)
+        {
+            return;
+        }
+
+        int darkMode = _themeMode == "dark" ? 1 : 0;
+        _ = Win32Interop.DwmSetWindowAttribute(
+            WindowHandle,
+            Win32Interop.DWMWA_USE_IMMERSIVE_DARK_MODE,
+            ref darkMode,
+            sizeof(int));
+
+        ApplyBackdrop(_backdropMode);
     }
 
     public void ApplyWindowControl(string action, string? stringValue = null, bool? boolValue = null)
@@ -115,6 +134,10 @@ internal partial class AiStudioWindow : Window
             case "setBackdrop":
                 ApplyBackdrop(stringValue);
                 break;
+
+            case "setTheme":
+                ApplyTheme(stringValue);
+                break;
         }
     }
 
@@ -147,7 +170,7 @@ internal partial class AiStudioWindow : Window
         var margins = new Win32Interop.MARGINS(-1);
         _ = Win32Interop.DwmExtendFrameIntoClientArea(WindowHandle, ref margins);
 
-        int darkMode = 1;
+        int darkMode = _themeMode == "dark" ? 1 : 0;
         _ = Win32Interop.DwmSetWindowAttribute(WindowHandle, Win32Interop.DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkMode, sizeof(int));
 
         int roundCorner = Win32Interop.DWMWCP_ROUND;
@@ -163,17 +186,22 @@ internal partial class AiStudioWindow : Window
         base.OnClosed(e);
     }
 
-    private static void ApplyWindows10BackdropFallback(nint hwnd, string mode)
+    private static void ApplyWindows10BackdropFallback(nint hwnd, string mode, string theme)
     {
         bool isClear = mode == "clear";
+        bool isLight = theme == "light";
+        uint tintColor = isLight
+            ? (isClear ? 0x18F2F4F8u : 0x55EEF2F7u)
+            : (isClear ? 0x18101218u : 0x66101218u);
+
         var accent = new Win32Interop.AccentPolicy
         {
             AccentState = isClear
                 ? Win32Interop.AccentState.ACCENT_ENABLE_TRANSPARENTGRADIENT
                 : Win32Interop.AccentState.ACCENT_ENABLE_ACRYLICBLURBEHIND,
             AccentFlags = 2,
-            // ABGR tint (ultra-light for clear, translucent frosted charcoal for acrylic/mica)
-            GradientColor = isClear ? 0x18101218u : 0x66101218u,
+            // ABGR tint (luminous frosted tint in Light glass, translucent charcoal in Dark glass)
+            GradientColor = tintColor,
             AnimationId = 0,
         };
 

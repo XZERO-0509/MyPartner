@@ -300,6 +300,8 @@ export type AiProviderId = 'gemini' | 'openaiCompat' | 'ollama';
 export type AiRoutingMode = 'auto' | 'cloudOnly' | 'offlineOnly';
 export type AiTranslateTone = 'natural' | 'formal' | 'casual' | 'academic' | 'concise';
 export type AiStudioBackdrop = 'acrylic' | 'mica' | 'clear';
+export type AiStudioTheme = 'light' | 'dark';
+export type AiModelTier = 'auto' | 'everyday' | 'deep' | 'complex' | 'custom';
 export type AiThinkingLevel = 'off' | 'low' | 'medium' | 'high';
 export type AiSystemPersona = 'default' | 'concise' | 'tutor' | 'coder' | 'academic' | 'japanese';
 export type AiOverlayMode = 'ai' | 'translate' | 'snip';
@@ -359,6 +361,15 @@ export interface AiProviderSecretInfo {
   keyHint: string;
 }
 
+export interface AiTierAvailability {
+  tierId: 'auto' | 'everyday' | 'deep' | 'complex' | string;
+  modelId: string;
+  displayModel: string;
+  providerId: string;
+  unlocked: boolean;
+  lockReason?: string | null;
+}
+
 export interface AiProviderStatusSnapshot {
   networkOnline: boolean;
   activeProvider: string;
@@ -369,6 +380,9 @@ export interface AiProviderStatusSnapshot {
   geminiSecret: AiProviderSecretInfo;
   openAiSecret: AiProviderSecretInfo;
   stateBadge: 'online' | 'offlineLocal' | 'offlineFallback' | 'offlineUnavailable' | string;
+  activeTier?: AiModelTier | string;
+  detectedCloudModels?: string[];
+  tiers?: AiTierAvailability[];
 }
 
 export interface AiSnipCaptureResult {
@@ -480,6 +494,8 @@ export interface SettingsSnapshot {
   aiMaxOutputTokens: number;
   aiSystemPersona: AiSystemPersona;
   aiCustomSystemPrompt: string;
+  aiModelTier: AiModelTier;
+  aiStudioTheme: AiStudioTheme;
   aiStudioBackdrop: AiStudioBackdrop;
   aiStudioOpacityPercent: number;
   aiStudioTextOpacityPercent: number;
@@ -559,6 +575,8 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   aiMaxOutputTokens: 4096,
   aiSystemPersona: 'default',
   aiCustomSystemPrompt: '',
+  aiModelTier: 'auto',
+  aiStudioTheme: 'light',
   aiStudioBackdrop: 'acrylic',
   aiStudioOpacityPercent: 24,
   aiStudioTextOpacityPercent: 90,
@@ -738,7 +756,7 @@ export interface BridgeCommandPayloadMap {
   'ai:deleteProviderSecret': { providerId: 'gemini' | 'openaiCompat' };
   'ai:testProviderConnection': { providerId: AiProviderId };
   'studio:windowControl': {
-    action: 'dragMove' | 'minimize' | 'toggleMaximize' | 'close' | 'setTopmost' | 'setBackdrop';
+    action: 'dragMove' | 'minimize' | 'toggleMaximize' | 'close' | 'setTopmost' | 'setBackdrop' | 'setTheme';
     value?: string;
     enabled?: boolean;
   };

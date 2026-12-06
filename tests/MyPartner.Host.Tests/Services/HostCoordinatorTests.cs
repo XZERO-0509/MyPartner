@@ -824,6 +824,61 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
         Assert.False(HostSessionCoordinator.IsCommandAllowedForWindow("ai:listProviderModels", HostOriginWindow.Island));
     }
 
+    [Fact]
+    public async Task StudioWindowControl_SetThemeDispatchesOnlyFromAiStudio()
+    {
+        var calRepo = new CalendarRepository(_connection);
+        var prodRepo = new ProductivityRepository(_connection);
+        var backupService = new BackupService(_connection);
+        var stubStudioActions = new StubStudioWindowActions();
+        var dispatcher = new HostCommandDispatcher(
+            _settingsRepo,
+            prodRepo,
+            calRepo,
+            _shelfRepo,
+            backupService);
+        dispatcher.BindStudioWindowActions(stubStudioActions);
+
+        var coordinator = new HostSessionCoordinator(
+            dispatcher,
+            _settingsRepo,
+            _shelfRepo,
+            pushToIsland: (_, _) => { },
+            pushToSettings: (_, _) => { },
+            getMonitors: () => [],
+            onSettingsChanged: _ => { });
+
+        BridgeResponse okResp = await coordinator.HandleWebMessageAsync(
+            """{"id":"th-1","type":"studio:windowControl","payload":{"action":"setTheme","value":"dark"}}""",
+            HostOriginWindow.AiStudio);
+        Assert.True(okResp.Ok);
+        Assert.Equal("setTheme", stubStudioActions.LastAction);
+        Assert.Equal("dark", stubStudioActions.LastValue);
+
+        BridgeResponse deniedResp = await coordinator.HandleWebMessageAsync(
+            """{"id":"th-2","type":"studio:windowControl","payload":{"action":"setTheme","value":"light"}}""",
+            HostOriginWindow.Island);
+        Assert.False(deniedResp.Ok);
+        Assert.Equal("unauthorized_window", deniedResp.ErrorCode);
+    }
+
+    private sealed class StubStudioWindowActions : IStudioWindowActions
+    {
+        public string? LastAction { get; private set; }
+        public string? LastValue { get; private set; }
+
+        public Task ApplyWindowControlAsync(
+            string action,
+            string? stringValue = null,
+            bool? boolValue = null,
+            CancellationToken cancellationToken = default)
+        {
+            LastAction = action;
+            LastValue = stringValue;
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class StubAppLocationSystemActions : ISystemWindowActions
     {
         public string? LastTarget { get; private set; }

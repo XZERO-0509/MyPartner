@@ -8,6 +8,7 @@ export interface WorldLanguagePickerProps {
   allowAutoDetect?: boolean;
   compact?: boolean;
   ariaLabel?: string;
+  surfaceTheme?: 'dark' | 'light';
 }
 
 export function WorldLanguagePicker({
@@ -16,7 +17,9 @@ export function WorldLanguagePicker({
   allowAutoDetect = false,
   compact = false,
   ariaLabel = 'Select language',
+  surfaceTheme = 'dark',
 }: WorldLanguagePickerProps) {
+  const isLight = surfaceTheme === 'light';
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [customDraft, setCustomDraft] = useState('');
@@ -58,15 +61,17 @@ export function WorldLanguagePicker({
         aria-label={ariaLabel}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={`flex items-center justify-between gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] text-zinc-100 hover:bg-white/[0.1] transition-colors ${
-          compact ? 'px-2 py-1 text-[11px] max-w-[140px]' : 'px-2.5 py-1.5 text-xs min-w-[165px]'
-        }`}
+        className={`flex items-center justify-between gap-1.5 rounded-full border transition-colors ${
+          isLight
+            ? 'border-black/10 bg-white/70 text-zinc-900 hover:bg-white'
+            : 'border-white/15 bg-white/[0.06] text-zinc-100 hover:bg-white/[0.1]'
+        } ${compact ? 'px-2 py-1 text-[11px] max-w-[140px]' : 'px-3 py-1.5 text-xs min-w-[165px]'}`}
       >
         <span className="inline-flex items-center gap-1.5 truncate">
-          <Globe className="h-3 w-3 shrink-0 text-sky-400" />
+          <Globe className={`h-3 w-3 shrink-0 ${isLight ? 'text-sky-600' : 'text-sky-400'}`} />
           <span className="truncate">{value}</span>
         </span>
-        <ChevronDown className="h-3 w-3 shrink-0 text-zinc-400" />
+        <ChevronDown className={`h-3 w-3 shrink-0 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`} />
       </button>
 
       {open && (

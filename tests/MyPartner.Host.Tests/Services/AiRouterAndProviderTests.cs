@@ -252,6 +252,119 @@ public sealed class AiRouterAndProviderTests
         Assert.Equal(16384, genCfg.GetProperty("thinkingConfig").GetProperty("thinkingBudget").GetInt32());
     }
 
+    [Fact]
+    public void TierResolver_ReflectsSubscriptionAndDeviceAvailabilityAcrossProviders()
+    {
+        // 1. Gemini Flash-only key locks complex tier while unlocking everyday + deep
+        HostSettingsSnapshot settings = HostSettingsSnapshot.Default with { AiActiveCloudProvider = "gemini" };
+        IReadOnlyList<AiTierAvailability> flashOnly = AiTierResolver.ResolveTiers(
+            settings,
+            networkOnline: true,
+            geminiHasKey: true,
+            geminiLiveOk: true,
+            liveGeminiModels: ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
+            openAiHasKey: false,
+            openAiLiveOk: false,
+            liveOpenAiModels: [],
+            ollamaRunning: false,
+            ollamaModels: []);
+
+        Assert.True(flashOnly.Single(t => t.TierId == "auto").Unlocked);
+        Assert.True(flashOnly.Single(t => t.TierId == "everyday").Unlocked);
+        Assert.True(flashOnly.Single(t => t.TierId == "deep").Unlocked);
+        Assert.False(flashOnly.Single(t => t.TierId == "complex").Unlocked);
+
+        // 2. Gemini key with Pro model unlocks all 4 tiers
+        IReadOnlyList<AiTierAvailability> fullGemini = AiTierResolver.ResolveTiers(
+            settings,
+            networkOnline: true,
+            geminiHasKey: true,
+            geminiLiveOk: true,
+            liveGeminiModels: ["gemini-2.5-flash", "gemini-2.5-pro"],
+            openAiHasKey: false,
+            openAiLiveOk: false,
+            liveOpenAiModels: [],
+            ollamaRunning: false,
+            ollamaModels: []);
+
+        Assert.All(fullGemini, t => Assert.True(t.Unlocked));
+        Assert.Equal("gemini-2.5-pro", fullGemini.Single(t => t.TierId == "complex").ModelId);
+
+        // 3. OpenAI-Compatible with gpt-4o-mini, gpt-4o, and o3-mini maps every tier cleanly
+        HostSettingsSnapshot openAiSettings = settings with { AiActiveCloudProvider = "openaiCompat" };
+        IReadOnlyList<AiTierAvailability> fullOpenAi = AiTierResolver.ResolveTiers(
+            openAiSettings,
+            networkOnline: true,
+            geminiHasKey: false,
+            geminiLiveOk: false,
+            liveGeminiModels: [],
+            openAiHasKey: true,
+            openAiLiveOk: true,
+            liveOpenAiModels: ["gpt-4o-mini", "gpt-4o", "o3-mini"],
+            ollamaRunning: false,
+            ollamaModels: []);
+
+        Assert.All(fullOpenAi, t => Assert.True(t.Unlocked));
+        Assert.Equal("gpt-4o-mini", fullOpenAi.Single(t => t.TierId == "everyday").ModelId);
+        Assert.Equal("gpt-4o", fullOpenAi.Single(t => t.TierId == "deep").ModelId);
+        Assert.Equal("o3-mini", fullOpenAi.Single(t => t.TierId == "complex").ModelId);
+
+        // 4. Ollama local gating: small model unlocks everyday only; pulling 7B + coder 14B unlocks deep + complex
+        HostSettingsSnapshot offlineSettings = settings with { AiRoutingMode = "offlineOnly" };
+        IReadOnlyList<AiTierAvailability> smallLocal = AiTierResolver.ResolveTiers(
+            offlineSettings,
+            networkOnline: false,
+            geminiHasKey: false,
+            geminiLiveOk: false,
+            liveGeminiModels: [],
+            openAiHasKey: false,
+            openAiLiveOk: false,
+            liveOpenAiModels: [],
+            ollamaRunning: true,
+            ollamaModels: ["gemma3:4b"]);
+
+        Assert.True(smallLocal.Single(t => t.TierId == "everyday").Unlocked);
+        Assert.False(smallLocal.Single(t => t.TierId == "deep").Unlocked);
+        Assert.False(smallLocal.Single(t => t.TierId == "complex").Unlocked);
+
+        IReadOnlyList<AiTierAvailability> fullLocal = AiTierResolver.ResolveTiers(
+            offlineSettings,
+            networkOnline: false,
+            geminiHasKey: false,
+            geminiLiveOk: false,
+            liveGeminiModels: [],
+            openAiHasKey: false,
+            openAiLiveOk: false,
+            liveOpenAiModels: [],
+            ollamaRunning: true,
+            ollamaModels: ["gemma3:4b", "qwen2.5:7b", "qwen2.5-coder:14b"]);
+
+        Assert.All(fullLocal, t => Assert.True(t.Unlocked));
+        Assert.Equal("qwen2.5:7b", fullLocal.Single(t => t.TierId == "deep").ModelId);
+        Assert.Equal("qwen2.5-coder:14b", fullLocal.Single(t => t.TierId == "complex").ModelId);
+
+        // 5. Smart Auto prompt classification chooses lightweight vs complex model appropriately
+        string casualModel = AiTierResolver.ResolveModelForPrompt(
+            settings with { AiModelTier = "auto" },
+            "gemini",
+            fullGemini,
+            mode: "chat",
+            prompt: "Selamat pagi, apa kabar?",
+            webSearch: false,
+            hasImage: false);
+        string codingModel = AiTierResolver.ResolveModelForPrompt(
+            settings with { AiModelTier = "auto" },
+            "gemini",
+            fullGemini,
+            mode: "chat",
+            prompt: "Debug this C# async exception stack trace:\n```csharp\nawait Foo();\n```",
+            webSearch: false,
+            hasImage: false);
+
+        Assert.Equal("gemini-2.5-flash", casualModel);
+        Assert.Equal("gemini-2.5-pro", codingModel);
+    }
+
     private sealed class StubHttpHandler(
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
     {

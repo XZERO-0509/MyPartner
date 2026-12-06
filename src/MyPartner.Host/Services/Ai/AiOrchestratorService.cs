@@ -26,6 +26,7 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
     private readonly Action<string, object> _broadcastAll;
     private readonly SemaphoreSlim? _dbGate;
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _activeStreams = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (DateTimeOffset FetchedAt, bool LiveOk, IReadOnlyList<string> Models)> _cloudModelsCache = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _disposeCts = new();
 
     private volatile IReadOnlyList<string> _cachedOllamaModels = [];
@@ -202,14 +203,66 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
         _cachedOllamaModels = ollamaModels;
         _cachedOllamaRunning = ollamaModels.Count > 0;
 
-        (AiProviderSecretInfo geminiSecret, AiProviderSecretInfo openAiSecret) = await RunWithDbAsync(async () =>
-        {
-            AiProviderSecretInfo g = await _aiRepository.GetProviderSecretInfoAsync("gemini", cancellationToken).ConfigureAwait(false);
-            AiProviderSecretInfo o = await _aiRepository.GetProviderSecretInfoAsync("openaiCompat", cancellationToken).ConfigureAwait(false);
-            return (g, o);
-        }, cancellationToken).ConfigureAwait(false);
+        (AiProviderSecretInfo geminiSecret, AiProviderSecretInfo openAiSecret, string? geminiKey, string? openAiKey) =
+            await RunWithDbAsync(async () =>
+            {
+                AiProviderSecretInfo gInfo = await _aiRepository.GetProviderSecretInfoAsync("gemini", cancellationToken).ConfigureAwait(false);
+                AiProviderSecretInfo oInfo = await _aiRepository.GetProviderSecretInfoAsync("openaiCompat", cancellationToken).ConfigureAwait(false);
+                string? gKey = gInfo.HasKey ? await _aiRepository.GetDecryptedProviderSecretAsync("gemini", cancellationToken).ConfigureAwait(false) : null;
+                string? oKey = oInfo.HasKey ? await _aiRepository.GetDecryptedProviderSecretAsync("openaiCompat", cancellationToken).ConfigureAwait(false) : null;
+                return (gInfo, oInfo, gKey, oKey);
+            }, cancellationToken).ConfigureAwait(false);
 
-        return BuildStatusSnapshot(settings, online, _cachedOllamaRunning, ollamaModels, geminiSecret, openAiSecret);
+        (bool geminiLiveOk, IReadOnlyList<string> liveGeminiModels) = (false, []);
+        (bool openAiLiveOk, IReadOnlyList<string> liveOpenAiModels) = (false, []);
+
+        if (online && settings.AiRoutingMode != "offlineOnly")
+        {
+            if (geminiSecret.HasKey && !string.IsNullOrWhiteSpace(geminiKey))
+            {
+                (geminiLiveOk, liveGeminiModels) = await GetOrProbeCloudModelsAsync(
+                    "gemini",
+                    geminiSecret.KeyHint,
+                    baseUrl: string.Empty,
+                    settings,
+                    geminiKey,
+                    openAiKey,
+                    forceRefresh: false,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            if ((openAiSecret.HasKey && !string.IsNullOrWhiteSpace(openAiKey)) ||
+                AiTierResolver.IsLoopbackUrl(settings.AiOpenAiBaseUrl))
+            {
+                (openAiLiveOk, liveOpenAiModels) = await GetOrProbeCloudModelsAsync(
+                    "openaiCompat",
+                    openAiSecret.KeyHint,
+                    settings.AiOpenAiBaseUrl,
+                    settings,
+                    geminiKey,
+                    openAiKey,
+                    forceRefresh: false,
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        IReadOnlyList<AiTierAvailability> tiers = AiTierResolver.ResolveTiers(
+            settings,
+            online,
+            geminiSecret.HasKey,
+            geminiLiveOk,
+            liveGeminiModels,
+            openAiSecret.HasKey,
+            openAiLiveOk,
+            liveOpenAiModels,
+            _cachedOllamaRunning,
+            ollamaModels);
+
+        IReadOnlyList<string> detectedCloudModels = settings.AiActiveCloudProvider == "openaiCompat"
+            ? liveOpenAiModels
+            : liveGeminiModels;
+
+        return BuildStatusSnapshot(settings, online, _cachedOllamaRunning, ollamaModels, geminiSecret, openAiSecret, detectedCloudModels, tiers);
     }
 
     public async Task<IReadOnlyList<string>> ListOllamaModelsAsync(CancellationToken cancellationToken = default)
@@ -227,14 +280,33 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
         CancellationToken cancellationToken = default)
     {
         HostSettingsSnapshot settings = _getSettings();
-        (string? geminiKey, string? openAiKey) = await RunWithDbAsync(async () =>
+        (string? geminiKey, string? openAiKey, AiProviderSecretInfo geminiInfo, AiProviderSecretInfo openAiInfo) = await RunWithDbAsync(async () =>
         {
-            string? g = await _aiRepository.GetDecryptedProviderSecretAsync("gemini", cancellationToken).ConfigureAwait(false);
-            string? o = await _aiRepository.GetDecryptedProviderSecretAsync("openaiCompat", cancellationToken).ConfigureAwait(false);
-            return (g, o);
+            AiProviderSecretInfo gInfo = await _aiRepository.GetProviderSecretInfoAsync("gemini", cancellationToken).ConfigureAwait(false);
+            AiProviderSecretInfo oInfo = await _aiRepository.GetProviderSecretInfoAsync("openaiCompat", cancellationToken).ConfigureAwait(false);
+            string? g = gInfo.HasKey ? await _aiRepository.GetDecryptedProviderSecretAsync("gemini", cancellationToken).ConfigureAwait(false) : null;
+            string? o = oInfo.HasKey ? await _aiRepository.GetDecryptedProviderSecretAsync("openaiCompat", cancellationToken).ConfigureAwait(false) : null;
+            return (g, o, gInfo, oInfo);
         }, cancellationToken).ConfigureAwait(false);
 
-        return await _router.ListProviderModelsAsync(providerId, settings, geminiKey, openAiKey, cancellationToken).ConfigureAwait(false);
+        if (providerId is "gemini" or "openaiCompat")
+        {
+            string keyHint = providerId == "gemini" ? geminiInfo.KeyHint : openAiInfo.KeyHint;
+            string baseUrl = providerId == "openaiCompat" ? settings.AiOpenAiBaseUrl : string.Empty;
+            _ = await GetOrProbeCloudModelsAsync(
+                providerId,
+                keyHint,
+                baseUrl,
+                settings,
+                geminiKey,
+                openAiKey,
+                forceRefresh: true,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        IReadOnlyList<string> result = await _router.ListProviderModelsAsync(providerId, settings, geminiKey, openAiKey, cancellationToken).ConfigureAwait(false);
+        await BroadcastStatusAsync(cancellationToken).ConfigureAwait(false);
+        return result;
     }
 
     public async Task<AiProviderSecretInfo> SaveProviderSecretAsync(
@@ -245,6 +317,7 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
         AiProviderSecretInfo saved = await RunWithDbAsync(
             () => _aiRepository.SaveProviderSecretAsync(providerId, apiKey, cancellationToken),
             cancellationToken).ConfigureAwait(false);
+        ClearProviderCache(providerId);
         await BroadcastStatusAsync(cancellationToken).ConfigureAwait(false);
         return saved;
     }
@@ -254,6 +327,7 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
         bool deleted = await RunWithDbAsync(
             () => _aiRepository.DeleteProviderSecretAsync(providerId, cancellationToken),
             cancellationToken).ConfigureAwait(false);
+        ClearProviderCache(providerId);
         await BroadcastStatusAsync(cancellationToken).ConfigureAwait(false);
         return deleted;
     }
@@ -347,12 +421,51 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
 
             string systemPrompt = BuildSystemPrompt(request, settings);
 
+            IReadOnlyList<AiTierAvailability> cloudTiers = ResolveTiersFromCache(settings, isOfflineFallback: false, geminiKey, openAiKey);
+            IReadOnlyList<AiTierAvailability> ollamaTiers = AiTierResolver.ResolveTiersForProvider(
+                "ollama",
+                settings,
+                geminiHasKey: !string.IsNullOrWhiteSpace(geminiKey),
+                geminiLiveOk: false,
+                liveGeminiModels: [],
+                openAiHasKey: !string.IsNullOrWhiteSpace(openAiKey),
+                openAiLiveOk: false,
+                liveOpenAiModels: [],
+                _cachedOllamaRunning,
+                _cachedOllamaModels);
+
+            string effectiveCloudModel = AiTierResolver.ResolveModelForPrompt(
+                settings,
+                settings.AiActiveCloudProvider,
+                cloudTiers,
+                request.Mode,
+                request.Prompt,
+                request.WebSearch,
+                snipPng is { Length: > 0 });
+            string effectiveOllamaModel = AiTierResolver.ResolveModelForPrompt(
+                settings,
+                "ollama",
+                ollamaTiers,
+                request.Mode,
+                request.Prompt,
+                request.WebSearch,
+                snipPng is { Length: > 0 });
+
             var fullText = new StringBuilder();
             var deltaBatch = new StringBuilder();
             var lastFlushSw = Stopwatch.StartNew();
 
             await foreach (AiRoutedChunk chunk in _router
-                .RouteStreamAsync(settings, geminiKey, openAiKey, systemPrompt, turns, request.WebSearch, ct)
+                .RouteStreamAsync(
+                    settings,
+                    geminiKey,
+                    openAiKey,
+                    systemPrompt,
+                    turns,
+                    request.WebSearch,
+                    ct,
+                    effectiveCloudModel,
+                    effectiveOllamaModel)
                 .ConfigureAwait(false))
             {
                 usedProvider = chunk.UsedProvider;
@@ -622,7 +735,9 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
         bool ollamaRunning,
         IReadOnlyList<string> ollamaModels,
         AiProviderSecretInfo geminiSecret,
-        AiProviderSecretInfo openAiSecret)
+        AiProviderSecretInfo openAiSecret,
+        IReadOnlyList<string> detectedCloudModels,
+        IReadOnlyList<AiTierAvailability> tiers)
     {
         string activeProvider;
         string activeModel;
@@ -647,6 +762,18 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
             badge = online ? "online" : "offlineUnavailable";
         }
 
+        if (settings.AiModelTier is "auto" or "everyday" or "deep" or "complex")
+        {
+            string lookupTier = settings.AiModelTier == "auto" ? "deep" : settings.AiModelTier;
+            AiTierAvailability? matched =
+                tiers.FirstOrDefault(t => t.TierId == lookupTier && t.Unlocked && !string.IsNullOrWhiteSpace(t.ModelId)) ??
+                tiers.FirstOrDefault(t => t.TierId != "auto" && t.Unlocked && !string.IsNullOrWhiteSpace(t.ModelId));
+            if (matched is not null && !string.IsNullOrWhiteSpace(matched.ModelId))
+            {
+                activeModel = matched.ModelId;
+            }
+        }
+
         return new AiProviderStatusSnapshot(
             online,
             activeProvider,
@@ -656,7 +783,89 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
             ollamaModels,
             geminiSecret,
             openAiSecret,
-            badge);
+            badge,
+            settings.AiModelTier,
+            detectedCloudModels,
+            tiers);
+    }
+
+    private async Task<(bool LiveOk, IReadOnlyList<string> Models)> GetOrProbeCloudModelsAsync(
+        string providerId,
+        string keyHint,
+        string baseUrl,
+        HostSettingsSnapshot settings,
+        string? geminiKey,
+        string? openAiKey,
+        bool forceRefresh,
+        CancellationToken cancellationToken)
+    {
+        string cacheKey = $"{providerId}|{keyHint}|{baseUrl}";
+        if (!forceRefresh &&
+            _cloudModelsCache.TryGetValue(cacheKey, out var cached) &&
+            (DateTimeOffset.UtcNow - cached.FetchedAt) < TimeSpan.FromMinutes(5))
+        {
+            return (cached.LiveOk, cached.Models);
+        }
+
+        (bool liveOk, IReadOnlyList<string> models) = await _router
+            .ProbeLiveCloudModelsAsync(providerId, settings, geminiKey, openAiKey, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (liveOk)
+        {
+            _cloudModelsCache[cacheKey] = (DateTimeOffset.UtcNow, true, models);
+        }
+
+        return (liveOk, models);
+    }
+
+    private void ClearProviderCache(string providerId)
+    {
+        string prefix = $"{providerId}|";
+        foreach (string key in _cloudModelsCache.Keys.ToArray())
+        {
+            if (key.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                _ = _cloudModelsCache.TryRemove(key, out _);
+            }
+        }
+    }
+
+    private IReadOnlyList<AiTierAvailability> ResolveTiersFromCache(
+        HostSettingsSnapshot settings,
+        bool isOfflineFallback,
+        string? geminiKey,
+        string? openAiKey)
+    {
+        string cloudId = isOfflineFallback ? "ollama" : settings.AiActiveCloudProvider;
+        (bool gemOk, IReadOnlyList<string> gemModels) = FindLatestCachedModels("gemini");
+        (bool oaOk, IReadOnlyList<string> oaModels) = FindLatestCachedModels("openaiCompat");
+
+        return AiTierResolver.ResolveTiersForProvider(
+            cloudId,
+            settings,
+            geminiHasKey: !string.IsNullOrWhiteSpace(geminiKey),
+            geminiLiveOk: gemOk,
+            liveGeminiModels: gemModels,
+            openAiHasKey: !string.IsNullOrWhiteSpace(openAiKey),
+            openAiLiveOk: oaOk,
+            liveOpenAiModels: oaModels,
+            _cachedOllamaRunning,
+            _cachedOllamaModels);
+    }
+
+    private (bool LiveOk, IReadOnlyList<string> Models) FindLatestCachedModels(string providerId)
+    {
+        string prefix = $"{providerId}|";
+        foreach (KeyValuePair<string, (DateTimeOffset FetchedAt, bool LiveOk, IReadOnlyList<string> Models)> pair in _cloudModelsCache)
+        {
+            if (pair.Key.StartsWith(prefix, StringComparison.Ordinal) && pair.Value.LiveOk)
+            {
+                return (true, pair.Value.Models);
+            }
+        }
+
+        return (false, []);
     }
 
     private void OnRouterConnectivityChanged(object? sender, EventArgs e) =>

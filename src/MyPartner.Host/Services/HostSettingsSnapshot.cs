@@ -79,6 +79,8 @@ internal sealed record HostSettingsSnapshot
     public int AiMaxOutputTokens { get; init; } = 4096;
     public string AiSystemPersona { get; init; } = "default";
     public string AiCustomSystemPrompt { get; init; } = string.Empty;
+    public string AiModelTier { get; init; } = "auto";
+    public string AiStudioTheme { get; init; } = "light";
     public string AiStudioBackdrop { get; init; } = "acrylic";
     public int AiStudioOpacityPercent { get; init; } = 24;
     public int AiStudioTextOpacityPercent { get; init; } = 90;
@@ -168,6 +170,8 @@ internal sealed record HostSettingsSnapshot
             AiMaxOutputTokens = ReadClampedInt(raw, "aiMaxOutputTokens", d.AiMaxOutputTokens, 512, 8192),
             AiSystemPersona = ReadEnumString(raw, "aiSystemPersona", d.AiSystemPersona, "default", "concise", "tutor", "coder", "academic", "japanese"),
             AiCustomSystemPrompt = ReadOptionalBoundedString(raw, "aiCustomSystemPrompt", 2000),
+            AiModelTier = ReadEnumString(raw, "aiModelTier", d.AiModelTier, "auto", "everyday", "deep", "complex", "custom"),
+            AiStudioTheme = ReadEnumString(raw, "aiStudioTheme", d.AiStudioTheme, "light", "dark"),
             AiStudioBackdrop = ReadEnumString(raw, "aiStudioBackdrop", d.AiStudioBackdrop, "acrylic", "mica", "clear"),
             AiStudioOpacityPercent = ReadClampedInt(raw, "aiStudioOpacityPercent", d.AiStudioOpacityPercent, 0, 100),
             AiStudioTextOpacityPercent = ReadClampedInt(raw, "aiStudioTextOpacityPercent", d.AiStudioTextOpacityPercent, 15, 100),

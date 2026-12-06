@@ -186,40 +186,65 @@ internal sealed class GeminiAiProvider : IAiProvider, IDisposable
 
     public async Task<IReadOnlyList<string>> ListModelsAsync(string? apiKey, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(apiKey))
+        (bool liveOk, IReadOnlyList<string> live) = await ListLiveModelsAsync(apiKey, cancellationToken).ConfigureAwait(false);
+        if (!liveOk)
         {
             return DefaultPresetModels;
         }
 
+        HashSet<string> discovered = new(StringComparer.OrdinalIgnoreCase);
+        List<string> ordered = [];
+        foreach (string preset in DefaultPresetModels)
+        {
+            if (discovered.Add(preset))
+            {
+                ordered.Add(preset);
+            }
+        }
+
+        foreach (string clean in live)
+        {
+            if (discovered.Add(clean))
+            {
+                ordered.Add(clean);
+            }
+        }
+
+        return ordered;
+    }
+
+    public async Task<(bool LiveOk, IReadOnlyList<string> Models)> ListLiveModelsAsync(
+        string? apiKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            return (false, []);
+        }
+
         using var req = new HttpRequestMessage(HttpMethod.Get, ApiBase);
         req.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey.Trim());
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(3500));
 
         try
         {
-            using HttpResponseMessage res = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage res = await _http.SendAsync(req, timeoutCts.Token).ConfigureAwait(false);
             if (!res.IsSuccessStatusCode)
             {
-                return DefaultPresetModels;
+                return (false, []);
             }
 
-            string json = await res.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            string json = await res.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
             using JsonDocument doc = JsonDocument.Parse(json);
             if (!doc.RootElement.TryGetProperty("models", out JsonElement modelsEl) ||
                 modelsEl.ValueKind != JsonValueKind.Array)
             {
-                return DefaultPresetModels;
+                return (false, []);
             }
 
             HashSet<string> discovered = new(StringComparer.OrdinalIgnoreCase);
-            List<string> ordered = [];
-            foreach (string preset in DefaultPresetModels)
-            {
-                if (discovered.Add(preset))
-                {
-                    ordered.Add(preset);
-                }
-            }
-
+            List<string> results = [];
             foreach (JsonElement modelEl in modelsEl.EnumerateArray())
             {
                 string? name = modelEl.TryGetProperty("name", out JsonElement nEl) && nEl.ValueKind == JsonValueKind.String
@@ -257,15 +282,15 @@ internal sealed class GeminiAiProvider : IAiProvider, IDisposable
                     !clean.Contains("aqa", StringComparison.OrdinalIgnoreCase) &&
                     discovered.Add(clean))
                 {
-                    ordered.Add(clean);
+                    results.Add(clean);
                 }
             }
 
-            return ordered;
+            return (true, results);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
-            return DefaultPresetModels;
+            return (false, []);
         }
     }
 

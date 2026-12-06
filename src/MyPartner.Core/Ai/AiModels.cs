@@ -67,6 +67,18 @@ public sealed record AiProviderSecretInfo(
     string KeyHint);
 
 /// <summary>
+/// Availability status for a capability-tiered AI mode based on the user's configured provider,
+/// subscription/API key models, or locally installed Ollama models.
+/// </summary>
+public sealed record AiTierAvailability(
+    string TierId,
+    string ModelId,
+    string DisplayModel,
+    string ProviderId,
+    bool Unlocked,
+    string? LockReason = null);
+
+/// <summary>
 /// Live AI routing and provider availability snapshot pushed to UI surfaces.
 /// </summary>
 public sealed record AiProviderStatusSnapshot(
@@ -78,7 +90,10 @@ public sealed record AiProviderStatusSnapshot(
     IReadOnlyList<string> OllamaModels,
     AiProviderSecretInfo GeminiSecret,
     AiProviderSecretInfo OpenAiSecret,
-    string StateBadge);
+    string StateBadge,
+    string ActiveTier = "auto",
+    IReadOnlyList<string>? DetectedCloudModels = null,
+    IReadOnlyList<AiTierAvailability>? Tiers = null);
 
 /// <summary>
 /// Metadata and RAM token returned by Screen-Snip Vision capture.

@@ -534,6 +534,7 @@ public partial class App : WpfApplication
         {
             Topmost = _currentSettings.AiStudioTopmost,
         };
+        studioWindow.ApplyTheme(_currentSettings.AiStudioTheme);
         studioWindow.ApplyBackdrop(_currentSettings.AiStudioBackdrop);
         studioWindow.Closed += (_, _) =>
         {
@@ -610,6 +611,7 @@ public partial class App : WpfApplication
         _notificationBridgeService?.UpdateSettings(settings);
         _schedulerService?.UpdateSettings(settings);
         _schedulerService?.SetVisibilityFlags(_fullscreenDetector?.IsFullscreen == true, _isManuallyHidden);
+        _aiStudioWindow?.ApplyTheme(settings.AiStudioTheme);
         _aiStudioWindow?.ApplyBackdrop(settings.AiStudioBackdrop);
         if (_aiStudioWindow is not null && _aiStudioWindow.Topmost != settings.AiStudioTopmost)
         {
@@ -947,6 +949,16 @@ public partial class App : WpfApplication
             {
                 using var doc = System.Text.Json.JsonDocument.Parse($"\"{stringValue}\"");
                 await settingsRepository.SetAsync("aiStudioBackdrop", doc.RootElement.Clone(), cancellationToken).ConfigureAwait(false);
+                HostSessionCoordinator? coord = getCoordinator();
+                if (coord is not null)
+                {
+                    _ = await coord.LoadSettingsAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+            else if (action == "setTheme" && stringValue is "light" or "dark")
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse($"\"{stringValue}\"");
+                await settingsRepository.SetAsync("aiStudioTheme", doc.RootElement.Clone(), cancellationToken).ConfigureAwait(false);
                 HostSessionCoordinator? coord = getCoordinator();
                 if (coord is not null)
                 {

@@ -10,12 +10,13 @@ import {
   Square,
 } from 'lucide-react';
 import { hostBridge } from '../bridge/hostBridge';
-import type { AiSnipCaptureResult, AiTranslateTone } from '../bridge/types';
+import type { AiSnipCaptureResult, AiStudioTheme, AiTranslateTone } from '../bridge/types';
 import { SafeMarkdownView } from '../components/ai/SafeMarkdownView';
 import { WorldLanguagePicker } from '../components/ai/WorldLanguagePicker';
 import { TRANSLATE_TONES } from '../i18n/aiLanguages';
 
 export interface TranslatorStudioViewProps {
+  surfaceTheme: AiStudioTheme;
   defaultTargetLanguage: string;
   defaultTone: AiTranslateTone;
   initialText?: string;
@@ -23,11 +24,13 @@ export interface TranslatorStudioViewProps {
 }
 
 export function TranslatorStudioView({
+  surfaceTheme,
   defaultTargetLanguage,
   defaultTone,
   initialText,
   onSendToDocument,
 }: TranslatorStudioViewProps) {
+  const isLight = surfaceTheme === 'light';
   const [sourceLang, setSourceLang] = useState('Auto-Detect');
   const [targetLang, setTargetLang] = useState(defaultTargetLanguage || 'Indonesian');
   const [tone, setTone] = useState<AiTranslateTone>(defaultTone || 'natural');
@@ -124,9 +127,10 @@ export function TranslatorStudioView({
   return (
     <div className="h-full flex flex-col gap-3 min-h-0">
       {/* Toolbar */}
-      <div className="studio-pane rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="studio-card rounded-[20px] p-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <WorldLanguagePicker
+            surfaceTheme={surfaceTheme}
             value={sourceLang}
             onChange={setSourceLang}
             allowAutoDetect
@@ -136,11 +140,16 @@ export function TranslatorStudioView({
             type="button"
             aria-label="Swap languages"
             onClick={handleSwap}
-            className="rounded-lg border border-white/10 bg-white/[0.06] p-1.5 text-zinc-300 hover:bg-white/10 hover:text-white"
+            className={`rounded-full border p-1.5 transition-colors ${
+              isLight
+                ? 'border-black/10 bg-white/70 text-zinc-700 hover:bg-white'
+                : 'border-white/10 bg-white/[0.06] text-zinc-300 hover:bg-white/10 hover:text-white'
+            }`}
           >
             <ArrowLeftRight className="h-3.5 w-3.5" />
           </button>
           <WorldLanguagePicker
+            surfaceTheme={surfaceTheme}
             value={targetLang}
             onChange={setTargetLang}
             ariaLabel="Target language"
@@ -152,7 +161,11 @@ export function TranslatorStudioView({
             aria-label="Register or tone"
             value={tone}
             onChange={(e) => setTone(e.target.value as AiTranslateTone)}
-            className="rounded-lg border border-white/15 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none"
+            className={`rounded-full border px-2.5 py-1.5 text-xs focus:outline-none ${
+              isLight
+                ? 'border-black/10 bg-white/80 text-zinc-900'
+                : 'border-white/15 bg-zinc-900 text-zinc-100'
+            }`}
           >
             {TRANSLATE_TONES.map((t) => (
               <option key={t.id} value={t.id}>
@@ -165,10 +178,14 @@ export function TranslatorStudioView({
             type="button"
             aria-pressed={includeNuance}
             onClick={() => setIncludeNuance((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-xs font-medium ${
               includeNuance
-                ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
-                : 'border-white/10 bg-white/[0.06] text-zinc-300'
+                ? isLight
+                  ? 'border-sky-500/45 bg-sky-500/20 text-sky-900'
+                  : 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                : isLight
+                  ? 'border-black/10 bg-white/70 text-zinc-700'
+                  : 'border-white/10 bg-white/[0.06] text-zinc-300'
             }`}
           >
             <BookOpen className="h-3.5 w-3.5" />
@@ -178,9 +195,13 @@ export function TranslatorStudioView({
           <button
             type="button"
             onClick={() => void handleSnip()}
-            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.06] px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-white/10"
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-xs ${
+              isLight
+                ? 'border-black/10 bg-white/70 text-zinc-800 hover:bg-white'
+                : 'border-white/10 bg-white/[0.06] text-zinc-200 hover:bg-white/10'
+            }`}
           >
-            <Camera className="h-3.5 w-3.5 text-sky-300" />
+            <Camera className="h-3.5 w-3.5 text-sky-500" />
             <span>Snip Text</span>
           </button>
 
@@ -191,7 +212,7 @@ export function TranslatorStudioView({
                 void hostBridge.send('ai:cancelRequest', { requestId: streamingReqId }).catch(() => {});
                 setStreamingReqId(null);
               }}
-              className="inline-flex items-center gap-1 rounded-lg bg-rose-500/25 px-3 py-1.5 text-xs font-medium text-rose-200"
+              className="inline-flex items-center gap-1 rounded-full bg-rose-500/25 px-3 py-1.5 text-xs font-medium text-rose-500"
             >
               <Square className="h-3.5 w-3.5" />
               <span>Stop</span>
@@ -200,7 +221,7 @@ export function TranslatorStudioView({
             <button
               type="button"
               onClick={() => void handleTranslate()}
-              className="inline-flex items-center gap-1 rounded-lg bg-[#0A84FF] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1b8eff]"
+              className="inline-flex items-center gap-1 rounded-full bg-[#0A84FF] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1b8eff]"
             >
               <Languages className="h-3.5 w-3.5" />
               <span>Translate</span>
@@ -209,15 +230,15 @@ export function TranslatorStudioView({
         </div>
       </div>
 
-      {/* Side-by-Side Panes */}
+      {/* Side-by-Side Frosted Cards */}
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="studio-pane rounded-2xl p-3 flex flex-col min-h-0">
-          <div className="flex items-center justify-between text-[11px] text-zinc-400 pb-2">
+        <div className="studio-card rounded-[20px] p-3 flex flex-col min-h-0">
+          <div className={`flex items-center justify-between text-[11px] pb-2 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
             <span>Source ({sourceLang})</span>
             <span>{sourceText.length} chars</span>
           </div>
           {snip?.previewDataUrl && (
-            <div className="mb-2 flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.04] p-1.5">
+            <div className={`mb-2 flex items-center justify-between rounded-lg border p-1.5 ${isLight ? 'border-black/10 bg-white/50' : 'border-white/10 bg-white/[0.04]'}`}>
               <img
                 src={snip.previewDataUrl}
                 alt="Snip to translate"
@@ -226,7 +247,7 @@ export function TranslatorStudioView({
               <button
                 type="button"
                 onClick={() => setSnip(null)}
-                className="text-[11px] text-zinc-400 hover:text-white px-2"
+                className="text-[11px] opacity-70 hover:opacity-100 px-2"
               >
                 Clear image
               </button>
@@ -236,12 +257,16 @@ export function TranslatorStudioView({
             value={sourceText}
             onChange={(e) => setSourceText(e.target.value)}
             placeholder="Paste Japanese, English, Indonesian, or any world language..."
-            className="flex-1 resize-none rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-400/70 focus:border-sky-400/60 focus:outline-none studio-scroll"
+            className={`flex-1 resize-none rounded-xl border p-3 text-xs leading-relaxed focus:border-sky-400/60 focus:outline-none studio-scroll ${
+              isLight
+                ? 'border-black/10 bg-white/55 text-zinc-900 placeholder:text-zinc-500'
+                : 'border-white/10 bg-white/[0.03] text-zinc-100 placeholder:text-zinc-400/70'
+            }`}
           />
         </div>
 
-        <div className="studio-pane rounded-2xl p-3 flex flex-col min-h-0">
-          <div className="flex items-center justify-between text-[11px] text-zinc-400 pb-2">
+        <div className="studio-card rounded-[20px] p-3 flex flex-col min-h-0">
+          <div className={`flex items-center justify-between text-[11px] pb-2 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
             <span>Target ({targetLang})</span>
             <div className="flex items-center gap-2">
               {translatedText.trim() && (
@@ -249,15 +274,15 @@ export function TranslatorStudioView({
                   <button
                     type="button"
                     onClick={handleCopy}
-                    className="inline-flex items-center gap-1 hover:text-white"
+                    className="inline-flex items-center gap-1 hover:opacity-100"
                   >
-                    {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                    {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
                     <span>{copied ? 'Copied' : 'Copy'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onSendToDocument(`Translation (${targetLang})`, translatedText)}
-                    className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200"
+                    className={`inline-flex items-center gap-1 ${isLight ? 'text-sky-700 hover:text-sky-900' : 'text-sky-300 hover:text-sky-200'}`}
                   >
                     <FileOutput className="h-3 w-3" />
                     <span>To Document Studio</span>
@@ -267,11 +292,15 @@ export function TranslatorStudioView({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto studio-scroll rounded-xl border border-white/10 bg-white/[0.02] p-3">
+          <div
+            className={`flex-1 min-h-0 overflow-y-auto studio-scroll rounded-xl border p-3 ${
+              isLight ? 'border-black/10 bg-white/45' : 'border-white/10 bg-white/[0.02]'
+            }`}
+          >
             {translatedText ? (
-              <SafeMarkdownView content={translatedText} />
+              <SafeMarkdownView surfaceTheme={surfaceTheme} content={translatedText} />
             ) : (
-              <p className="text-xs text-zinc-500">
+              <p className={`text-xs ${isLight ? 'text-zinc-500' : 'text-zinc-500'}`}>
                 Translated output and optional vocabulary/kanji breakdown appear here.
               </p>
             )}

@@ -2,12 +2,61 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+:root,
+[data-studio-theme='light'] {
+  color-scheme: light;
+  --studio-outer-alpha: 0.06;
+  --studio-bg-alpha: 0.34;
+  --studio-card-alpha: 0.38;
+  --studio-border-alpha: 0.42;
+  --studio-text-opacity: 0.96;
+
+  --studio-fg: #181a20;
+  --studio-fg-muted: rgba(24, 26, 32, 0.72);
+  --studio-fg-subtle: rgba(24, 26, 32, 0.52);
+
+  --studio-outer-rgb: 240, 242, 247;
+  --studio-surface-rgb: 248, 249, 252;
+  --studio-card-rgb: 255, 255, 255;
+  --studio-input-bg: rgba(255, 255, 255, 0.56);
+
+  --studio-rim-color: rgba(255, 255, 255, var(--studio-border-alpha));
+  --studio-specular-top: rgba(255, 255, 255, 0.72);
+  --studio-shadow-ambient: 0 20px 50px rgba(15, 23, 42, 0.14);
+  --studio-shadow-pill: 0 10px 28px rgba(15, 23, 42, 0.12);
+
+  --studio-active-pill-bg: #ffffff;
+  --studio-active-pill-fg: #111318;
+  --studio-scroll-thumb: rgba(17, 24, 39, 0.22);
+  --studio-scroll-thumb-hover: rgba(17, 24, 39, 0.38);
+}
+
+[data-studio-theme='dark'] {
   color-scheme: dark;
+  --studio-outer-alpha: 0.08;
   --studio-bg-alpha: 0.24;
-  --studio-pane-alpha: 0.16;
-  --studio-border-alpha: 0.1;
-  --studio-text-opacity: 0.9;
+  --studio-card-alpha: 0.18;
+  --studio-border-alpha: 0.14;
+  --studio-text-opacity: 0.92;
+
+  --studio-fg: #f4f4f6;
+  --studio-fg-muted: rgba(244, 244, 246, 0.72);
+  --studio-fg-subtle: rgba(244, 244, 246, 0.52);
+
+  --studio-outer-rgb: 10, 13, 20;
+  --studio-surface-rgb: 15, 19, 28;
+  --studio-card-rgb: 24, 29, 42;
+  --studio-input-bg: rgba(255, 255, 255, 0.06);
+
+  --studio-rim-color: rgba(255, 255, 255, var(--studio-border-alpha));
+  --studio-specular-top: rgba(255, 255, 255, 0.22);
+  --studio-shadow-ambient: 0 24px 60px rgba(0, 0, 0, 0.42);
+  --studio-shadow-pill: 0 12px 30px rgba(0, 0, 0, 0.35);
+
+  --studio-active-pill-bg: #ffffff;
+  --studio-active-pill-fg: #111318;
+  --studio-scroll-thumb: rgba(255, 255, 255, 0.22);
+  --studio-scroll-thumb-hover: rgba(255, 255, 255, 0.38);
 }
 
 html,
@@ -30,16 +79,42 @@ body,
     sans-serif;
 }
 
-/* Pure Windows DWM handles glass blur at hardware compositor level.
+/* Native Windows DWM handles compositor glass blur.
    ZERO backdrop-filter: blur() inside WebView2 containers so scrolling runs at 60-120fps. */
 .studio-shell {
-  background-color: rgba(11, 14, 21, var(--studio-bg-alpha));
-  border-color: rgba(255, 255, 255, var(--studio-border-alpha));
+  background-color: rgba(var(--studio-outer-rgb), var(--studio-outer-alpha));
+  color: var(--studio-fg);
+  border-color: var(--studio-rim-color);
+  transition: background-color 140ms ease-out, color 140ms ease-out;
 }
 
+.studio-pill {
+  background-color: rgba(var(--studio-surface-rgb), var(--studio-bg-alpha));
+  border: 1px solid var(--studio-rim-color);
+  box-shadow:
+    inset 0 1px 0 var(--studio-specular-top),
+    var(--studio-shadow-pill);
+}
+
+.studio-canvas {
+  background-color: rgba(var(--studio-surface-rgb), var(--studio-bg-alpha));
+  border: 1px solid var(--studio-rim-color);
+  box-shadow:
+    inset 0 1px 0 var(--studio-specular-top),
+    var(--studio-shadow-ambient);
+}
+
+.studio-card,
 .studio-pane {
-  background-color: rgba(15, 19, 28, var(--studio-pane-alpha));
-  border: 1px solid rgba(255, 255, 255, var(--studio-border-alpha));
+  background-color: rgba(var(--studio-card-rgb), var(--studio-card-alpha));
+  border: 1px solid var(--studio-rim-color);
+  box-shadow: inset 0 1px 0 var(--studio-specular-top);
+}
+
+.studio-active-pill {
+  background-color: var(--studio-active-pill-bg);
+  color: var(--studio-active-pill-fg);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
 }
 
 .studio-content-layer {
@@ -47,9 +122,13 @@ body,
   transition: opacity 120ms ease-out;
 }
 
+/* High-contrast elevated Obsidian Popover (matches Tier selector design, readable on any glass opacity) */
 .studio-popover {
-  background-color: rgba(15, 19, 28, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(20, 21, 24, 0.96);
+  color: #f4f4f6;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 22px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
 }
 
 .studio-scroll::-webkit-scrollbar {
@@ -62,10 +141,10 @@ body,
 }
 
 .studio-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--studio-scroll-thumb);
   border-radius: 9999px;
 }
 
 .studio-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.34);
+  background: var(--studio-scroll-thumb-hover);
 }

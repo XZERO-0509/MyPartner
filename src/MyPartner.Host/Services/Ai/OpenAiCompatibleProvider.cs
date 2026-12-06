@@ -152,13 +152,22 @@ internal sealed class OpenAiCompatibleProvider : IAiProvider, IDisposable
         string? apiKey,
         CancellationToken cancellationToken = default)
     {
+        (bool liveOk, IReadOnlyList<string> live) = await ListLiveModelsAsync(baseUrl, apiKey, cancellationToken).ConfigureAwait(false);
+        return liveOk && live.Count > 0 ? live : DefaultPresetModels;
+    }
+
+    public async Task<(bool LiveOk, IReadOnlyList<string> Models)> ListLiveModelsAsync(
+        string? baseUrl,
+        string? apiKey,
+        CancellationToken cancellationToken = default)
+    {
         AiEndpointValidationResult endpointCheck = _skipDnsCheckForMock
             ? AiEndpointValidator.ValidateOpenAiBaseUrl(baseUrl)
             : await AiEndpointValidator.ValidateOpenAiBaseUrlWithDnsAsync(baseUrl, cancellationToken).ConfigureAwait(false);
 
         if (!endpointCheck.IsValid || endpointCheck.NormalizedUri is null)
         {
-            return DefaultPresetModels;
+            return (false, []);
         }
 
         string url = $"{endpointCheck.NormalizedUri.AbsoluteUri.TrimEnd('/')}/models";
@@ -168,20 +177,23 @@ internal sealed class OpenAiCompatibleProvider : IAiProvider, IDisposable
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
         }
 
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(3500));
+
         try
         {
-            using HttpResponseMessage res = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage res = await _http.SendAsync(req, timeoutCts.Token).ConfigureAwait(false);
             if (!res.IsSuccessStatusCode)
             {
-                return DefaultPresetModels;
+                return (false, []);
             }
 
-            string json = await res.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            string json = await res.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
             using JsonDocument doc = JsonDocument.Parse(json);
             if (!doc.RootElement.TryGetProperty("data", out JsonElement dataEl) ||
                 dataEl.ValueKind != JsonValueKind.Array)
             {
-                return DefaultPresetModels;
+                return (false, []);
             }
 
             HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
@@ -199,11 +211,11 @@ internal sealed class OpenAiCompatibleProvider : IAiProvider, IDisposable
                 }
             }
 
-            return results.Count > 0 ? results : DefaultPresetModels;
+            return (true, results);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
-            return DefaultPresetModels;
+            return (false, []);
         }
     }
 

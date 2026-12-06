@@ -1,23 +1,33 @@
-import { SlidersHorizontal, X } from 'lucide-react';
-import type { AiStudioBackdrop } from '../bridge/types';
+import { Moon, SlidersHorizontal, Sun, X } from 'lucide-react';
+import type { AiStudioBackdrop, AiStudioTheme } from '../bridge/types';
 
 export interface GlassAppearancePopoverProps {
+  theme: AiStudioTheme;
   windowOpacityPercent: number;
   textOpacityPercent: number;
   backdrop: AiStudioBackdrop;
   stealthMode: boolean;
+  onThemeChange: (theme: AiStudioTheme) => void;
   onWindowOpacityChange: (percent: number) => void;
   onTextOpacityChange: (percent: number) => void;
   onBackdropChange: (backdrop: AiStudioBackdrop) => void;
-  onApplyPreset: (windowOpacity: number, textOpacity: number, backdrop: AiStudioBackdrop, stealth: boolean) => void;
+  onApplyPreset: (
+    windowOpacity: number,
+    textOpacity: number,
+    backdrop: AiStudioBackdrop,
+    stealth: boolean,
+    nextTheme?: AiStudioTheme,
+  ) => void;
   onClose: () => void;
 }
 
 export function GlassAppearancePopover({
+  theme,
   windowOpacityPercent,
   textOpacityPercent,
   backdrop,
   stealthMode,
+  onThemeChange,
   onWindowOpacityChange,
   onTextOpacityChange,
   onBackdropChange,
@@ -28,7 +38,7 @@ export function GlassAppearancePopover({
     <div
       role="dialog"
       aria-label="Glass and Opacity Settings"
-      className="studio-popover absolute right-3 top-12 z-50 w-72 rounded-2xl p-3.5 shadow-2xl space-y-3 text-xs text-zinc-100"
+      className="studio-popover absolute right-4 top-16 z-50 w-72 p-3.5 space-y-3 text-xs text-zinc-100"
     >
       <div className="flex items-center justify-between">
         <div className="inline-flex items-center gap-1.5 font-semibold text-white">
@@ -42,6 +52,34 @@ export function GlassAppearancePopover({
           className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
         >
           <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Glass Polarity (Light / Dark) */}
+      <div className="grid grid-cols-2 gap-1">
+        <button
+          type="button"
+          onClick={() => onThemeChange('light')}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-lg border py-1.5 text-[11px] font-medium transition-colors ${
+            theme === 'light'
+              ? 'border-sky-400/60 bg-white text-zinc-900'
+              : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10'
+          }`}
+        >
+          <Sun className="h-3.5 w-3.5" />
+          <span>Light Glass</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onThemeChange('dark')}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-lg border py-1.5 text-[11px] font-medium transition-colors ${
+            theme === 'dark'
+              ? 'border-sky-400/60 bg-sky-500/20 text-white'
+              : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10'
+          }`}
+        >
+          <Moon className="h-3.5 w-3.5" />
+          <span>Dark Glass</span>
         </button>
       </div>
 
@@ -108,13 +146,13 @@ export function GlassAppearancePopover({
         </div>
       </div>
 
-      {/* Quick Presets including Stealth */}
+      {/* Quick Presets */}
       <div className="space-y-1.5 pt-1 border-t border-white/10">
-        <div className="text-[11px] text-zinc-400">Quick Glass Presets</div>
+        <div className="text-[11px] text-zinc-400">Quick Presets</div>
         <div className="grid grid-cols-3 gap-1">
           <button
             type="button"
-            onClick={() => onApplyPreset(8, 45, 'clear', true)}
+            onClick={() => onApplyPreset(8, 45, 'clear', true, theme)}
             className={`rounded-lg border px-1.5 py-1.5 text-[10.5px] font-medium ${
               stealthMode
                 ? 'border-amber-400/50 bg-amber-500/15 text-amber-100'
@@ -125,17 +163,17 @@ export function GlassAppearancePopover({
           </button>
           <button
             type="button"
-            onClick={() => onApplyPreset(24, 90, 'acrylic', false)}
+            onClick={() => onApplyPreset(34, 96, 'acrylic', false, 'light')}
             className="rounded-lg border border-white/10 bg-white/[0.04] px-1.5 py-1.5 text-[10.5px] font-medium text-zinc-300 hover:bg-white/10"
           >
-            Frosted
+            Vision
           </button>
           <button
             type="button"
-            onClick={() => onApplyPreset(70, 100, 'mica', false)}
+            onClick={() => onApplyPreset(24, 92, 'acrylic', false, 'dark')}
             className="rounded-lg border border-white/10 bg-white/[0.04] px-1.5 py-1.5 text-[10.5px] font-medium text-zinc-300 hover:bg-white/10"
           >
-            Focused
+            Smoked
           </button>
         </div>
       </div>

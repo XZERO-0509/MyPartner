@@ -1,15 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Camera,
   Check,
   Edit2,
   FileOutput,
+  FileText,
   Globe,
   History,
+  Languages,
   MessageSquarePlus,
   Pin,
   PinOff,
   Send,
+  SlidersHorizontal,
+  Sparkles,
   Square,
   Trash2,
   X,
@@ -17,13 +21,21 @@ import {
 import { hostBridge } from '../bridge/hostBridge';
 import type {
   AiMessageRecord,
+  AiModelTier,
   AiProviderStatusSnapshot,
   AiSessionSummary,
   AiSnipCaptureResult,
+  AiStudioTheme,
+  AiStudioView,
 } from '../bridge/types';
 import { SafeMarkdownView } from '../components/ai/SafeMarkdownView';
 
 export interface ChatResearchViewProps {
+  surfaceTheme: AiStudioTheme;
+  activeTier: AiModelTier;
+  activeModelDisplay: string;
+  activeProviderLabel: string;
+  reasoningLabel: string;
   sessions: AiSessionSummary[];
   activeSessionId: string | null;
   messages: AiMessageRecord[];
@@ -33,6 +45,12 @@ export interface ChatResearchViewProps {
   privacyMode: boolean;
   stealthMode: boolean;
   aiStatus: AiProviderStatusSnapshot | null;
+  historyOpen: boolean;
+  snipTriggerCount: number;
+  onToggleHistory: () => void;
+  onOpenCapabilities: () => void;
+  onOpenGlass: () => void;
+  onSwitchView: (view: AiStudioView) => void;
   onSelectSession: (sessionId: string) => void;
   onNewSession: () => void;
   onDeleteSession: (sessionId: string) => void;
@@ -43,6 +61,11 @@ export interface ChatResearchViewProps {
 }
 
 export function ChatResearchView({
+  surfaceTheme,
+  activeTier,
+  activeModelDisplay,
+  activeProviderLabel,
+  reasoningLabel,
   sessions,
   activeSessionId,
   messages,
@@ -52,6 +75,12 @@ export function ChatResearchView({
   privacyMode,
   stealthMode,
   aiStatus,
+  historyOpen,
+  snipTriggerCount,
+  onToggleHistory,
+  onOpenCapabilities,
+  onOpenGlass,
+  onSwitchView,
   onSelectSession,
   onNewSession,
   onDeleteSession,
@@ -60,7 +89,7 @@ export function ChatResearchView({
   onCancelStream,
   onSendToDocument,
 }: ChatResearchViewProps) {
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const isLight = surfaceTheme === 'light';
   const [promptInput, setPromptInput] = useState('');
   const [webSearch, setWebSearch] = useState(false);
   const [pendingSnip, setPendingSnip] = useState<AiSnipCaptureResult | null>(null);
@@ -77,6 +106,12 @@ export function ChatResearchView({
       // Ignore capture errors cleanly.
     }
   };
+
+  useEffect(() => {
+    if (snipTriggerCount > 0) {
+      void handleCaptureSnip();
+    }
+  }, [snipTriggerCount]);
 
   const handleSend = () => {
     const trimmed = promptInput.trim();
@@ -102,25 +137,33 @@ export function ChatResearchView({
     setRenameDraft('');
   };
 
+  const unlockedTiersCount = aiStatus?.tiers?.filter((t) => t.tierId !== 'auto' && t.unlocked).length ?? 0;
+
   return (
     <div className="flex h-full min-h-0 gap-2.5">
-      {/* Collapsible Session History Drawer */}
+      {/* Collapsible Glass Session History Drawer */}
       {historyOpen && (
-        <aside className="studio-pane w-56 shrink-0 rounded-2xl p-2.5 flex flex-col min-h-0">
+        <aside className="studio-card w-56 shrink-0 rounded-[20px] p-2.5 flex flex-col min-h-0">
           <div className="flex items-center justify-between gap-1.5">
             <button
               type="button"
               onClick={onNewSession}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/15 transition-colors"
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                isLight
+                  ? 'bg-black/[0.06] text-zinc-900 hover:bg-black/10'
+                  : 'bg-white/10 text-white hover:bg-white/15'
+              }`}
             >
-              <MessageSquarePlus className="h-3.5 w-3.5 text-sky-400" />
+              <MessageSquarePlus className="h-3.5 w-3.5 text-sky-500" />
               <span>New Chat</span>
             </button>
             <button
               type="button"
               aria-label="Close history"
-              onClick={() => setHistoryOpen(false)}
-              className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+              onClick={onToggleHistory}
+              className={`rounded-lg p-1.5 ${
+                isLight ? 'text-zinc-600 hover:bg-black/10' : 'text-zinc-400 hover:bg-white/10 hover:text-white'
+              }`}
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -135,8 +178,12 @@ export function ChatResearchView({
                   key={session.id}
                   className={`group rounded-xl px-2.5 py-1.5 text-xs transition-colors border ${
                     active
-                      ? 'border-sky-400/35 bg-sky-500/15 text-white'
-                      : 'border-transparent hover:bg-white/[0.06] text-zinc-300'
+                      ? isLight
+                        ? 'border-sky-500/35 bg-sky-500/15 text-zinc-950'
+                        : 'border-sky-400/35 bg-sky-500/15 text-white'
+                      : isLight
+                        ? 'border-transparent hover:bg-black/[0.05] text-zinc-800'
+                        : 'border-transparent hover:bg-white/[0.06] text-zinc-300'
                   }`}
                 >
                   {renamingId === session.id ? (
@@ -152,13 +199,15 @@ export function ChatResearchView({
                             setRenamingId(null);
                           }
                         }}
-                        className="flex-1 min-w-0 rounded bg-white/10 px-1.5 py-0.5 text-[11px] text-white border border-sky-400/50 focus:outline-none"
+                        className={`flex-1 min-w-0 rounded px-1.5 py-0.5 text-[11px] border border-sky-400/50 focus:outline-none ${
+                          isLight ? 'bg-white text-zinc-900' : 'bg-white/10 text-white'
+                        }`}
                       />
                       <button
                         type="button"
                         aria-label="Confirm rename"
                         onClick={() => commitRename(session.id)}
-                        className="p-0.5 text-emerald-300"
+                        className="p-0.5 text-emerald-500"
                       >
                         <Check className="h-3 w-3" />
                       </button>
@@ -177,10 +226,10 @@ export function ChatResearchView({
                           type="button"
                           aria-label={session.pinned ? 'Unpin session' : 'Pin session'}
                           onClick={() => onRenameSession(session.id, undefined, !session.pinned)}
-                          className="rounded p-1 hover:bg-white/10"
+                          className="rounded p-1 hover:bg-black/10"
                         >
                           {session.pinned ? (
-                            <Pin className="h-3 w-3 text-sky-300" />
+                            <Pin className="h-3 w-3 text-sky-500" />
                           ) : (
                             <PinOff className="h-3 w-3" />
                           )}
@@ -192,7 +241,7 @@ export function ChatResearchView({
                             setRenamingId(session.id);
                             setRenameDraft(session.title);
                           }}
-                          className="rounded p-1 hover:bg-white/10"
+                          className="rounded p-1 hover:bg-black/10"
                         >
                           <Edit2 className="h-3 w-3" />
                         </button>
@@ -200,75 +249,230 @@ export function ChatResearchView({
                           type="button"
                           aria-label="Delete session"
                           onClick={() => onDeleteSession(session.id)}
-                          className="rounded p-1 hover:bg-rose-500/20 hover:text-rose-300"
+                          className="rounded p-1 hover:bg-rose-500/20 hover:text-rose-500"
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>
                       </div>
                     </div>
                   )}
-                  <div className="mt-0.5 text-[10px] text-zinc-400 truncate">
+                  <div className={`mt-0.5 text-[10px] truncate ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
                     {session.modelName}
                   </div>
                 </div>
               );
             })}
             {sessions.length === 0 && (
-              <p className="px-2 py-4 text-center text-[11px] text-zinc-400">
-                No saved conversations yet.
+              <p className={`px-2 py-4 text-center text-[11px] ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                Belum ada riwayat percakapan.
               </p>
             )}
           </div>
         </aside>
       )}
 
-      {/* Airy Glass Main Conversation Surface */}
-      <section className="studio-pane flex-1 min-w-0 rounded-2xl flex flex-col min-h-0 overflow-hidden">
-        {/* Compact Action Subbar */}
-        <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/[0.08]">
+      {/* Main Frosted Glass Chat & Bento Space */}
+      <section className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden gap-2.5">
+        {/* Compact Subbar */}
+        <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               aria-label="Toggle chat history"
-              onClick={() => setHistoryOpen((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition-colors ${
+              onClick={onToggleHistory}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
                 historyOpen
-                  ? 'bg-white/15 text-white'
-                  : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+                  ? 'studio-active-pill'
+                  : isLight
+                    ? 'bg-white/50 text-zinc-800 hover:bg-white/80'
+                    : 'bg-white/10 text-zinc-200 hover:bg-white/15'
               }`}
             >
-              <History className="h-3.5 w-3.5" />
+              <History className="h-3 w-3" />
               <span>History ({sessions.length})</span>
             </button>
             <button
               type="button"
               onClick={onNewSession}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-zinc-300 hover:bg-white/10 hover:text-white transition-colors"
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                isLight
+                  ? 'bg-white/50 text-zinc-800 hover:bg-white/80'
+                  : 'bg-white/10 text-zinc-200 hover:bg-white/15'
+              }`}
             >
-              <MessageSquarePlus className="h-3.5 w-3.5 text-sky-400" />
+              <MessageSquarePlus className="h-3 w-3 text-sky-500" />
               <span>New</span>
             </button>
           </div>
 
           {stealthMode && (
-            <span className="text-[10px] tracking-wide uppercase text-zinc-400">
+            <span
+              className={`text-[10px] tracking-wide uppercase ${
+                isLight ? 'text-zinc-600' : 'text-zinc-400'
+              }`}
+            >
               Stealth Glass
             </span>
           )}
         </div>
 
-        {/* Messages */}
-        <div className="flex-1 min-h-0 overflow-y-auto studio-scroll p-3.5 space-y-3.5">
+        {/* Scrollable Messages OR VisionOS Bento Dashboard */}
+        <div className="flex-1 min-h-0 overflow-y-auto studio-scroll pr-0.5 space-y-3">
           {messages.length === 0 && !streamingRequestId && (
-            <div className="h-full flex flex-col items-center justify-center text-center space-y-1.5 py-8">
-              <p className="text-xs font-medium text-zinc-200">
-                {stealthMode ? 'Ready for notes or quick lookup.' : 'Ask anything, enable Web Research, or Snip your screen.'}
-              </p>
-              <p className="text-[11px] text-zinc-400 max-w-md">
-                {stealthMode
-                  ? 'Glass & text opacity stay tuned cleanly above your active window.'
-                  : 'Click the model badge at top-left to switch Gemini / Pro / Neon / Ollama or adjust Thinking depth.'}
-              </p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1">
+              {/* Bento Card 1: AI Tier & Subscription Status */}
+              <button
+                type="button"
+                onClick={onOpenCapabilities}
+                className="studio-card rounded-[20px] p-3.5 text-left transition-colors hover:brightness-105 space-y-2"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold">
+                    <Sparkles className="h-3.5 w-3.5 text-sky-500" />
+                    <span>Tingkatan AI</span>
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                      isLight ? 'bg-black/[0.06] text-zinc-700' : 'bg-white/10 text-zinc-200'
+                    }`}
+                  >
+                    {activeTier === 'auto' ? 'Auto' : activeTier}
+                  </span>
+                </div>
+                <div>
+                  <div className="text-sm font-semibold truncate">{activeModelDisplay}</div>
+                  <div className={`text-[11px] mt-0.5 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
+                    {activeProviderLabel} · Penalaran {reasoningLabel}
+                  </div>
+                </div>
+                <div className={`text-[10.5px] ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                  {unlockedTiersCount > 0
+                    ? `${unlockedTiersCount}/3 tingkatan aktif di perangkat`
+                    : 'Klik untuk pilih model atau deteksi perangkat'}
+                </div>
+              </button>
+
+              {/* Bento Card 2: Quick Starter Prompts */}
+              <div className="studio-card rounded-[20px] p-3.5 space-y-2 md:col-span-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold">Mulai Cepat</span>
+                  <span className={`text-[10.5px] ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                    1-klik langsung kirim
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {[
+                    {
+                      label: 'Ringkas materi kuliah / catatan',
+                      prompt: 'Bantu ringkas topik berikut menjadi poin-poin inti yang mudah dipelajari:',
+                      web: false,
+                    },
+                    {
+                      label: 'Riset topik terbaru + sumber web',
+                      prompt: 'Cari informasi terbaru dan kredibel beserta ringkasan poin pentingnya tentang ',
+                      web: true,
+                    },
+                    {
+                      label: 'Review & debug kode',
+                      prompt: 'Analisis kode berikut, temukan potensi bug, dan berikan perbaikan bersih:\n```\n\n```',
+                      web: false,
+                    },
+                    {
+                      label: 'Latihan percakapan & kanji Jepang',
+                      prompt: 'Ajarkan frasa alami bahasa Jepang (lengkap dengan furigana & nuansa) untuk situasi: ',
+                      web: false,
+                    },
+                  ].map((starter) => (
+                    <button
+                      key={starter.label}
+                      type="button"
+                      onClick={() => {
+                        setPromptInput(starter.prompt);
+                        setWebSearch(starter.web);
+                      }}
+                      className={`rounded-xl border px-2.5 py-2 text-left text-[11px] font-medium transition-colors ${
+                        isLight
+                          ? 'border-black/10 bg-white/55 text-zinc-800 hover:bg-white/85'
+                          : 'border-white/10 bg-white/[0.04] text-zinc-200 hover:bg-white/[0.09]'
+                      }`}
+                    >
+                      {starter.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Bento Card 3: Quick Actions (Vision Snip, Translate, Document) */}
+              <div className="studio-card rounded-[20px] p-3.5 space-y-2 md:col-span-2">
+                <div className="text-[11px] font-semibold">Alat Studio</div>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCaptureSnip()}
+                    className={`rounded-xl border p-2.5 text-left transition-colors ${
+                      isLight
+                        ? 'border-black/10 bg-white/55 text-zinc-900 hover:bg-white/85'
+                        : 'border-white/10 bg-white/[0.05] text-zinc-100 hover:bg-white/[0.1]'
+                    }`}
+                  >
+                    <Camera className="h-4 w-4 text-sky-500 mb-1" />
+                    <div className="text-[11.5px] font-semibold">Screen Snip</div>
+                    <div className={`text-[10px] ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                      Baca layar / OCR
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSwitchView('translate')}
+                    className={`rounded-xl border p-2.5 text-left transition-colors ${
+                      isLight
+                        ? 'border-black/10 bg-white/55 text-zinc-900 hover:bg-white/85'
+                        : 'border-white/10 bg-white/[0.05] text-zinc-100 hover:bg-white/[0.1]'
+                    }`}
+                  >
+                    <Languages className="h-4 w-4 text-indigo-500 mb-1" />
+                    <div className="text-[11.5px] font-semibold">Translator</div>
+                    <div className={`text-[10px] ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                      Semua bahasa dunia
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSwitchView('document')}
+                    className={`rounded-xl border p-2.5 text-left transition-colors ${
+                      isLight
+                        ? 'border-black/10 bg-white/55 text-zinc-900 hover:bg-white/85'
+                        : 'border-white/10 bg-white/[0.05] text-zinc-100 hover:bg-white/[0.1]'
+                    }`}
+                  >
+                    <FileText className="h-4 w-4 text-emerald-500 mb-1" />
+                    <div className="text-[11.5px] font-semibold">Export Doc</div>
+                    <div className={`text-[10px] ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                      PDF / Word / Excel
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Bento Card 4: Glass & Stealth Controls */}
+              <button
+                type="button"
+                onClick={onOpenGlass}
+                className="studio-card rounded-[20px] p-3.5 text-left transition-colors hover:brightness-105 space-y-2"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-sky-500" />
+                    <span>Kaca &amp; Opacity</span>
+                  </span>
+                </div>
+                <div className="text-sm font-semibold">
+                  {isLight ? 'Light Glass' : 'Dark Glass'}
+                </div>
+                <div className={`text-[11px] ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
+                  Atur transparansi jendela, opasitas teks, atau Stealth Mode.
+                </div>
+              </button>
             </div>
           )}
 
@@ -282,14 +486,19 @@ export function ChatResearchView({
                 <div
                   className={`max-w-[90%] rounded-2xl px-3.5 py-2 border ${
                     isUser
-                      ? 'border-sky-400/25 bg-sky-500/15 text-white'
-                      : 'border-white/10 bg-white/[0.04] text-zinc-100'
+                      ? isLight
+                        ? 'border-sky-500/30 bg-sky-500/20 text-zinc-950'
+                        : 'border-sky-400/25 bg-sky-500/15 text-white'
+                      : isLight
+                        ? 'border-black/10 bg-white/65 text-zinc-900'
+                        : 'border-white/10 bg-white/[0.06] text-zinc-100'
                   }`}
                 >
                   {isUser ? (
                     <p className="whitespace-pre-wrap text-[12.5px]">{msg.content}</p>
                   ) : (
                     <SafeMarkdownView
+                      surfaceTheme={surfaceTheme}
                       content={msg.content}
                       citations={msg.citations}
                       proposedActions={msg.proposedActions}
@@ -299,7 +508,11 @@ export function ChatResearchView({
                 </div>
 
                 {!isUser && msg.content.trim() && (
-                  <div className="mt-1 flex items-center gap-2 text-[10px] text-zinc-400">
+                  <div
+                    className={`mt-1 flex items-center gap-2 text-[10px] ${
+                      isLight ? 'text-zinc-600' : 'text-zinc-400'
+                    }`}
+                  >
                     <span>
                       {msg.metadata?.usedOfflineFallback ? 'Auto-Offline · ' : ''}
                       {msg.metadata?.modelName || aiStatus?.activeModel || ''}
@@ -309,7 +522,9 @@ export function ChatResearchView({
                       onClick={() =>
                         onSendToDocument('Summary', msg.content, msg.citations)
                       }
-                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-sky-300 hover:bg-white/10"
+                      className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${
+                        isLight ? 'text-sky-700 hover:bg-black/10' : 'text-sky-300 hover:bg-white/10'
+                      }`}
                     >
                       <FileOutput className="h-3 w-3" />
                       <span>To Document</span>
@@ -322,8 +537,15 @@ export function ChatResearchView({
 
           {streamingRequestId && (
             <div className="flex flex-col items-start">
-              <div className="max-w-[90%] rounded-2xl border border-sky-400/25 bg-white/[0.04] px-3.5 py-2">
+              <div
+                className={`max-w-[90%] rounded-2xl border px-3.5 py-2 ${
+                  isLight
+                    ? 'border-sky-500/30 bg-white/70'
+                    : 'border-sky-400/25 bg-white/[0.06]'
+                }`}
+              >
                 <SafeMarkdownView
+                  surfaceTheme={surfaceTheme}
                   content={streamingText || 'Thinking...'}
                   webSearchDegraded={streamingWebDegraded}
                 />
@@ -332,17 +554,21 @@ export function ChatResearchView({
           )}
         </div>
 
-        {/* Light-Glass Composer */}
-        <div className="border-t border-white/[0.08] p-2.5 space-y-2">
+        {/* Floating Frosted Glass Composer */}
+        <div className="studio-card rounded-[20px] p-2.5 space-y-2 shrink-0">
           {pendingSnip?.previewDataUrl && (
-            <div className="flex items-center justify-between rounded-xl border border-white/15 bg-white/[0.05] px-2.5 py-1.5">
+            <div
+              className={`flex items-center justify-between rounded-xl border px-2.5 py-1.5 ${
+                isLight ? 'border-black/10 bg-white/60' : 'border-white/15 bg-white/[0.05]'
+              }`}
+            >
               <div className="flex items-center gap-2.5">
                 <img
                   src={pendingSnip.previewDataUrl}
                   alt="Attached screen snip"
                   className="h-9 w-14 rounded object-cover border border-white/15"
                 />
-                <span className="text-[11px] text-zinc-200">
+                <span className="text-[11px]">
                   Snip ({pendingSnip.width}×{pendingSnip.height}px)
                 </span>
               </div>
@@ -350,7 +576,7 @@ export function ChatResearchView({
                 type="button"
                 aria-label="Remove attached snip"
                 onClick={() => setPendingSnip(null)}
-                className="rounded-full p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                className="rounded-full p-1 opacity-70 hover:opacity-100"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -368,8 +594,12 @@ export function ChatResearchView({
                   handleSend();
                 }
               }}
-              placeholder="Write prompt or paste notes..."
-              className="flex-1 resize-none rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-400/70 focus:border-sky-400/60 focus:outline-none"
+              placeholder="Tulis prompt atau tempel catatan di sini..."
+              className={`flex-1 resize-none rounded-xl border px-3 py-2 text-xs focus:border-sky-400/60 focus:outline-none ${
+                isLight
+                  ? 'border-black/10 bg-white/55 text-zinc-900 placeholder:text-zinc-500'
+                  : 'border-white/12 bg-white/[0.05] text-zinc-100 placeholder:text-zinc-400/70'
+              }`}
             />
             <div className="flex items-center gap-1.5">
               <button
@@ -379,8 +609,12 @@ export function ChatResearchView({
                 title="Toggle Online Web Research (Gemini Grounding)"
                 className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-medium transition-colors ${
                   webSearch
-                    ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
-                    : 'border-white/15 bg-white/[0.05] text-zinc-300 hover:bg-white/10'
+                    ? isLight
+                      ? 'border-sky-500/45 bg-sky-500/20 text-sky-900'
+                      : 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                    : isLight
+                      ? 'border-black/10 bg-white/60 text-zinc-700 hover:bg-white'
+                      : 'border-white/15 bg-white/[0.05] text-zinc-300 hover:bg-white/10'
                 }`}
               >
                 <Globe className="h-3.5 w-3.5" />
@@ -390,16 +624,20 @@ export function ChatResearchView({
                 type="button"
                 onClick={() => void handleCaptureSnip()}
                 title="Attach Screen-Snip Vision"
-                className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/[0.05] px-2.5 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10"
+                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-medium transition-colors ${
+                  isLight
+                    ? 'border-black/10 bg-white/60 text-zinc-800 hover:bg-white'
+                    : 'border-white/15 bg-white/[0.05] text-zinc-200 hover:bg-white/10'
+                }`}
               >
-                <Camera className="h-3.5 w-3.5 text-sky-300" />
+                <Camera className="h-3.5 w-3.5 text-sky-500" />
                 <span>Snip</span>
               </button>
               {streamingRequestId ? (
                 <button
                   type="button"
                   onClick={onCancelStream}
-                  className="inline-flex items-center gap-1 rounded-xl bg-rose-500/25 px-3 py-2 text-xs font-medium text-rose-200 hover:bg-rose-500/35"
+                  className="inline-flex items-center gap-1 rounded-xl bg-rose-500/25 px-3 py-2 text-xs font-medium text-rose-500 hover:bg-rose-500/35"
                 >
                   <Square className="h-3.5 w-3.5" />
                   <span>Stop</span>
@@ -408,7 +646,7 @@ export function ChatResearchView({
                 <button
                   type="button"
                   onClick={handleSend}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#0A84FF]/85 px-3.5 py-2 text-xs font-medium text-white hover:bg-[#0A84FF]"
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#0A84FF] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#1b8eff]"
                 >
                   <Send className="h-3.5 w-3.5" />
                   <span>Send</span>

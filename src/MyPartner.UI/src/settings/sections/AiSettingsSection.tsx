@@ -4,9 +4,12 @@ import {
   Check,
   Copy,
   KeyRound,
+  Lock,
+  Moon,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Sun,
   Trash2,
 } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
@@ -14,6 +17,7 @@ import type {
   AiProviderStatusSnapshot,
   AiRoutingMode,
   AiStudioBackdrop,
+  AiStudioTheme,
   AiSystemPersona,
   AiThinkingLevel,
   AiTranslateTone,
@@ -522,6 +526,39 @@ export function AiSettingsSection({
 
       {/* AI Capabilities: Thinking, Temperature, Max Tokens, Persona */}
       <SettingCard title="AI Capabilities & Personality">
+        {aiStatus?.tiers && aiStatus.tiers.length > 0 && (
+          <div className="space-y-1.5 pb-2 border-b border-white/10">
+            <div className="text-xs font-medium text-zinc-200">
+              Detected AI Tiers on This Device / Subscription
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {aiStatus.tiers.map((tier) => (
+                <div
+                  key={tier.tierId}
+                  title={tier.lockReason ?? tier.displayModel}
+                  className={`rounded-xl border px-2.5 py-1.5 text-[11px] ${
+                    tier.unlocked
+                      ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100'
+                      : 'border-white/10 bg-zinc-950/60 text-zinc-500'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 font-semibold">
+                    <span className="capitalize">{tier.tierId}</span>
+                    {tier.unlocked ? (
+                      <Check className="h-3 w-3 text-emerald-400 shrink-0" />
+                    ) : (
+                      <Lock className="h-3 w-3 text-zinc-500 shrink-0" />
+                    )}
+                  </div>
+                  <div className="mt-0.5 truncate text-[10px] opacity-80">
+                    {tier.displayModel}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <div className="text-xs font-medium text-zinc-200 mb-1.5">Thinking / Reasoning Budget</div>
@@ -608,6 +645,35 @@ export function AiSettingsSection({
                 </option>
               ))}
             </select>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between pt-2 border-t border-white/10">
+          <div>
+            <div className="text-sm font-medium text-zinc-100">AI Studio Glass Surface Theme</div>
+            <div className="text-xs text-zinc-400">Luminous VisionOS bright glass (Light) or sleek dark glass (Dark).</div>
+          </div>
+          <div className="flex gap-1.5">
+            {(
+              [
+                { id: 'light', label: 'Light', Icon: Sun },
+                { id: 'dark', label: 'Dark', Icon: Moon },
+              ] as const
+            ).map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onUpdate('aiStudioTheme', id as AiStudioTheme)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium ${
+                  settings.aiStudioTheme === id
+                    ? 'border-sky-400/50 bg-sky-500/15 text-white'
+                    : 'border-white/10 bg-zinc-950 text-zinc-300'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+              </button>
+            ))}
           </div>
         </div>
 
