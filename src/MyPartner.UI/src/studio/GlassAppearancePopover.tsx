@@ -163,14 +163,14 @@ export function GlassAppearancePopover({
           </button>
           <button
             type="button"
-            onClick={() => onApplyPreset(34, 96, 'acrylic', false, 'light')}
+            onClick={() => onApplyPreset(34, 96, 'clear', false, 'light')}
             className="rounded-lg border border-white/10 bg-white/[0.04] px-1.5 py-1.5 text-[10.5px] font-medium text-zinc-300 hover:bg-white/10"
           >
             Vision
           </button>
           <button
             type="button"
-            onClick={() => onApplyPreset(24, 92, 'acrylic', false, 'dark')}
+            onClick={() => onApplyPreset(26, 92, 'clear', false, 'dark')}
             className="rounded-lg border border-white/10 bg-white/[0.04] px-1.5 py-1.5 text-[10.5px] font-medium text-zinc-300 hover:bg-white/10"
           >
             Smoked

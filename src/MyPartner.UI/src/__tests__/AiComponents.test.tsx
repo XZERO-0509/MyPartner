@@ -207,6 +207,7 @@ describe('Phase 2A AI Partner, Translator & Glassmorphism AI Studio UI', () => {
 
     render(<AiStudioApp />);
     expect(screen.getByText('AI Studio')).toBeTruthy();
+    expect(screen.getByTestId('ai-studio-root').getAttribute('data-studio-backdrop')).toBe('clear');
 
     // Light -> Dark spatial glass polarity switch
     fireEvent.click(screen.getByTestId('studio-theme-dark'));
@@ -221,9 +222,13 @@ describe('Phase 2A AI Partner, Translator & Glassmorphism AI Studio UI', () => {
       expect(screen.getByTestId('ai-tier-complex')).toBeTruthy();
     });
 
-    // Clicking a locked tier shows actionable lock reason instead of changing model
+    // Clicking a locked tier shows actionable lock reason and free API key onboarding button
     fireEvent.click(screen.getByTestId('ai-tier-complex'));
     expect(screen.getByText(/Model Pro\/Complex tidak tersedia/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Ambil API Key Gratis/i }));
+    expect(hostBridge.send).toHaveBeenCalledWith('app:openExternalLink', {
+      url: 'https://aistudio.google.com/apikey',
+    });
 
     // Selecting an unlocked tier updates both aiModelTier & provider model
     fireEvent.click(screen.getByTestId('ai-tier-everyday'));

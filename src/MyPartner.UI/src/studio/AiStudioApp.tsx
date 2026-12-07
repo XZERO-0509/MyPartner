@@ -249,7 +249,7 @@ export function AiStudioApp() {
       const restore = savedPreStealth ?? {
         windowOpacity: settings.aiStudioTheme === 'light' ? 34 : 24,
         textOpacity: 94,
-        backdrop: 'acrylic' as AiStudioBackdrop,
+        backdrop: 'clear' as AiStudioBackdrop,
         theme: settings.aiStudioTheme,
       };
       handleApplyGlassPreset(
@@ -366,7 +366,8 @@ export function AiStudioApp() {
 
   // Map 0..100% Window Opacity cleanly down to zero tint while keeping frosted readability adjustable
   const opacityFactor = Math.max(0, Math.min(1, settings.aiStudioOpacityPercent / 100));
-  const outerAlpha = Math.max(0, Math.min(0.28, opacityFactor * 0.16));
+  const isClearBackdrop = settings.aiStudioBackdrop === 'clear';
+  const outerAlpha = isClearBackdrop ? 0 : Math.max(0, Math.min(0.28, opacityFactor * 0.16));
   const bgAlpha = Math.max(0, Math.min(0.92, opacityFactor * (isLight ? 0.92 : 0.88)));
   const cardAlpha = Math.max(0, Math.min(0.84, opacityFactor * (isLight ? 0.84 : 0.62)));
   const borderAlpha = isLight
@@ -378,7 +379,10 @@ export function AiStudioApp() {
     <div
       data-testid="ai-studio-root"
       data-studio-theme={settings.aiStudioTheme}
-      className="studio-shell relative h-screen w-screen flex flex-col gap-2.5 p-3 select-none rounded-2xl border overflow-hidden"
+      data-studio-backdrop={settings.aiStudioBackdrop}
+      className={`studio-shell relative h-screen w-screen flex flex-col gap-2.5 p-3 select-none overflow-hidden ${
+        isClearBackdrop ? '' : 'rounded-2xl border'
+      }`}
       style={
         {
           '--studio-outer-alpha': outerAlpha.toFixed(2),

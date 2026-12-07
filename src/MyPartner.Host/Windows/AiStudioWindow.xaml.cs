@@ -16,7 +16,7 @@ namespace MyPartner.Host.Windows;
 internal partial class AiStudioWindow : Window
 {
     private WebViewBridgeHost? _bridgeHost;
-    private string _backdropMode = "acrylic";
+    private string _backdropMode = "clear";
     private string _themeMode = "light";
 
     public AiStudioWindow()
@@ -53,8 +53,8 @@ internal partial class AiStudioWindow : Window
         _backdropMode = mode?.ToLowerInvariant() switch
         {
             "mica" => "mica",
-            "clear" => "clear",
-            _ => "acrylic",
+            "acrylic" => "acrylic",
+            _ => "clear",
         };
 
         if (WindowHandle == 0)
@@ -62,13 +62,32 @@ internal partial class AiStudioWindow : Window
             return;
         }
 
+        // In floating "clear" mode, disable DWM rounded frame/border so no rectangular box frames the floating pills.
+        int cornerPref = _backdropMode == "clear"
+            ? Win32Interop.DWMWCP_DONOTROUND
+            : Win32Interop.DWMWCP_ROUND;
+        _ = Win32Interop.DwmSetWindowAttribute(
+            WindowHandle,
+            Win32Interop.DWMWA_WINDOW_CORNER_PREFERENCE,
+            ref cornerPref,
+            sizeof(int));
+
+        uint borderColor = _backdropMode == "clear"
+            ? Win32Interop.DWMWA_COLOR_NONE
+            : Win32Interop.DWMWA_COLOR_DEFAULT;
+        _ = Win32Interop.DwmSetWindowAttribute(
+            WindowHandle,
+            Win32Interop.DWMWA_BORDER_COLOR,
+            ref borderColor,
+            sizeof(uint));
+
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621))
         {
             int backdropType = _backdropMode switch
             {
                 "mica" => Win32Interop.DWMSBT_MAINWINDOW,
-                "clear" => Win32Interop.DWMSBT_NONE,
-                _ => Win32Interop.DWMSBT_TRANSIENTWINDOW,
+                "acrylic" => Win32Interop.DWMSBT_TRANSIENTWINDOW,
+                _ => Win32Interop.DWMSBT_NONE,
             };
             _ = Win32Interop.DwmSetWindowAttribute(
                 WindowHandle,
@@ -173,9 +192,6 @@ internal partial class AiStudioWindow : Window
         int darkMode = _themeMode == "dark" ? 1 : 0;
         _ = Win32Interop.DwmSetWindowAttribute(WindowHandle, Win32Interop.DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkMode, sizeof(int));
 
-        int roundCorner = Win32Interop.DWMWCP_ROUND;
-        _ = Win32Interop.DwmSetWindowAttribute(WindowHandle, Win32Interop.DWMWA_WINDOW_CORNER_PREFERENCE, ref roundCorner, sizeof(int));
-
         ApplyBackdrop(_backdropMode);
     }
 
@@ -190,18 +206,16 @@ internal partial class AiStudioWindow : Window
     {
         bool isClear = mode == "clear";
         bool isLight = theme == "light";
-        uint tintColor = isLight
-            ? (isClear ? 0x18F2F4F8u : 0x55EEF2F7u)
-            : (isClear ? 0x18101218u : 0x66101218u);
+        uint tintColor = isLight ? 0x55EEF2F7u : 0x66101218u;
 
         var accent = new Win32Interop.AccentPolicy
         {
             AccentState = isClear
-                ? Win32Interop.AccentState.ACCENT_ENABLE_TRANSPARENTGRADIENT
+                ? Win32Interop.AccentState.ACCENT_DISABLED
                 : Win32Interop.AccentState.ACCENT_ENABLE_ACRYLICBLURBEHIND,
-            AccentFlags = 2,
-            // ABGR tint (luminous frosted tint in Light glass, translucent charcoal in Dark glass)
-            GradientColor = tintColor,
+            AccentFlags = isClear ? 0u : 2u,
+            // Pure zero tint when clear so desktop/apps show through behind floating capsules with zero outer box.
+            GradientColor = isClear ? 0u : tintColor,
             AnimationId = 0,
         };
 

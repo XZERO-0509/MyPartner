@@ -2,6 +2,14 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.1.1.0] - 2026-12-07
+### Fixed & Improved
+- **True Floating Transparent Glass (Zero Outer Solid Box) (`AiStudioWindow.xaml`, `AiStudioWindow.xaml.cs`, `Win32Interop.cs`, `studio.css`, `AiStudioApp.tsx`, `GlassAppearancePopover.tsx`):**
+  - Switched default AI Studio backdrop from rectangular Windows `Acrylic` to floating `clear` (`DWMSBT_NONE` + `DWMWCP_DONOTROUND` + `DWMWA_COLOR_NONE` on Windows 11, and `ACCENT_DISABLED` with `0` tint on Windows 10), paired with `.studio-shell[data-studio-backdrop='clear']` transparency so only the floating glass capsules (`top bar`, `left rail`, `central canvas`, `bottom dock`) render over desktop/apps with zero solid outer box behind gaps.
+  - Tuned `.studio-popover` opacity to crisp elevated obsidian (`#16171a`) so dropdown text stays 100% legible over transparent glass.
+- **1-Click Free Gemini API Key Onboarding (`AiCapabilitiesPopover.tsx`, `AiSettingsSection.tsx`):**
+  - Added an **"Ambil API Key Gratis"** action directly in the locked tier prompt (inside `AiStudio`) opening Google AI Studio (`https://aistudio.google.com/apikey`), plus a **"Copy Free Key URL"** shortcut in `AiSettingsSection.tsx`, clarifying that no in-app Google sign-in is required to unlock Flash & 2.5 Pro tiers.
+
 ## [2.1.0.0] - 2026-12-06
 ### Added & Redesigned
 - **VisionOS Spatial Frosted Glass UI & Light/Dark Polarity (`AiStudioApp.tsx`, `studio.css`, `AiStudioWindow.xaml.cs`, `ChatResearchView.tsx`, `TranslatorStudioView.tsx`, `DocumentStudioView.tsx`):**

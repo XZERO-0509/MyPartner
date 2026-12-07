@@ -281,13 +281,34 @@ export function AiSettingsSection({
           <div>
             <div className="flex items-center justify-between text-xs text-zinc-300 mb-1">
               <span>API Key (DPAPI Encrypted)</span>
-              {geminiHasKey && (
-                <span className="inline-flex items-center gap-1 text-[10.5px] text-emerald-300">
-                  <ShieldCheck className="h-3 w-3" />
-                  Saved {geminiHint}
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {geminiHasKey && (
+                  <span className="inline-flex items-center gap-1 text-[10.5px] text-emerald-300">
+                    <ShieldCheck className="h-3 w-3" />
+                    Saved {geminiHint}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleCopyCommand('https://aistudio.google.com/apikey')}
+                  className="inline-flex items-center gap-1 text-[10.5px] text-sky-300 hover:text-sky-200"
+                >
+                  {copiedCmd === 'https://aistudio.google.com/apikey' ? (
+                    <Check className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  <span>
+                    {copiedCmd === 'https://aistudio.google.com/apikey'
+                      ? 'Copied AI Studio URL'
+                      : 'Copy Free Key URL'}
+                  </span>
+                </button>
+              </div>
             </div>
+            <p className="mb-1.5 text-[10.5px] text-zinc-400">
+              No Google sign-in needed inside app — a free Gemini Developer API key unlocks Flash &amp; 2.5 Pro tiers.
+            </p>
             <div className="flex items-center gap-1.5">
               <input
                 type="password"

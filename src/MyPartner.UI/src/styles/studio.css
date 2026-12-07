@@ -88,6 +88,11 @@ body,
   transition: background-color 140ms ease-out, color 140ms ease-out;
 }
 
+.studio-shell[data-studio-backdrop='clear'] {
+  background-color: transparent;
+  border-color: transparent;
+}
+
 .studio-pill {
   background-color: rgba(var(--studio-surface-rgb), var(--studio-bg-alpha));
   border: 1px solid var(--studio-rim-color);
@@ -124,11 +129,11 @@ body,
 
 /* High-contrast elevated Obsidian Popover (matches Tier selector design, readable on any glass opacity) */
 .studio-popover {
-  background-color: rgba(20, 21, 24, 0.96);
+  background-color: #16171a;
   color: #f4f4f6;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 22px;
-  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.65);
 }
 
 .studio-scroll::-webkit-scrollbar {

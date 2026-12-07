@@ -18,10 +18,11 @@
         <WindowChrome GlassFrameThickness="-1"
                       CaptionHeight="0"
                       ResizeBorderThickness="6"
-                      CornerRadius="12"
+                      CornerRadius="0"
                       UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
     <Grid Background="Transparent">
-        <wv2:WebView2 x:Name="StudioWebView" />
+        <wv2:WebView2 x:Name="StudioWebView"
+                      DefaultBackgroundColor="Transparent" />
     </Grid>
 </Window>

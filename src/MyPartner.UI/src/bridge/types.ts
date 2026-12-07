@@ -577,7 +577,7 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   aiCustomSystemPrompt: '',
   aiModelTier: 'auto',
   aiStudioTheme: 'light',
-  aiStudioBackdrop: 'acrylic',
+  aiStudioBackdrop: 'clear',
   aiStudioOpacityPercent: 24,
   aiStudioTextOpacityPercent: 90,
   aiStudioStealthMode: false,

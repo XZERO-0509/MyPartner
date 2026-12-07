@@ -85,6 +85,7 @@ internal static class Win32Interop
     internal const int DWMWCP_ROUND = 2;
     internal const int DWMWA_BORDER_COLOR = 34;
     internal const uint DWMWA_COLOR_NONE = 0xFFFFFFFE;
+    internal const uint DWMWA_COLOR_DEFAULT = 0xFFFFFFFF;
     internal const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     internal const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
     internal const int DWMSBT_AUTO = 0;

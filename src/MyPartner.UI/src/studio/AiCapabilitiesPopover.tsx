@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   Lock,
   RefreshCw,
   Settings,
@@ -274,7 +275,19 @@ export function AiCapabilitiesPopover({
             className="mx-1.5 mt-1.5 rounded-xl border border-amber-400/25 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-200 space-y-1.5"
           >
             <p className="leading-snug">{lockBanner}</p>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  void hostBridge
+                    .send('app:openExternalLink', { url: 'https://aistudio.google.com/apikey' })
+                    .catch(() => {})
+                }
+                className="inline-flex items-center gap-1 rounded-md bg-emerald-500/20 px-2 py-0.5 text-[10.5px] font-medium text-emerald-100 hover:bg-emerald-500/30"
+              >
+                <ExternalLink className="h-2.5 w-2.5" />
+                <span>Ambil API Key Gratis</span>
+              </button>
               <button
                 type="button"
                 onClick={() => void handleFetchModels()}

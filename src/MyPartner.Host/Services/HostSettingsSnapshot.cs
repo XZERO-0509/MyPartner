@@ -81,7 +81,7 @@ internal sealed record HostSettingsSnapshot
     public string AiCustomSystemPrompt { get; init; } = string.Empty;
     public string AiModelTier { get; init; } = "auto";
     public string AiStudioTheme { get; init; } = "light";
-    public string AiStudioBackdrop { get; init; } = "acrylic";
+    public string AiStudioBackdrop { get; init; } = "clear";
     public int AiStudioOpacityPercent { get; init; } = 24;
     public int AiStudioTextOpacityPercent { get; init; } = 90;
     public bool AiStudioStealthMode { get; init; }
