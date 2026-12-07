@@ -2,6 +2,14 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.1.3.0] - 2026-12-07
+### Fixed & Added
+- **Dynamic Island Keyboard Focus & Typing Fix Across All Tabs (`Win32Interop.cs`, `IslandWindow.xaml.cs`, `islandStore.ts`, `ExpandedCard.tsx`):**
+  - Fixed the bug where clicking `<input>` or `<textarea>` fields inside Dynamic Island tabs (**Notes**, **Mini Checklist**, **Agenda**, **Focus**, **Language Picker**) immediately blurred and lost keyboard focus when switching away from another foreground window.
+  - `IslandWindow.RequestFocus()` now clears `WS_EX_NOACTIVATE`, attaches thread input via `AttachThreadInput`, brings the host HWND to foreground, and focuses the WebView2 HWND directly via `Win32Interop.SetFocus(IslandWebView.Handle)` (without triggering WebView2 `MoveFocus(Programmatic)`), while `ExpandedCard` acquires focus eagerly in pointer-down/focus capture phases and syncs `hostFocusLost` cleanly on deactivation.
+- **Semi-Frosted Liquid Bubble Glass Texture Mode for AI Studio (`studio.css`, `AiStudioApp.tsx`, `GlassAppearancePopover.tsx`, `AiSettingsSection.tsx`, `HostSettingsSnapshot.cs`, `AiStudioWindow.xaml.cs`):**
+  - Added the new **`Bubble`** frosted glass texture mode (plus distinct satin **`Acrylic`** and soft atmospheric **`Mica`** textures) with multi-layered specular iridescence, glossy dome borders, and higher semi-opaque readability density (`0.42–0.94`) for users who prefer textured frosted glass over full transparency — still adhering strictly to zero CSS `backdrop-filter`.
+
 ## [2.1.2.0] - 2026-12-07
 ### Fixed
 - **True OS Per-Pixel Alpha Transparency via `WebView2CompositionControl` (`AiStudioWindow.xaml`, `AiStudioWindow.xaml.cs`, `WebViewBridgeHost.cs`, `studio.css`, `AiStudioApp.tsx`):**

@@ -700,11 +700,11 @@ export function AiSettingsSection({
 
         <div className="flex items-center justify-between pt-2 border-t border-white/10">
           <div>
-            <div className="text-sm font-medium text-zinc-100">AI Studio Window Backdrop</div>
-            <div className="text-xs text-zinc-400">Hardware-accelerated Windows DWM glass material (Acrylic, Mica, or Clear).</div>
+            <div className="text-sm font-medium text-zinc-100">AI Studio Glass Texture</div>
+            <div className="text-xs text-zinc-400">Floating clear glass, frosted liquid Bubble texture, Acrylic, or Mica.</div>
           </div>
           <div className="flex gap-1.5">
-            {(['acrylic', 'mica', 'clear'] as const).map((mat) => (
+            {(['clear', 'bubble', 'acrylic', 'mica'] as const).map((mat) => (
               <button
                 key={mat}
                 type="button"

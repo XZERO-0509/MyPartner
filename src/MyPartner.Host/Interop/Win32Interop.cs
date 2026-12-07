@@ -348,6 +348,9 @@ internal static class Win32Interop
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool CloseHandle(nint hObject);
 
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    internal static extern uint GetCurrentThreadId();
+
     [DllImport("user32.dll", ExactSpelling = true)]
     internal static extern nint GetForegroundWindow();
 
@@ -366,6 +369,17 @@ internal static class Win32Interop
     [DllImport("user32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool SetForegroundWindow(nint hWnd);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool BringWindowToTop(nint hWnd);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    internal static extern nint SetFocus(nint hWnd);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [MarshalAs(UnmanagedType.Bool)] bool fAttach);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     internal static extern uint GetWindowThreadProcessId(nint hWnd, out uint lpdwProcessId);

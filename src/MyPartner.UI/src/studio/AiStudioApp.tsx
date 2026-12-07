@@ -364,10 +364,21 @@ export function AiStudioApp() {
     aiStatus?.stateBadge === 'offlineUnavailable' ||
     settings.aiRoutingMode === 'offlineOnly';
 
-  // Map 0..100% Window Opacity cleanly down to zero tint while keeping frosted readability adjustable
+  // Map 0..100% Window Opacity by texture mode: 'clear' preserves crystal-clear 0%, while 'bubble'/'acrylic'/'mica' provide richer frosted density.
   const opacityFactor = Math.max(0, Math.min(1, settings.aiStudioOpacityPercent / 100));
-  const bgAlpha = Math.max(0, Math.min(0.92, opacityFactor * (isLight ? 0.92 : 0.88)));
-  const cardAlpha = Math.max(0, Math.min(0.84, opacityFactor * (isLight ? 0.84 : 0.62)));
+  const backdrop = settings.aiStudioBackdrop;
+  const bgAlpha =
+    backdrop === 'bubble'
+      ? Math.max(0.42, Math.min(0.94, 0.42 + opacityFactor * 0.52))
+      : backdrop === 'acrylic' || backdrop === 'mica'
+        ? Math.max(0.34, Math.min(0.94, 0.34 + opacityFactor * 0.6))
+        : Math.max(0, Math.min(0.92, opacityFactor * (isLight ? 0.92 : 0.88)));
+  const cardAlpha =
+    backdrop === 'bubble'
+      ? Math.max(0.36, Math.min(0.88, 0.36 + opacityFactor * 0.52))
+      : backdrop === 'acrylic' || backdrop === 'mica'
+        ? Math.max(0.28, Math.min(0.86, 0.28 + opacityFactor * 0.58))
+        : Math.max(0, Math.min(0.84, opacityFactor * (isLight ? 0.84 : 0.62)));
   const borderAlpha = isLight
     ? Math.max(0.14, Math.min(0.58, 0.16 + opacityFactor * 0.36))
     : Math.max(0.08, Math.min(0.24, 0.08 + opacityFactor * 0.14));

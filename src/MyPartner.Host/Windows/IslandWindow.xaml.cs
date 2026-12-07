@@ -62,7 +62,11 @@ internal partial class IslandWindow : Window
         };
         _hitTestTimer.Tick += (_, _) => UpdateCursorHitTest();
 
-        Deactivated += (_, _) => RestoreNoActivate();
+        Deactivated += (_, _) =>
+        {
+            RestoreNoActivate();
+            PostPushMessage("island:command", new { command = "hostFocusLost" });
+        };
         DragEnter += OnWindowDragEnterOrOver;
         DragOver += OnWindowDragEnterOrOver;
         DragLeave += (_, _) => SetDragOverState(false);
@@ -181,8 +185,37 @@ internal partial class IslandWindow : Window
 
         SetNoActivate(false);
         SetClickThrough(false);
-        _ = Activate();
-        _ = IslandWebView.Focus();
+
+        uint fgThread = currentFg != 0 ? Win32Interop.GetWindowThreadProcessId(currentFg, out _) : 0;
+        uint myThread = Win32Interop.GetCurrentThreadId();
+        bool attached = fgThread != 0 &&
+                        fgThread != myThread &&
+                        Win32Interop.AttachThreadInput(myThread, fgThread, true);
+        try
+        {
+            _ = Win32Interop.BringWindowToTop(_hwnd);
+            _ = Win32Interop.SetForegroundWindow(_hwnd);
+            _ = Activate();
+
+            // Target WebView2 HWND directly with Win32 SetFocus instead of WPF Focus(),
+            // avoiding MoveFocus(Programmatic) which blurs the user's clicked DOM input.
+            nint webViewHwnd = IslandWebView.Handle;
+            if (webViewHwnd != 0)
+            {
+                _ = Win32Interop.SetFocus(webViewHwnd);
+            }
+            else
+            {
+                _ = IslandWebView.Focus();
+            }
+        }
+        finally
+        {
+            if (attached)
+            {
+                _ = Win32Interop.AttachThreadInput(myThread, fgThread, false);
+            }
+        }
     }
 
     public void ReleaseFocus()

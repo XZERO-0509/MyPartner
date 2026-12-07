@@ -379,6 +379,24 @@ describe('islandStore state machine', () => {
     store.getState().setTyping(true);
     expect(store.getState().isTyping).toBe(false);
     expect(sendSpy).not.toHaveBeenCalled();
+
+    // hostFocusLost resets stale hasFocus/isTyping, and requestFocus(true) always re-emits focus
+    store.getState().setFullscreen(false);
+    store.getState().expand();
+    store.getState().setTyping(true);
+    expect(store.getState().hasFocus).toBe(true);
+    store.getState().applyHostMessage({
+      type: 'island:command',
+      payload: { command: 'hostFocusLost' },
+    });
+    expect(store.getState().hasFocus).toBe(false);
+    expect(store.getState().isTyping).toBe(false);
+
+    sendSpy.mockClear();
+    store.getState().requestFocus(true);
+    expect(sendSpy).toHaveBeenCalledWith('island:requestFocus', {});
+    store.getState().requestFocus(true);
+    expect(sendSpy).toHaveBeenCalledTimes(2);
   });
 
   it('auto-collapses after desktop-top drag cancellation outside WebView bounds', () => {

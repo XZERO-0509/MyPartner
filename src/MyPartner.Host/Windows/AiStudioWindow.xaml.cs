@@ -54,6 +54,7 @@ internal partial class AiStudioWindow : Window
     {
         _backdropMode = mode?.ToLowerInvariant() switch
         {
+            "bubble" => "bubble",
             "mica" => "mica",
             "acrylic" => "acrylic",
             _ => "clear",

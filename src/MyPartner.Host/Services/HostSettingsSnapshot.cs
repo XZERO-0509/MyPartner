@@ -172,7 +172,7 @@ internal sealed record HostSettingsSnapshot
             AiCustomSystemPrompt = ReadOptionalBoundedString(raw, "aiCustomSystemPrompt", 2000),
             AiModelTier = ReadEnumString(raw, "aiModelTier", d.AiModelTier, "auto", "everyday", "deep", "complex", "custom"),
             AiStudioTheme = ReadEnumString(raw, "aiStudioTheme", d.AiStudioTheme, "light", "dark"),
-            AiStudioBackdrop = ReadEnumString(raw, "aiStudioBackdrop", d.AiStudioBackdrop, "acrylic", "mica", "clear"),
+            AiStudioBackdrop = ReadEnumString(raw, "aiStudioBackdrop", d.AiStudioBackdrop, "clear", "bubble", "acrylic", "mica"),
             AiStudioOpacityPercent = ReadClampedInt(raw, "aiStudioOpacityPercent", d.AiStudioOpacityPercent, 0, 100),
             AiStudioTextOpacityPercent = ReadClampedInt(raw, "aiStudioTextOpacityPercent", d.AiStudioTextOpacityPercent, 15, 100),
             AiStudioStealthMode = ReadBool(raw, "aiStudioStealthMode", d.AiStudioStealthMode),

@@ -139,7 +139,7 @@ export interface IslandStoreState {
   setAgendaScanReview: (review: AgendaScanReviewState | null) => void;
   toggleAgendaScanSelection: (index: number, checked: boolean) => void;
   setAllAgendaScanSelection: (checked: boolean) => void;
-  requestFocus: () => void;
+  requestFocus: (force?: boolean) => void;
   releaseFocus: () => void;
   pushTransient: (item: TransientHudItem) => void;
   clearTransient: () => void;
@@ -364,9 +364,9 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       });
     };
 
-    const emitFocus = (wantFocus: boolean) => {
+    const emitFocus = (wantFocus: boolean, force = false) => {
       const s = get();
-      if (wantFocus === s.hasFocus) {
+      if (wantFocus === s.hasFocus && !(force && wantFocus)) {
         return;
       }
       set({ hasFocus: wantFocus });
@@ -734,7 +734,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
         });
       },
 
-      requestFocus: () => emitFocus(true),
+      requestFocus: (force = false) => emitFocus(true, force),
       releaseFocus: () => emitFocus(false),
 
       pushTransient: (item) => {
@@ -968,6 +968,9 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
               get().toggleAiOverlay();
             } else if (command === 'openAiOverlay') {
               get().openAiOverlay(aiMode ?? 'ai', text ?? '', snip ?? null);
+            } else if (command === 'hostFocusLost') {
+              set({ hasFocus: false, isTyping: false });
+              scheduleCollapseIfAllowed();
             }
             break;
           }

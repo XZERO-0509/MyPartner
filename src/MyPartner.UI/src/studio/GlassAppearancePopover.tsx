@@ -119,15 +119,16 @@ export function GlassAppearancePopover({
         />
       </div>
 
-      {/* Windows DWM Material */}
+      {/* Glass Material / Texture */}
       <div className="space-y-1.5 pt-1 border-t border-white/10">
-        <div className="text-[11px] text-zinc-400">Glass Material</div>
-        <div className="grid grid-cols-3 gap-1">
+        <div className="text-[11px] text-zinc-400">Glass Material &amp; Texture</div>
+        <div className="grid grid-cols-2 gap-1">
           {(
             [
+              { id: 'clear', label: 'Clear' },
+              { id: 'bubble', label: 'Bubble' },
               { id: 'acrylic', label: 'Acrylic' },
               { id: 'mica', label: 'Mica' },
-              { id: 'clear', label: 'Clear' },
             ] as const
           ).map((mat) => (
             <button
@@ -149,7 +150,18 @@ export function GlassAppearancePopover({
       {/* Quick Presets */}
       <div className="space-y-1.5 pt-1 border-t border-white/10">
         <div className="text-[11px] text-zinc-400">Quick Presets</div>
-        <div className="grid grid-cols-3 gap-1">
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            onClick={() => onApplyPreset(62, 100, 'bubble', false, theme)}
+            className={`rounded-lg border px-1.5 py-1.5 text-[10.5px] font-medium ${
+              backdrop === 'bubble' && !stealthMode
+                ? 'border-sky-400/60 bg-sky-500/20 text-white'
+                : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10'
+            }`}
+          >
+            Bubble Glass
+          </button>
           <button
             type="button"
             onClick={() => onApplyPreset(8, 45, 'clear', true, theme)}
@@ -166,14 +178,14 @@ export function GlassAppearancePopover({
             onClick={() => onApplyPreset(34, 96, 'clear', false, 'light')}
             className="rounded-lg border border-white/10 bg-white/[0.04] px-1.5 py-1.5 text-[10.5px] font-medium text-zinc-300 hover:bg-white/10"
           >
-            Vision
+            Vision Clear
           </button>
           <button
             type="button"
             onClick={() => onApplyPreset(26, 92, 'clear', false, 'dark')}
             className="rounded-lg border border-white/10 bg-white/[0.04] px-1.5 py-1.5 text-[10.5px] font-medium text-zinc-300 hover:bg-white/10"
           >
-            Smoked
+            Smoked Dark
           </button>
         </div>
       </div>

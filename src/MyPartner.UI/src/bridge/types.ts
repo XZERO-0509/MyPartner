@@ -299,7 +299,7 @@ export type AppLanguage = 'en' | 'id' | 'ja' | 'ko' | 'zh' | 'vi' | 'es' | 'fr' 
 export type AiProviderId = 'gemini' | 'openaiCompat' | 'ollama';
 export type AiRoutingMode = 'auto' | 'cloudOnly' | 'offlineOnly';
 export type AiTranslateTone = 'natural' | 'formal' | 'casual' | 'academic' | 'concise';
-export type AiStudioBackdrop = 'acrylic' | 'mica' | 'clear';
+export type AiStudioBackdrop = 'clear' | 'bubble' | 'acrylic' | 'mica';
 export type AiStudioTheme = 'light' | 'dark';
 export type AiModelTier = 'auto' | 'everyday' | 'deep' | 'complex' | 'custom';
 export type AiThinkingLevel = 'off' | 'low' | 'medium' | 'high';
@@ -825,7 +825,8 @@ export type IslandHostCommandName =
   | 'summonOverFullscreen'
   | 'toggleCalculator'
   | 'toggleAiOverlay'
-  | 'openAiOverlay';
+  | 'openAiOverlay'
+  | 'hostFocusLost';
 
 export interface SystemAudioBrightnessPayload {
   volumePercent?: number | null;

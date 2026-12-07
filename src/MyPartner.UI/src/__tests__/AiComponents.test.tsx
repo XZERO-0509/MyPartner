@@ -286,6 +286,13 @@ describe('Phase 2A AI Partner, Translator & Glassmorphism AI Studio UI', () => {
       value: 'clear',
     });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Bubble' }));
+    expect(hostBridge.send).toHaveBeenCalledWith('studio:windowControl', {
+      action: 'setBackdrop',
+      value: 'bubble',
+    });
+    expect(screen.getByTestId('ai-studio-root').getAttribute('data-studio-backdrop')).toBe('bubble');
+
     fireEvent.click(screen.getByRole('button', { name: 'Translate' }));
     expect(screen.getByPlaceholderText(/Paste Japanese, English/i)).toBeTruthy();
 

@@ -15,9 +15,34 @@ import type { IslandTabId } from '../bridge/types';
 import { useI18n, type TranslationKey } from '../i18n/translations';
 import {
   isIslandTabEnabled,
+  islandStore,
   resolveEnabledIslandTab,
   useIslandStore,
 } from '../state/islandStore';
+
+const NON_TEXT_INPUT_TYPES = new Set([
+  'range',
+  'checkbox',
+  'radio',
+  'button',
+  'submit',
+  'reset',
+  'color',
+  'file',
+]);
+
+function isEditableTextElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  if (target instanceof HTMLTextAreaElement) {
+    return !target.disabled && !target.readOnly;
+  }
+  if (target instanceof HTMLInputElement) {
+    return !target.disabled && !target.readOnly && !NON_TEXT_INPUT_TYPES.has(target.type);
+  }
+  return target.isContentEditable;
+}
 import { AiQuickOverlay } from './AiQuickOverlay';
 import { CalculatorPanel } from './CalculatorPanel';
 import { PrivacyDots } from './shared/IslandPrimitives';
@@ -97,8 +122,20 @@ export function ExpandedCard() {
     }
   };
 
+  const handleEditableFocusAcquisition = (target: EventTarget | null) => {
+    if (isEditableTextElement(target)) {
+      const store = islandStore.getState();
+      store.setTyping(true);
+      store.requestFocus(true);
+    }
+  };
+
   return (
-    <div className="relative w-[456px] p-3 text-white select-none">
+    <div
+      onPointerDownCapture={(e) => handleEditableFocusAcquisition(e.target)}
+      onFocusCapture={(e) => handleEditableFocusAcquisition(e.target)}
+      className="relative w-[456px] p-3 text-white select-none"
+    >
       {/* Top Pill-Tab Bar + Utilities */}
       <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
         <div
