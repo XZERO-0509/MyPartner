@@ -251,27 +251,32 @@ internal static partial class AiTierResolver
                 new AiTierAvailability("complex", string.Empty, "Gemini Pro / Complex", "gemini", false, lockMsg));
         }
 
-        IReadOnlyList<string> available = liveOk && liveModels.Count > 0
+        IReadOnlyList<string> rawAvailable = liveOk && liveModels.Count > 0
             ? liveModels
             : [settings.AiGeminiModel];
 
+        string[] filtered = rawAvailable.Where(GeminiAiProvider.IsChatCapableGeminiModel).ToArray();
+        IReadOnlyList<string> available = filtered.Length > 0 ? filtered : rawAvailable;
+
         string? everydayModel = FindBestMatch(
             available,
-            m => m.Contains("hydrogen", StringComparison.OrdinalIgnoreCase),
+            m => m.Contains("3.5-flash-lite", StringComparison.OrdinalIgnoreCase),
+            m => m.Contains("3.1-flash-lite", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("flash-lite", StringComparison.OrdinalIgnoreCase),
+            m => m.Contains("hydrogen", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("3.6-flash", StringComparison.OrdinalIgnoreCase),
-            m => m.Contains("3.8-flash", StringComparison.OrdinalIgnoreCase),
+            m => m.Contains("3.5-flash", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("2.5-flash", StringComparison.OrdinalIgnoreCase),
-            m => m.Contains("2.0-flash", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("flash", StringComparison.OrdinalIgnoreCase),
             _ => true);
 
         string? deepModel = FindBestMatch(
             available,
+            m => m.Contains("3.6-flash", StringComparison.OrdinalIgnoreCase),
+            m => m.Contains("3.5-flash", StringComparison.OrdinalIgnoreCase) && !m.Contains("lite", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("neon", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("argon", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("3.8-flash", StringComparison.OrdinalIgnoreCase),
-            m => m.Contains("3.6-flash", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("2.5-flash", StringComparison.OrdinalIgnoreCase) && !m.Contains("lite", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("3-flash", StringComparison.OrdinalIgnoreCase) && !m.Contains("lite", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("2.5-pro", StringComparison.OrdinalIgnoreCase),

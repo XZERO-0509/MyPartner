@@ -66,7 +66,7 @@ internal sealed record HostSettingsSnapshot
     public bool PrivacyIndicatorEnabled { get; init; } = true;
     public string AiActiveCloudProvider { get; init; } = "gemini";
     public string AiRoutingMode { get; init; } = "auto";
-    public string AiGeminiModel { get; init; } = "gemini-2.5-flash";
+    public string AiGeminiModel { get; init; } = "gemini-3.5-flash";
     public string AiOpenAiBaseUrl { get; init; } = "https://api.openai.com/v1";
     public string AiOpenAiModel { get; init; } = "gpt-4o-mini";
     public bool AiOpenAiSupportsVision { get; init; }

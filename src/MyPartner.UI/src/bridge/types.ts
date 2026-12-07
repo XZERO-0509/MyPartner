@@ -562,7 +562,7 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   privacyIndicatorEnabled: true,
   aiActiveCloudProvider: 'gemini',
   aiRoutingMode: 'auto',
-  aiGeminiModel: 'gemini-2.5-flash',
+  aiGeminiModel: 'gemini-3.5-flash',
   aiOpenAiBaseUrl: 'https://api.openai.com/v1',
   aiOpenAiModel: 'gpt-4o-mini',
   aiOpenAiSupportsVision: false,

@@ -464,6 +464,100 @@ public sealed class AiRouterAndProviderTests
         Assert.Equal("gemini-4-carbon", g4.Single(t => t.TierId == "complex").ModelId);
     }
 
+    [Fact]
+    public async Task Router_Gemini404And429_AutomaticallyFallsBackToWorkingChatModel()
+    {
+        bool ollamaCalled = false;
+        using var geminiHandler = new StubHttpHandler((req, _) =>
+        {
+            string url = req.RequestUri?.AbsoluteUri ?? string.Empty;
+            if (url.Contains("gemini-2.5-flash", StringComparison.Ordinal))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)
+                {
+                    Content = new StringContent("{\"error\":{\"code\":404,\"message\":\"Model deprecated\"}}", System.Text.Encoding.UTF8, "application/json"),
+                });
+            }
+
+            if (url.Contains("gemini-3.6-flash", StringComparison.Ordinal))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+                {
+                    Content = new StringContent("{\"error\":{\"code\":429,\"message\":\"Quota limit 0\"}}", System.Text.Encoding.UTF8, "application/json"),
+                });
+            }
+
+            if (url.Contains("gemini-3.5-flash", StringComparison.Ordinal))
+            {
+                string sse = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Aljabar adalah cabang matematika.\"}]}}]}\n\n";
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(sse, System.Text.Encoding.UTF8, "text/event-stream"),
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+        using var ollamaHandler = new StubHttpHandler((_, _) =>
+        {
+            ollamaCalled = true;
+            return Task.FromException<HttpResponseMessage>(new HttpRequestException("Offline"));
+        });
+
+        using var gemini = new GeminiAiProvider(geminiHandler);
+        using var openAi = new OpenAiCompatibleProvider(new StubHttpHandler((_, _) => throw new InvalidOperationException("Unused")), skipDnsCheckForMock: true);
+        using var ollama = new OllamaLocalProvider(ollamaHandler);
+        using var router = new AiProviderRouter(gemini, openAi, ollama, isNetworkAvailable: () => true);
+
+        var chunks = new List<AiRoutedChunk>();
+        await foreach (AiRoutedChunk c in router.RouteStreamAsync(
+            HostSettingsSnapshot.Default with { AiRoutingMode = "auto", AiActiveCloudProvider = "gemini", AiGeminiModel = "gemini-2.5-flash" },
+            geminiKey: "AQ-test-key",
+            openAiKey: null,
+            systemPrompt: "sys",
+            turns: [new AiConversationTurn("user", "jelaskan aljabar")],
+            webSearchRequested: false,
+            resolvedCloudModelOverride: "gemini-2.5-flash"))
+        {
+            chunks.Add(c);
+        }
+
+        Assert.False(ollamaCalled);
+        Assert.Equal("Aljabar adalah cabang matematika.", string.Concat(chunks.Select(c => c.DeltaText)));
+        Assert.Contains(chunks, c => c.UsedModel == "gemini-3.5-flash");
+    }
+
+    [Fact]
+    public async Task GeminiProvider_ListLiveModels_ExcludesTtsImageAndSpecializedModels()
+    {
+        string modelsJson = """
+            {
+              "models": [
+                { "name": "models/gemini-2.5-flash-preview-tts", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/gemini-2.5-flash-image", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/lyria-3.5", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/gemini-3.5-transcribe", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/gemini-robotics-er-2-preview", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/deep-research-preview-04-2026", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/gemini-3.6-flash", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/gemini-3.5-flash-lite", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/gemini-4-hydrogen", "supportedGenerationMethods": ["generateContent"] }
+              ]
+            }
+            """;
+
+        using var handler = new StubHttpHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(modelsJson, System.Text.Encoding.UTF8, "application/json"),
+        }));
+        using var provider = new GeminiAiProvider(handler);
+
+        (bool liveOk, IReadOnlyList<string> liveModels) = await provider.ListLiveModelsAsync("AQ-test-key");
+
+        Assert.True(liveOk);
+        Assert.Equal(["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"], liveModels);
+    }
+
     private sealed class StubHttpHandler(
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
     {

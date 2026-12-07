@@ -785,6 +785,7 @@ export function AiStudioApp() {
               aiStatus={aiStatus}
               historyOpen={historyOpen}
               snipTriggerCount={pendingChatSnipTrigger}
+              onSnipTriggerConsumed={() => setPendingChatSnipTrigger(0)}
               onToggleHistory={() => setHistoryOpen((v) => !v)}
               onOpenCapabilities={() => {
                 setCapabilitiesOpen(true);

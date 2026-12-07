@@ -25,7 +25,7 @@ internal sealed class GeminiAiProvider : IAiProvider, IDisposable
         HttpMessageHandler effective = handler ?? new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
-            ConnectTimeout = TimeSpan.FromSeconds(4),
+            ConnectTimeout = TimeSpan.FromSeconds(10),
         };
         _http = new HttpClient(effective, disposeHandler: handler is null)
         {
@@ -48,7 +48,7 @@ internal sealed class GeminiAiProvider : IAiProvider, IDisposable
             throw new InvalidOperationException("Gemini API key is not configured. Add it in Settings → AI Provider & Offline.");
         }
 
-        string safeModel = Uri.EscapeDataString(string.IsNullOrWhiteSpace(request.Model) ? "gemini-2.5-flash" : request.Model.Trim());
+        string safeModel = Uri.EscapeDataString(string.IsNullOrWhiteSpace(request.Model) ? "gemini-3.5-flash" : request.Model.Trim());
         string endpoint = $"{ApiBase}/{safeModel}:streamGenerateContent?alt=sse";
 
         object payload = BuildRequestPayload(request);
@@ -182,18 +182,87 @@ internal sealed class GeminiAiProvider : IAiProvider, IDisposable
 
     public static readonly string[] DefaultPresetModels =
     [
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
-        "gemini-2.5-flash-lite",
+        "gemini-3.5-flash",
         "gemini-3.6-flash",
-        "gemini-3.8-flash",
-        "gemini-3-flash-preview",
-        "gemini-3.1-pro-preview",
+        "gemini-3.5-flash-lite",
         "gemini-4-hydrogen",
+        "gemini-3.8-flash",
         "gemini-4-neon",
-        "gemini-4-argon",
         "gemini-4-carbon",
+        "gemini-3.1-pro-preview",
+        "gemini-2.5-pro",
     ];
+
+    public static readonly string[] FallbackChatModels =
+    [
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-4-hydrogen",
+        "gemini-3.1-flash-lite",
+    ];
+
+    private static readonly string[] NonChatModelTokens =
+    [
+        "embedding",
+        "aqa",
+        "-tts",
+        "image",
+        "imagen",
+        "veo",
+        "lyria",
+        "transcribe",
+        "robotics",
+        "computer-use",
+        "deep-research",
+        "nano-banana",
+        "antigravity",
+        "omni",
+        "learnlm",
+        "audio",
+    ];
+
+    internal static IReadOnlyList<string> BuildCandidateModels(string? primaryModel)
+    {
+        List<string> candidates = [];
+        if (!string.IsNullOrWhiteSpace(primaryModel))
+        {
+            candidates.Add(primaryModel.Trim());
+        }
+
+        foreach (string fb in FallbackChatModels)
+        {
+            if (!candidates.Contains(fb, StringComparer.OrdinalIgnoreCase))
+            {
+                candidates.Add(fb);
+            }
+        }
+
+        if (candidates.Count == 0)
+        {
+            candidates.Add("gemini-3.5-flash");
+        }
+
+        return candidates;
+    }
+
+    internal static bool IsChatCapableGeminiModel(string? modelId)
+    {
+        if (string.IsNullOrWhiteSpace(modelId))
+        {
+            return false;
+        }
+
+        foreach (string token in NonChatModelTokens)
+        {
+            if (modelId.Contains(token, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     public async Task<IReadOnlyList<string>> ListModelsAsync(string? apiKey, CancellationToken cancellationToken = default)
     {
@@ -236,7 +305,7 @@ internal sealed class GeminiAiProvider : IAiProvider, IDisposable
         using var req = new HttpRequestMessage(HttpMethod.Get, ApiBase);
         req.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey.Trim());
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(3500));
+        timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(8000));
 
         try
         {
@@ -289,8 +358,7 @@ internal sealed class GeminiAiProvider : IAiProvider, IDisposable
                 string clean = name.StartsWith("models/", StringComparison.OrdinalIgnoreCase)
                     ? name["models/".Length..]
                     : name;
-                if (!clean.Contains("embedding", StringComparison.OrdinalIgnoreCase) &&
-                    !clean.Contains("aqa", StringComparison.OrdinalIgnoreCase) &&
+                if (IsChatCapableGeminiModel(clean) &&
                     discovered.Add(clean))
                 {
                     results.Add(clean);
@@ -314,25 +382,44 @@ internal sealed class GeminiAiProvider : IAiProvider, IDisposable
             return (false, "Missing Gemini API key.");
         }
 
-        string safeModel = Uri.EscapeDataString(string.IsNullOrWhiteSpace(request.Model) ? "gemini-2.5-flash" : request.Model.Trim());
-        using var req = new HttpRequestMessage(HttpMethod.Get, $"{ApiBase}/{safeModel}");
-        req.Headers.TryAddWithoutValidation("x-goog-api-key", request.ApiKey.Trim());
+        IReadOnlyList<string> candidates = BuildCandidateModels(
+            string.IsNullOrWhiteSpace(request.Model) ? "gemini-3.5-flash" : request.Model.Trim());
 
-        try
+        const string pingJson = "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi\"}]}],\"generationConfig\":{\"maxOutputTokens\":8}}";
+        string lastError = "Connection failed.";
+
+        foreach (string candidate in candidates)
         {
-            using HttpResponseMessage res = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
-            if (res.IsSuccessStatusCode)
+            string safeModel = Uri.EscapeDataString(candidate);
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{ApiBase}/{safeModel}:generateContent")
             {
-                return (true, $"Connected cleanly to Gemini ({request.Model}).");
-            }
+                Content = new StringContent(pingJson, Encoding.UTF8, "application/json"),
+            };
+            req.Headers.TryAddWithoutValidation("x-goog-api-key", request.ApiKey.Trim());
 
-            string body = await SafeReadBodySnippetAsync(res, cancellationToken).ConfigureAwait(false);
-            return (false, $"HTTP {(int)res.StatusCode}: {AiEndpointValidator.RedactSecrets(body, request.ApiKey)}");
+            try
+            {
+                using HttpResponseMessage res = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
+                if (res.IsSuccessStatusCode)
+                {
+                    return (true, $"Connected cleanly to Gemini ({candidate}).");
+                }
+
+                string body = await SafeReadBodySnippetAsync(res, cancellationToken).ConfigureAwait(false);
+                lastError = $"HTTP {(int)res.StatusCode}: {AiEndpointValidator.RedactSecrets(body, request.ApiKey)}";
+
+                if (res.StatusCode is not (HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests))
+                {
+                    return (false, lastError);
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                return (false, AiEndpointValidator.RedactSecrets(ex.Message, request.ApiKey));
+            }
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        {
-            return (false, AiEndpointValidator.RedactSecrets(ex.Message, request.ApiKey));
-        }
+
+        return (false, lastError);
     }
 
     internal static object BuildRequestPayload(AiExecutionRequest request)

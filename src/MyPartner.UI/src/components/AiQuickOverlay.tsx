@@ -134,26 +134,30 @@ export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
       setSavedNote(false);
 
       try {
-        if (effectiveMode === 'translate') {
-          await hostBridge.send('ai:translate', {
-            requestId: reqId,
-            text: effectivePrompt || 'Translate all visible text in this captured image cleanly.',
-            snipId: effectiveSnipId,
-            sourceLanguage: sourceLang,
-            targetLanguage: targetLang,
-            tone,
-            includeNuance: false,
-          });
-        } else {
-          await hostBridge.send('ai:sendPrompt', {
-            requestId: reqId,
-            mode: 'chat',
-            prompt:
-              effectivePrompt ||
-              'Inspect this screen snip, extract visible text, and summarize key points concisely.',
-            snipId: effectiveSnipId,
-            webSearch: effectiveMode === 'ai' && webSearch,
-          });
+        const res =
+          effectiveMode === 'translate'
+            ? await hostBridge.send('ai:translate', {
+                requestId: reqId,
+                text: effectivePrompt || 'Translate all visible text in this captured image cleanly.',
+                snipId: effectiveSnipId,
+                sourceLanguage: sourceLang,
+                targetLanguage: targetLang,
+                tone,
+                includeNuance: false,
+              })
+            : await hostBridge.send('ai:sendPrompt', {
+                requestId: reqId,
+                mode: 'chat',
+                prompt:
+                  effectivePrompt ||
+                  'Inspect this screen snip, extract visible text, and summarize key points concisely.',
+                snipId: effectiveSnipId,
+                webSearch: effectiveMode === 'ai' && webSearch,
+              });
+        if (!res.ok) {
+          setStreaming(false);
+          activeRequestIdRef.current = null;
+          setErrorMsg(res.errorMessage || 'Permintaan AI gagal.');
         }
       } catch (err) {
         setStreaming(false);

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Runtime.CompilerServices;
@@ -101,63 +102,99 @@ internal sealed class AiProviderRouter : IDisposable
             yield break;
         }
 
-        // Try active cloud provider first; allow automatic failover to Ollama ONLY if no token was emitted yet.
+        // Try active cloud provider first; for Gemini pre-token 404/429 errors, try working chat fallback models
+        // before considering automatic Ollama failover.
         bool emittedAnyDelta = false;
         bool shouldFailoverToOllama = false;
         Exception? cloudFailure = null;
 
-        IAsyncEnumerator<AiRoutedChunk>? enumerator = null;
-        try
-        {
-            enumerator = ExecuteWithVisionOcrFallbackAsync(
-                cloudProvider,
-                cloudRequest,
-                isOfflineFallback: false,
-                webSearchRequested,
-                cancellationToken).GetAsyncEnumerator(cancellationToken);
+        IReadOnlyList<string> candidateModels = cloudProvider.ProviderId == "gemini"
+            ? GeminiAiProvider.BuildCandidateModels(cloudRequest.Model)
+            : [cloudRequest.Model];
 
-            while (true)
+        for (int attemptIdx = 0; attemptIdx < candidateModels.Count; attemptIdx++)
+        {
+            AiExecutionRequest attemptRequest = cloudProvider.ProviderId == "gemini"
+                ? cloudRequest with { Model = candidateModels[attemptIdx] }
+                : cloudRequest;
+            bool hasMoreGeminiFallbacks = cloudProvider.ProviderId == "gemini" && attemptIdx < candidateModels.Count - 1;
+
+            IAsyncEnumerator<AiRoutedChunk>? enumerator = null;
+            bool retryNextGeminiModel = false;
+            try
             {
-                AiRoutedChunk current;
-                try
+                enumerator = ExecuteWithVisionOcrFallbackAsync(
+                    cloudProvider,
+                    attemptRequest,
+                    isOfflineFallback: false,
+                    webSearchRequested,
+                    cancellationToken).GetAsyncEnumerator(cancellationToken);
+
+                while (true)
                 {
-                    if (!await enumerator.MoveNextAsync().ConfigureAwait(false))
+                    AiRoutedChunk current;
+                    try
                     {
+                        if (!await enumerator.MoveNextAsync().ConfigureAwait(false))
+                        {
+                            break;
+                        }
+
+                        current = enumerator.Current;
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (HttpRequestException httpEx) when (
+                        hasMoreGeminiFallbacks &&
+                        !emittedAnyDelta &&
+                        httpEx.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests)
+                    {
+                        cloudFailure = httpEx;
+                        retryNextGeminiModel = true;
                         break;
                     }
-
-                    current = enumerator.Current;
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex) when (IsTransientOrNetworkFailure(ex, settings, cloudProvider.ProviderId, geminiKey))
-                {
-                    cloudFailure = ex;
-                    if (routingMode == "auto" && !emittedAnyDelta)
+                    catch (Exception ex) when (IsTransientOrNetworkFailure(ex, settings, cloudProvider.ProviderId, geminiKey))
                     {
-                        shouldFailoverToOllama = true;
-                        break;
+                        cloudFailure = ex;
+                        if (routingMode == "auto" && !emittedAnyDelta)
+                        {
+                            shouldFailoverToOllama = true;
+                            break;
+                        }
+
+                        throw;
                     }
 
-                    throw;
-                }
+                    if (!string.IsNullOrEmpty(current.DeltaText))
+                    {
+                        emittedAnyDelta = true;
+                    }
 
-                if (!string.IsNullOrEmpty(current.DeltaText))
-                {
-                    emittedAnyDelta = true;
+                    cloudFailure = null;
+                    yield return current;
                 }
-
-                yield return current;
             }
-        }
-        finally
-        {
-            if (enumerator is not null)
+            finally
             {
-                await enumerator.DisposeAsync().ConfigureAwait(false);
+                if (enumerator is not null)
+                {
+                    await enumerator.DisposeAsync().ConfigureAwait(false);
+                }
             }
+
+            if (retryNextGeminiModel)
+            {
+                continue;
+            }
+
+            if (!shouldFailoverToOllama)
+            {
+                cloudFailure = null;
+            }
+
+            break;
         }
 
         if (shouldFailoverToOllama)

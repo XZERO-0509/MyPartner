@@ -48,7 +48,14 @@ export function AiSettingsSection({
   const [refreshingOllama, setRefreshingOllama] = useState(false);
   const [fetchingCloudModels, setFetchingCloudModels] = useState<string | null>(null);
   const [cloudModelsMap, setCloudModelsMap] = useState<{ gemini: string[]; openaiCompat: string[] }>({
-    gemini: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite', 'gemini-3-flash-preview'],
+    gemini: [
+      'gemini-3.5-flash',
+      'gemini-3.6-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
+      'gemini-2.5-pro',
+    ],
     openaiCompat: ['gpt-4o-mini', 'gpt-4o', 'deepseek-chat', 'neon'],
   });
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
@@ -258,7 +265,7 @@ export function AiSettingsSection({
               type="text"
               value={settings.aiGeminiModel}
               onChange={(e) => onUpdate('aiGeminiModel', e.target.value)}
-              placeholder="gemini-2.5-flash"
+              placeholder="gemini-3.5-flash"
               className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
             />
             <div className="mt-1.5 flex flex-wrap gap-1">
@@ -315,15 +322,23 @@ export function AiSettingsSection({
                 aria-label="Gemini API key"
                 value={geminiKeyInput}
                 onChange={(e) => setGeminiKeyInput(e.target.value)}
-                placeholder={geminiHasKey ? 'Replace existing key...' : 'Paste AIza... key'}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleSaveSecret('gemini', geminiKeyInput);
+                  }
+                }}
+                placeholder={geminiHasKey ? 'Replace existing key...' : 'Paste AIza... or AQ... key'}
                 className="flex-1 rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
               />
               <button
                 type="button"
+                aria-label="Save Gemini API key"
                 onClick={() => void handleSaveSecret('gemini', geminiKeyInput)}
-                className="rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/20"
+                className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/20"
               >
                 <KeyRound className="h-3.5 w-3.5" />
+                <span>Save</span>
               </button>
               {geminiHasKey && (
                 <button
@@ -415,6 +430,12 @@ export function AiSettingsSection({
               aria-label="OpenAI-Compatible API key"
               value={openAiKeyInput}
               onChange={(e) => setOpenAiKeyInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleSaveSecret('openaiCompat', openAiKeyInput);
+                }
+              }}
               placeholder={openAiHasKey ? `Saved ${openAiHint} (replace...)` : 'Optional API key'}
               className="flex-1 rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
             />

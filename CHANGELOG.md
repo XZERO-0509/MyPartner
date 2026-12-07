@@ -2,6 +2,17 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.1.6.0] - 2026-12-07
+### Fixed
+- **Stop Chat Tab From Re-Triggering Screenshot Snip (`AiStudioApp.tsx`, `ChatResearchView.tsx`):**
+  - Consumed `snipTriggerCount` cleanly with `lastConsumedSnipTriggerRef` and reset `pendingChatSnipTrigger` back to `0` (`onSnipTriggerConsumed`) so switching away from **Chat** (to **Translate** or **Document**) and clicking back into **Chat** never re-fires `ai:captureSnip`.
+- **Automatic Gemini 3.x/4.x Chat Fallback, Active Default Models & Live Model Filtering (`GeminiAiProvider.cs`, `AiProviderRouter.cs`, `AiTierResolver.cs`, `HostSettingsSnapshot.cs`, `types.ts`, `AiCapabilitiesPopover.tsx`):**
+  - Updated default Gemini model from deprecated `gemini-2.5-flash` (which returns HTTP 404 for new Free Tier API keys) to `gemini-3.5-flash`, and added automatic pre-token fallback across active chat models (`gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemini-4-hydrogen`, `gemini-3.1-flash-lite`) whenever Gemini returns HTTP `404` or `429`.
+  - Excluded non-chat models (`-tts`, `image`, `lyria`, `transcribe`, `robotics`, `deep-research`, `nano-banana`, `antigravity`, `omni`, `computer-use`) in `ListLiveModelsAsync` and updated `TestConnectionAsync` to run a live `generateContent` quota probe across fallback candidates.
+  - Updated `AiTierResolver` preference ordering so Free Tier `everyday` and `deep` tiers prefer working `gemini-3.5-flash-lite` / `gemini-3.6-flash` ahead of quota-zero preview/tier-limited models.
+- **Translator, Quick Overlay & API Key Save UX (`TranslatorStudioView.tsx`, `AiQuickOverlay.tsx`, `AiSettingsSection.tsx`):**
+  - Added `"Menerjemahkan..."` loading status, `Ctrl+Enter` shortcut, and a `"Buka Settings"` action button on translation errors in **Translator Studio**; handled `!res.ok` rejections in **AI Quick Overlay**; and labeled the Gemini API key **Save** button with `Enter`-to-save support in Settings.
+
 ## [2.1.5.0] - 2026-12-07
 ### Fixed
 - **Visible Actionable AI Error Banners & Stable Stream Subscription (`AiStudioApp.tsx`, `ChatResearchView.tsx`, `TranslatorStudioView.tsx`, `DocumentStudioView.tsx`):**

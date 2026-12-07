@@ -343,4 +343,67 @@ describe('Phase 2A AI Partner, Translator & Glassmorphism AI Studio UI', () => {
     expect(screen.getByRole('button', { name: /Ambil API Key Gratis/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
   });
+
+  it('triggers ai:captureSnip once from rail and does not re-trigger when switching back to Chat', async () => {
+    render(<AiStudioApp />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rail screen snip' }));
+    await waitFor(() => {
+      const snipCalls = vi
+        .mocked(hostBridge.send)
+        .mock.calls.filter(([cmd]) => cmd === 'ai:captureSnip');
+      expect(snipCalls).toHaveLength(1);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Translate' }));
+    expect(screen.getByPlaceholderText(/Paste Japanese, English/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    expect(screen.getByPlaceholderText(/Tulis prompt atau tempel catatan di sini/i)).toBeTruthy();
+
+    const snipCallsAfter = vi
+      .mocked(hostBridge.send)
+      .mock.calls.filter(([cmd]) => cmd === 'ai:captureSnip');
+    expect(snipCallsAfter).toHaveLength(1);
+  });
+
+  it('shows Menerjemahkan... state and renders streamed translation in TranslatorStudioView', async () => {
+    render(<AiStudioApp />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Translate' }));
+    const sourceBox = screen.getByPlaceholderText(/Paste Japanese, English/i);
+    fireEvent.change(sourceBox, { target: { value: 'Halo dunia' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Translate' })[0]!);
+
+    expect(screen.getByText('Menerjemahkan...')).toBeTruthy();
+
+    await waitFor(() => {
+      expect(hostBridge.send).toHaveBeenCalledWith(
+        'ai:translate',
+        expect.objectContaining({ text: 'Halo dunia' }),
+      );
+    });
+
+    const trCall = vi
+      .mocked(hostBridge.send)
+      .mock.calls.find(([cmd]) => cmd === 'ai:translate');
+    const reqId = (trCall?.[1] as { requestId: string }).requestId;
+
+    subscribers.forEach((cb) =>
+      cb({
+        type: 'ai:streamDelta',
+        payload: {
+          requestId: reqId,
+          sessionId: null,
+          deltaText: 'Hello world',
+          done: false,
+          usedProvider: 'gemini',
+          usedModel: 'gemini-3.5-flash',
+          isOfflineFallback: false,
+        },
+      }),
+    );
+
+    expect(await screen.findByText(/Hello world/)).toBeTruthy();
+  });
 });

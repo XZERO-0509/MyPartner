@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -51,6 +51,7 @@ export interface ChatResearchViewProps {
   aiStatus: AiProviderStatusSnapshot | null;
   historyOpen: boolean;
   snipTriggerCount: number;
+  onSnipTriggerConsumed?: () => void;
   onToggleHistory: () => void;
   onOpenCapabilities: () => void;
   onOpenGlass: () => void;
@@ -84,6 +85,7 @@ export function ChatResearchView({
   aiStatus,
   historyOpen,
   snipTriggerCount,
+  onSnipTriggerConsumed,
   onToggleHistory,
   onOpenCapabilities,
   onOpenGlass,
@@ -105,6 +107,8 @@ export function ChatResearchView({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
 
+  const lastConsumedSnipTriggerRef = useRef(0);
+
   const handleCaptureSnip = async () => {
     try {
       const res = await hostBridge.send('ai:captureSnip', { callerWindow: 'aiStudio' });
@@ -117,10 +121,12 @@ export function ChatResearchView({
   };
 
   useEffect(() => {
-    if (snipTriggerCount > 0) {
+    if (snipTriggerCount > 0 && snipTriggerCount !== lastConsumedSnipTriggerRef.current) {
+      lastConsumedSnipTriggerRef.current = snipTriggerCount;
+      onSnipTriggerConsumed?.();
       void handleCaptureSnip();
     }
-  }, [snipTriggerCount]);
+  }, [snipTriggerCount, onSnipTriggerConsumed]);
 
   const handleSend = () => {
     const trimmed = promptInput.trim();
