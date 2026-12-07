@@ -9,20 +9,24 @@
         MinWidth="740"
         MinHeight="500"
         WindowStyle="None"
-        ResizeMode="CanResize"
-        AllowsTransparency="False"
+        ResizeMode="NoResize"
+        AllowsTransparency="True"
         Background="Transparent"
         WindowStartupLocation="CenterScreen"
         Icon="/Assets/MyPartner.ico">
-    <WindowChrome.WindowChrome>
-        <WindowChrome GlassFrameThickness="-1"
-                      CaptionHeight="0"
-                      ResizeBorderThickness="6"
-                      CornerRadius="0"
-                      UseAeroCaptionButtons="False" />
-    </WindowChrome.WindowChrome>
     <Grid Background="Transparent">
-        <wv2:WebView2 x:Name="StudioWebView"
-                      DefaultBackgroundColor="Transparent" />
+        <wv2:WebView2CompositionControl x:Name="StudioWebView"
+                                        DefaultBackgroundColor="Transparent" />
+
+        <!-- 8-direction invisible edge/corner resize handles for frameless layered window -->
+        <Thumb Opacity="0" Background="Transparent" Panel.ZIndex="20" Height="5" VerticalAlignment="Top" Margin="10,0,10,0" Cursor="SizeNS" DragDelta="OnResizeTop" />
+        <Thumb Opacity="0" Background="Transparent" Panel.ZIndex="20" Height="5" VerticalAlignment="Bottom" Margin="10,0,10,0" Cursor="SizeNS" DragDelta="OnResizeBottom" />
+        <Thumb Opacity="0" Background="Transparent" Panel.ZIndex="20" Width="5" HorizontalAlignment="Left" Margin="0,10,0,10" Cursor="SizeWE" DragDelta="OnResizeLeft" />
+        <Thumb Opacity="0" Background="Transparent" Panel.ZIndex="20" Width="5" HorizontalAlignment="Right" Margin="0,10,0,10" Cursor="SizeWE" DragDelta="OnResizeRight" />
+
+        <Thumb Opacity="0" Background="Transparent" Panel.ZIndex="21" Width="10" Height="10" HorizontalAlignment="Left" VerticalAlignment="Top" Cursor="SizeNWSE" DragDelta="OnResizeTopLeft" />
+        <Thumb Opacity="0" Background="Transparent" Panel.ZIndex="21" Width="10" Height="10" HorizontalAlignment="Right" VerticalAlignment="Top" Cursor="SizeNESW" DragDelta="OnResizeTopRight" />
+        <Thumb Opacity="0" Background="Transparent" Panel.ZIndex="21" Width="10" Height="10" HorizontalAlignment="Left" VerticalAlignment="Bottom" Cursor="SizeNESW" DragDelta="OnResizeBottomLeft" />
+        <Thumb Opacity="0" Background="Transparent" Panel.ZIndex="21" Width="10" Height="10" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE" DragDelta="OnResizeBottomRight" />
     </Grid>
 </Window>

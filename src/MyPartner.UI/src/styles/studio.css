@@ -82,15 +82,10 @@ body,
 /* Native Windows DWM handles compositor glass blur.
    ZERO backdrop-filter: blur() inside WebView2 containers so scrolling runs at 60-120fps. */
 .studio-shell {
-  background-color: rgba(var(--studio-outer-rgb), var(--studio-outer-alpha));
-  color: var(--studio-fg);
-  border-color: var(--studio-rim-color);
-  transition: background-color 140ms ease-out, color 140ms ease-out;
-}
-
-.studio-shell[data-studio-backdrop='clear'] {
   background-color: transparent;
+  color: var(--studio-fg);
   border-color: transparent;
+  transition: color 140ms ease-out;
 }
 
 .studio-pill {

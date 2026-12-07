@@ -7,7 +7,8 @@ using Microsoft.Web.WebView2.Core;
 using MyPartner.Core.Bridge;
 using MyPartner.Core.Security;
 using DrawingColor = System.Drawing.Color;
-using WpfWebView2 = Microsoft.Web.WebView2.Wpf.WebView2;
+using WpfIWebView2 = Microsoft.Web.WebView2.Wpf.IWebView2;
+using WpfDispatcherObject = System.Windows.Threading.DispatcherObject;
 
 namespace MyPartner.Host.WebView;
 
@@ -29,7 +30,7 @@ internal sealed class WebViewBridgeHost : IDisposable
     private const int MaxPendingOutboundMessages = 64;
     internal const int MaxInboundWebMessageChars = 2 * 1024 * 1024;
 
-    private readonly WpfWebView2 _webView;
+    private readonly WpfIWebView2 _webView;
     private readonly Dispatcher _dispatcher;
     private readonly string _uiDistPath;
     private readonly string _entryHtmlFile;
@@ -49,7 +50,7 @@ internal sealed class WebViewBridgeHost : IDisposable
     private volatile bool _disposed;
 
     public WebViewBridgeHost(
-        WpfWebView2 webView,
+        WpfIWebView2 webView,
         string uiDistPath,
         string entryHtmlFile,
         bool transparentBackground,
@@ -58,7 +59,7 @@ internal sealed class WebViewBridgeHost : IDisposable
         CancellationToken shutdownToken = default)
     {
         _webView = webView ?? throw new ArgumentNullException(nameof(webView));
-        _dispatcher = webView.Dispatcher;
+        _dispatcher = (webView as WpfDispatcherObject)?.Dispatcher ?? Dispatcher.CurrentDispatcher;
         _uiDistPath = Path.GetFullPath(uiDistPath);
         _entryHtmlFile = string.IsNullOrWhiteSpace(entryHtmlFile)
             ? throw new ArgumentException("Entry HTML file is required.", nameof(entryHtmlFile))
@@ -84,15 +85,19 @@ internal sealed class WebViewBridgeHost : IDisposable
         (_entryUri, _expectedOrigin, _isDevServer) = ResolveEntryTarget(_entryHtmlFile);
 
         _webView.AllowExternalDrop = false;
-        _webView.DefaultBackgroundColor = _transparentBackground
+        DrawingColor bgColor = _transparentBackground
             ? DrawingColor.Transparent
             : DrawingColor.FromArgb(255, 9, 9, 11);
+        _webView.DefaultBackgroundColor = bgColor;
 
         await _webView.EnsureCoreWebView2Async(environment);
         if (_disposed)
         {
             return;
         }
+
+        // Apply again post-initialization so WebView2CompositionControl never retains an opaque frame.
+        _webView.DefaultBackgroundColor = bgColor;
 
         _core = _webView.CoreWebView2;
         if (!_isDevServer)
@@ -574,6 +579,6 @@ internal sealed class WebViewBridgeHost : IDisposable
             _disposeCts.Dispose();
         }
 
-        _webView.Dispose();
+        (_webView as IDisposable)?.Dispose();
     }
 }

@@ -2,6 +2,12 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.1.2.0] - 2026-12-07
+### Fixed
+- **True OS Per-Pixel Alpha Transparency via `WebView2CompositionControl` (`AiStudioWindow.xaml`, `AiStudioWindow.xaml.cs`, `WebViewBridgeHost.cs`, `studio.css`, `AiStudioApp.tsx`):**
+  - Switched `AiStudioWindow` from `HwndHost`-based `WebView2` (`AllowsTransparency="False"`) to WPF `AllowsTransparency="True"` + Visual-Hosted `WebView2CompositionControl` + 8-direction invisible `<Thumb>` resize borders and work-area-aware custom maximize. This renders true per-pixel alpha transparency across floating capsules with zero rectangular outer backdrop even when Windows Settings → *Transparency effects* (`EnableTransparency`) is disabled (`0`).
+  - Generalized `WebViewBridgeHost` to `IWebView2` and applied `DefaultBackgroundColor` both pre- and post-initialization so `WebView2CompositionControl` never paints an opaque frame, while keeping `.studio-shell` unconditionally transparent regardless of stored `aiStudioBackdrop`.
+
 ## [2.1.1.0] - 2026-12-07
 ### Fixed & Improved
 - **True Floating Transparent Glass (Zero Outer Solid Box) (`AiStudioWindow.xaml`, `AiStudioWindow.xaml.cs`, `Win32Interop.cs`, `studio.css`, `AiStudioApp.tsx`, `GlassAppearancePopover.tsx`):**
