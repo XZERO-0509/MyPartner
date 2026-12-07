@@ -34,6 +34,7 @@ internal partial class IslandWindow : Window
 
     private bool _isClickThrough = true;
     private bool _isNoActivate = true;
+    private bool _isExpandedCard;
     private bool _isFullscreenHidden;
     private bool _isDraggingOverFiles;
     private bool _shelfModuleEnabled = true;
@@ -64,7 +65,11 @@ internal partial class IslandWindow : Window
 
         Deactivated += (_, _) =>
         {
-            RestoreNoActivate();
+            if (!_isExpandedCard)
+            {
+                RestoreNoActivate();
+            }
+
             PostPushMessage("island:command", new { command = "hostFocusLost" });
         };
         DragEnter += OnWindowDragEnterOrOver;
@@ -121,6 +126,29 @@ internal partial class IslandWindow : Window
         _hitRects = rects ?? [];
         ApplyWindowHitRegion();
         UpdateCursorHitTest();
+
+        bool expandedNow = !_isFullscreenHidden && _hitRects.Any(static r => r.Height >= 110);
+        if (expandedNow != _isExpandedCard)
+        {
+            _isExpandedCard = expandedNow;
+            if (expandedNow)
+            {
+                // Save current foreground app and clear WS_EX_NOACTIVATE (without stealing focus)
+                // so a real click into any tab input activates IslandWindow natively on the first click.
+                nint currentFg = Win32Interop.GetForegroundWindow();
+                if (currentFg != 0 && currentFg != _hwnd && currentFg != _dropOverlay.WindowHandle)
+                {
+                    _previousForegroundHwnd = currentFg;
+                }
+
+                SetNoActivate(false);
+            }
+            else
+            {
+                RestoreNoActivate();
+                RestorePreviousForegroundIfFocused();
+            }
+        }
     }
 
     public void SetFullscreenHidden(bool hidden)
@@ -186,6 +214,13 @@ internal partial class IslandWindow : Window
         SetNoActivate(false);
         SetClickThrough(false);
 
+        // If the window was already natively activated by the user's click into an input/textarea,
+        // do not re-focus or call SetFocus(WebView) — preserve Chromium's active DOM caret untouched.
+        if (currentFg == _hwnd)
+        {
+            return;
+        }
+
         uint fgThread = currentFg != 0 ? Win32Interop.GetWindowThreadProcessId(currentFg, out _) : 0;
         uint myThread = Win32Interop.GetCurrentThreadId();
         bool attached = fgThread != 0 &&
@@ -197,14 +232,7 @@ internal partial class IslandWindow : Window
             _ = Win32Interop.SetForegroundWindow(_hwnd);
             _ = Activate();
 
-            // Target WebView2 HWND directly with Win32 SetFocus instead of WPF Focus(),
-            // avoiding MoveFocus(Programmatic) which blurs the user's clicked DOM input.
-            nint webViewHwnd = IslandWebView.Handle;
-            if (webViewHwnd != 0)
-            {
-                _ = Win32Interop.SetFocus(webViewHwnd);
-            }
-            else
+            if (!IslandWebView.IsKeyboardFocusWithin)
             {
                 _ = IslandWebView.Focus();
             }
@@ -220,8 +248,18 @@ internal partial class IslandWindow : Window
 
     public void ReleaseFocus()
     {
-        RestoreNoActivate();
+        // Keep IslandWindow interactive (no WS_EX_NOACTIVATE, no kickback to Chrome) while ExpandedCard is open.
+        if (_isExpandedCard)
+        {
+            return;
+        }
 
+        RestoreNoActivate();
+        RestorePreviousForegroundIfFocused();
+    }
+
+    private void RestorePreviousForegroundIfFocused()
+    {
         if (_hwnd != 0 &&
             Win32Interop.GetForegroundWindow() == _hwnd &&
             _previousForegroundHwnd != 0 &&

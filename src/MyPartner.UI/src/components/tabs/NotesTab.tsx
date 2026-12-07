@@ -444,6 +444,7 @@ export function NotesTab() {
         ) : editorMode === 'edit' ? (
           <textarea
             aria-label="Scratchpad markdown editor"
+            autoFocus
             rows={4}
             value={draftContent}
             placeholder={tr('notes.editorPlaceholder')}

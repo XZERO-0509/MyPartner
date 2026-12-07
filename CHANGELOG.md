@@ -2,6 +2,12 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.1.4.0] - 2026-12-07
+### Fixed
+- **Permanent Fix for Dynamic Island Typing Focus Flicker (`IslandWindow.xaml.cs`, `ExpandedCard.tsx`, `NotesTab.tsx`):**
+  - Replaced forced `SetFocus(IslandWebView.Handle)` and mid-interaction `ReleaseFocus()` kickbacks with native Win32 activation lifecycle tied to `ExpandedCard` bounds: clearing `WS_EX_NOACTIVATE` cleanly when expanded so clicking into any input (**Notes**, **Mini Checklist**, **Agenda**, **Focus**, **AI Quick Overlay**) activates natively on the first click without blurring Chromium's active DOM caret or bouncing foreground focus back to Chrome, and restoring `WS_EX_NOACTIVATE` + previous foreground app politely when collapsed.
+  - Added `autoFocus` on the **Notes** scratchpad `<textarea>` when switching to **Edit** or creating a new note.
+
 ## [2.1.3.0] - 2026-12-07
 ### Fixed & Added
 - **Dynamic Island Keyboard Focus & Typing Fix Across All Tabs (`Win32Interop.cs`, `IslandWindow.xaml.cs`, `islandStore.ts`, `ExpandedCard.tsx`):**

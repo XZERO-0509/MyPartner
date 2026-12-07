@@ -122,18 +122,15 @@ export function ExpandedCard() {
     }
   };
 
-  const handleEditableFocusAcquisition = (target: EventTarget | null) => {
+  const handleEditableFocusCapture = (target: EventTarget | null) => {
     if (isEditableTextElement(target)) {
-      const store = islandStore.getState();
-      store.setTyping(true);
-      store.requestFocus(true);
+      islandStore.getState().setTyping(true);
     }
   };
 
   return (
     <div
-      onPointerDownCapture={(e) => handleEditableFocusAcquisition(e.target)}
-      onFocusCapture={(e) => handleEditableFocusAcquisition(e.target)}
+      onFocusCapture={(e) => handleEditableFocusCapture(e.target)}
       className="relative w-[456px] p-3 text-white select-none"
     >
       {/* Top Pill-Tab Bar + Utilities */}
