@@ -27,9 +27,12 @@ namespace MyPartner.Host;
 public partial class App : WpfApplication
 {
     private const string SingleInstanceMutexName = @"Local\MyPartner.SingleInstance.Mutex";
+    private const string SingleInstanceActivateEventName = @"Local\MyPartner.SingleInstance.Activate";
 
     private Mutex? _singleInstanceMutex;
     private bool _ownsMutex;
+    private EventWaitHandle? _activateEvent;
+    private RegisteredWaitHandle? _activateWaitHandle;
 
     private SqliteConnection? _dbConnection;
     private readonly SemaphoreSlim _dbGate = new(1, 1);
@@ -76,9 +79,41 @@ public partial class App : WpfApplication
         _ownsMutex = createdNew;
         if (!createdNew)
         {
+            try
+            {
+                if (EventWaitHandle.TryOpenExisting(SingleInstanceActivateEventName, out EventWaitHandle? existingEvent))
+                {
+                    using (existingEvent)
+                    {
+                        existingEvent.Set();
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is WaitHandleCannotBeOpenedException or UnauthorizedAccessException or IOException)
+            {
+                // Best-effort wake signal; proceed with clean exit.
+            }
+
             Shutdown(0);
             return;
         }
+
+        _activateEvent = new EventWaitHandle(
+            initialState: false,
+            EventResetMode.AutoReset,
+            SingleInstanceActivateEventName);
+        _activateWaitHandle = ThreadPool.RegisterWaitForSingleObject(
+            _activateEvent,
+            static (state, timedOut) =>
+            {
+                if (!timedOut && state is App app && !app._shutdownCts.IsCancellationRequested)
+                {
+                    app.HandleSecondInstanceActivated();
+                }
+            },
+            this,
+            Timeout.Infinite,
+            executeOnlyOnce: false);
 
         if (!IsWebView2RuntimeAvailable(out _))
         {
@@ -192,6 +227,11 @@ public partial class App : WpfApplication
             _dbGate.Dispose();
             _shutdownCts.Dispose();
         }
+
+        _activateWaitHandle?.Unregister(null);
+        _activateWaitHandle = null;
+        _activateEvent?.Dispose();
+        _activateEvent = null;
 
         if (_singleInstanceMutex is not null)
         {
@@ -906,6 +946,25 @@ public partial class App : WpfApplication
         _schedulerService?.SetVisibilityFlags(_fullscreenDetector?.IsFullscreen == true, _isManuallyHidden);
         _trayIconManager?.UpdateState(_isManuallyHidden, _currentSettings.DndMode, _currentSettings.PrivacyMode);
         _islandWindow?.PostPushMessage("island:command", new { command = "toggleHide" });
+    }
+
+    private void HandleSecondInstanceActivated()
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        _ = Dispatcher.BeginInvoke(() =>
+        {
+            if (_isManuallyHidden)
+            {
+                ToggleManualHideFromHost();
+            }
+
+            SummonOverFullscreenIfNeeded();
+            RunGuardedAsync(() => OpenOrFocusAiStudioWindowAsync());
+        });
     }
 
     private void PostToWindowSafely<TWindow>(
