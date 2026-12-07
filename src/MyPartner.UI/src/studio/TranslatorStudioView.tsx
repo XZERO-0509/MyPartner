@@ -8,7 +8,6 @@ import {
   Copy,
   FileOutput,
   Languages,
-  Settings,
   Square,
   X,
 } from 'lucide-react';
@@ -175,6 +174,16 @@ export function TranslatorStudioView({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <span
+            className={`hidden sm:inline-flex items-center rounded-full border px-2.5 py-1 text-[10.5px] font-medium ${
+              isLight
+                ? 'border-emerald-600/25 bg-emerald-500/15 text-emerald-900'
+                : 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200'
+            }`}
+          >
+            Instant · Tanpa API Key
+          </span>
+
           <select
             aria-label="Register or tone"
             value={tone}
@@ -325,7 +334,7 @@ export function TranslatorStudioView({
             {translateError && (
               <div
                 role="alert"
-                className={`rounded-xl border px-3 py-2 text-xs space-y-2 ${
+                className={`rounded-xl border px-3 py-2 text-xs ${
                   isLight
                     ? 'border-rose-500/40 bg-rose-500/15 text-rose-950'
                     : 'border-rose-400/40 bg-rose-500/15 text-rose-100'
@@ -343,16 +352,6 @@ export function TranslatorStudioView({
                     className="rounded-full p-0.5 opacity-70 hover:opacity-100"
                   >
                     <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <div className="flex items-center gap-2 pl-6">
-                  <button
-                    type="button"
-                    onClick={() => void hostBridge.send('app:openSettingsWindow', {}).catch(() => {})}
-                    className="inline-flex items-center gap-1 rounded-full bg-sky-500/25 px-2.5 py-1 text-[11px] font-medium hover:bg-sky-500/35"
-                  >
-                    <Settings className="h-3 w-3" />
-                    <span>Buka Settings</span>
                   </button>
                 </div>
               </div>

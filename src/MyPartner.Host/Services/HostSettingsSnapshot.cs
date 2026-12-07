@@ -86,6 +86,14 @@ internal sealed record HostSettingsSnapshot
     public int AiStudioTextOpacityPercent { get; init; } = 90;
     public bool AiStudioStealthMode { get; init; }
     public bool AiStudioTopmost { get; init; }
+    public string WeatherUnit { get; init; } = "C";
+    public string WeatherLocationMode { get; init; } = "auto";
+    public string WeatherCustomCity { get; init; } = string.Empty;
+    public string WeatherCustomRegion { get; init; } = string.Empty;
+    public string WeatherCustomCountry { get; init; } = string.Empty;
+    public double? WeatherCustomLat { get; init; }
+    public double? WeatherCustomLon { get; init; }
+    public string WeatherCustomTimezone { get; init; } = "auto";
 
     public static HostSettingsSnapshot Default { get; } = new();
 
@@ -177,6 +185,14 @@ internal sealed record HostSettingsSnapshot
             AiStudioTextOpacityPercent = ReadClampedInt(raw, "aiStudioTextOpacityPercent", d.AiStudioTextOpacityPercent, 15, 100),
             AiStudioStealthMode = ReadBool(raw, "aiStudioStealthMode", d.AiStudioStealthMode),
             AiStudioTopmost = ReadBool(raw, "aiStudioTopmost", d.AiStudioTopmost),
+            WeatherUnit = ReadEnumString(raw, "weatherUnit", d.WeatherUnit, "C", "F"),
+            WeatherLocationMode = ReadEnumString(raw, "weatherLocationMode", d.WeatherLocationMode, "auto", "custom"),
+            WeatherCustomCity = ReadOptionalBoundedString(raw, "weatherCustomCity", 120),
+            WeatherCustomRegion = ReadOptionalBoundedString(raw, "weatherCustomRegion", 120),
+            WeatherCustomCountry = ReadOptionalBoundedString(raw, "weatherCustomCountry", 120),
+            WeatherCustomLat = ReadOptionalDouble(raw, "weatherCustomLat"),
+            WeatherCustomLon = ReadOptionalDouble(raw, "weatherCustomLon"),
+            WeatherCustomTimezone = ReadString(raw, "weatherCustomTimezone", d.WeatherCustomTimezone),
         };
     }
 
@@ -270,6 +286,19 @@ internal sealed record HostSettingsSnapshot
         }
 
         return fallback;
+    }
+
+    private static double? ReadOptionalDouble(IReadOnlyDictionary<string, JsonElement> raw, string key)
+    {
+        if (raw.TryGetValue(key, out JsonElement elem) &&
+            elem.ValueKind == JsonValueKind.Number &&
+            elem.TryGetDouble(out double val) &&
+            double.IsFinite(val))
+        {
+            return val;
+        }
+
+        return null;
     }
 
     private static IReadOnlyList<string> ReadStringArray(IReadOnlyDictionary<string, JsonElement> raw, string key)

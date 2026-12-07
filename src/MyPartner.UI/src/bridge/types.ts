@@ -50,6 +50,23 @@ export const ALLOWED_BRIDGE_COMMANDS = [
   'ai:deleteProviderSecret',
   'ai:testProviderConnection',
   'studio:windowControl',
+  'weather:get',
+  'weather:searchCities',
+  'weather:setLocation',
+  'notebook:list',
+  'notebook:get',
+  'notebook:create',
+  'notebook:update',
+  'notebook:delete',
+  'notebook:pickFiles',
+  'notebook:addNote',
+  'notebook:updateNote',
+  'notebook:addLink',
+  'notebook:deleteSource',
+  'notebook:openSource',
+  'notebook:revealSource',
+  'notebook:pickCover',
+  'notebook:readPreview',
 ] as const;
 
 export type BridgeCommandType = (typeof ALLOWED_BRIDGE_COMMANDS)[number];
@@ -305,7 +322,121 @@ export type AiModelTier = 'auto' | 'everyday' | 'deep' | 'complex' | 'custom';
 export type AiThinkingLevel = 'off' | 'low' | 'medium' | 'high';
 export type AiSystemPersona = 'default' | 'concise' | 'tutor' | 'coder' | 'academic' | 'japanese';
 export type AiOverlayMode = 'ai' | 'translate' | 'snip';
-export type AiStudioView = 'chat' | 'translate' | 'document';
+export type AiStudioView = 'weather' | 'notebooks' | 'agenda' | 'translate' | 'document' | 'chat';
+
+export type WeatherConditionKind =
+  | 'clear'
+  | 'partlyCloudy'
+  | 'cloudy'
+  | 'fog'
+  | 'drizzle'
+  | 'rain'
+  | 'snow'
+  | 'thunderstorm';
+
+export interface WeatherLocation {
+  city: string;
+  region: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  timezone: string;
+  isAutoDetected?: boolean;
+}
+
+export interface WeatherHourlyPoint {
+  timeIso: string;
+  temperatureC: number;
+  weatherCode: number;
+  conditionKind: WeatherConditionKind | string;
+  isDay: boolean;
+  precipitationProbability: number;
+}
+
+export interface WeatherDailyPoint {
+  dateIso: string;
+  weatherCode: number;
+  conditionKind: WeatherConditionKind | string;
+  conditionLabel: string;
+  tempMaxC: number;
+  tempMinC: number;
+  precipitationProbabilityMax: number;
+  uvIndexMax: number;
+  sunriseIso: string;
+  sunsetIso: string;
+}
+
+export interface WeatherSnapshot {
+  location: WeatherLocation;
+  temperatureC: number;
+  apparentTemperatureC: number;
+  tempMaxC: number;
+  tempMinC: number;
+  weatherCode: number;
+  conditionKind: WeatherConditionKind | string;
+  conditionLabel: string;
+  isDay: boolean;
+  humidityPercent: number;
+  cloudCoverPercent: number;
+  windSpeedKmh: number;
+  windDirectionDeg: number;
+  windGustsKmh: number;
+  pressureHpa: number;
+  precipitationMm: number;
+  rainMm: number;
+  visibilityKm: number;
+  uvIndex: number;
+  usAqi?: number | null;
+  pm25?: number | null;
+  pm10?: number | null;
+  sunriseIso: string;
+  sunsetIso: string;
+  hourly: WeatherHourlyPoint[];
+  daily: WeatherDailyPoint[];
+  updatedAt: string;
+  isFallbackData?: boolean;
+  errorMessage?: string | null;
+}
+
+export interface NotebookSummary {
+  id: string;
+  title: string;
+  emoji: string;
+  coverImageDataUrl?: string | null;
+  colorAccent?: string | null;
+  pinned: boolean;
+  sourceCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NotebookSourceRecord {
+  id: string;
+  notebookId: string;
+  kind: 'file' | 'note' | 'link' | string;
+  title: string;
+  filePath?: string | null;
+  fileSize: number;
+  fileExt?: string | null;
+  url?: string | null;
+  noteContent?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NotebookDetail {
+  notebook: NotebookSummary;
+  sources: NotebookSourceRecord[];
+}
+
+export interface NotebookFilePreview {
+  sourceId: string;
+  title: string;
+  content?: string | null;
+  supported: boolean;
+  truncated: boolean;
+  message?: string | null;
+}
 
 export interface AiCitation {
   title: string;
@@ -501,6 +632,14 @@ export interface SettingsSnapshot {
   aiStudioTextOpacityPercent: number;
   aiStudioStealthMode: boolean;
   aiStudioTopmost: boolean;
+  weatherUnit: 'C' | 'F';
+  weatherLocationMode: 'auto' | 'custom';
+  weatherCustomCity: string;
+  weatherCustomRegion: string;
+  weatherCustomCountry: string;
+  weatherCustomLat?: number | null;
+  weatherCustomLon?: number | null;
+  weatherCustomTimezone: string;
 }
 
 export const DEFAULT_SETTINGS: SettingsSnapshot = {
@@ -582,6 +721,14 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   aiStudioTextOpacityPercent: 90,
   aiStudioStealthMode: false,
   aiStudioTopmost: false,
+  weatherUnit: 'C',
+  weatherLocationMode: 'auto',
+  weatherCustomCity: '',
+  weatherCustomRegion: '',
+  weatherCustomCountry: '',
+  weatherCustomLat: null,
+  weatherCustomLon: null,
+  weatherCustomTimezone: 'auto',
 };
 
 export type DataCrudPayload =
@@ -760,6 +907,39 @@ export interface BridgeCommandPayloadMap {
     value?: string;
     enabled?: boolean;
   };
+  'weather:get': { forceRefresh?: boolean };
+  'weather:searchCities': { query: string };
+  'weather:setLocation':
+    | { mode: 'auto' }
+    | {
+        mode?: 'custom';
+        city: string;
+        region?: string;
+        country?: string;
+        latitude: number;
+        longitude: number;
+        timezone?: string;
+      };
+  'notebook:list': Record<string, never>;
+  'notebook:get': { notebookId: string };
+  'notebook:create': { title?: string; emoji?: string; colorAccent?: string };
+  'notebook:update': {
+    notebookId: string;
+    title?: string;
+    emoji?: string;
+    clearCover?: boolean;
+    pinned?: boolean;
+  };
+  'notebook:delete': { notebookId: string };
+  'notebook:pickFiles': { notebookId: string };
+  'notebook:addNote': { notebookId: string; title?: string; content?: string };
+  'notebook:updateNote': { sourceId: string; title?: string; content?: string };
+  'notebook:addLink': { notebookId: string; title?: string; url: string };
+  'notebook:deleteSource': { sourceId: string };
+  'notebook:openSource': { sourceId: string };
+  'notebook:revealSource': { sourceId: string };
+  'notebook:pickCover': { notebookId: string };
+  'notebook:readPreview': { sourceId: string };
 }
 
 export interface BridgeCommandResponseMap {
@@ -814,6 +994,23 @@ export interface BridgeCommandResponseMap {
   'ai:deleteProviderSecret': { deleted: boolean; providerId: string };
   'ai:testProviderConnection': { providerId: string; ok: boolean; message: string };
   'studio:windowControl': undefined;
+  'weather:get': WeatherSnapshot;
+  'weather:searchCities': WeatherLocation[];
+  'weather:setLocation': WeatherSnapshot;
+  'notebook:list': NotebookSummary[];
+  'notebook:get': NotebookDetail;
+  'notebook:create': NotebookSummary;
+  'notebook:update': NotebookSummary;
+  'notebook:delete': { deleted: boolean };
+  'notebook:pickFiles': NotebookSourceRecord[];
+  'notebook:addNote': NotebookSourceRecord;
+  'notebook:updateNote': NotebookSourceRecord;
+  'notebook:addLink': NotebookSourceRecord;
+  'notebook:deleteSource': { deleted: boolean };
+  'notebook:openSource': { action: string };
+  'notebook:revealSource': undefined;
+  'notebook:pickCover': NotebookSummary | null;
+  'notebook:readPreview': NotebookFilePreview;
 }
 
 export type IslandHostCommandName =
@@ -848,6 +1045,7 @@ export type HostPushMessage =
         audioBrightness?: SystemAudioBrightnessPayload | null;
         aiStatus?: AiProviderStatusSnapshot | null;
         sessions?: AiSessionSummary[];
+        weather?: WeatherSnapshot | null;
         initialView?: AiStudioView | null;
         initialSessionId?: string | null;
         initialText?: string | null;
@@ -866,6 +1064,7 @@ export type HostPushMessage =
     }
   | { type: 'ai:status'; payload: AiProviderStatusSnapshot }
   | { type: 'ai:streamDelta'; payload: AiStreamDeltaPayload }
+  | { type: 'weather:state'; payload: WeatherSnapshot }
   | {
       type: 'studio:handoff';
       payload: {

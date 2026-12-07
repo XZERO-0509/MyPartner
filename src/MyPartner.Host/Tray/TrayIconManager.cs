@@ -51,7 +51,7 @@ internal sealed class TrayIconManager : IDisposable
         ]);
         if (onOpenAiStudio is not null)
         {
-            _menu.Items.Add(new Forms.ToolStripMenuItem("Open AI Studio", null, (_, _) => onOpenAiStudio()));
+            _menu.Items.Add(new Forms.ToolStripMenuItem("Open MP Workspace", null, (_, _) => onOpenAiStudio()));
         }
 
         _menu.Items.Add(settingsItem);

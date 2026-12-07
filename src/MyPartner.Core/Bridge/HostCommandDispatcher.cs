@@ -7,6 +7,7 @@ using MyPartner.Core.Calendar;
 using MyPartner.Core.Island;
 using MyPartner.Core.Repositories;
 using MyPartner.Core.Security;
+using MyPartner.Core.Weather;
 
 namespace MyPartner.Core.Bridge;
 
@@ -34,6 +35,8 @@ public sealed class HostCommandDispatcher
     private IScheduleDocumentScanner? _scheduleDocumentScanner;
     private IAiHostService? _aiHostService;
     private IStudioWindowActions? _studioWindowActions;
+    private IWeatherHostService? _weatherHostService;
+    private INotebookHostService? _notebookHostService;
 
     public HostCommandDispatcher(
         SettingsRepository settingsRepository,
@@ -91,6 +94,12 @@ public sealed class HostCommandDispatcher
 
     public void BindStudioWindowActions(IStudioWindowActions studioWindowActions) =>
         _studioWindowActions = studioWindowActions ?? throw new ArgumentNullException(nameof(studioWindowActions));
+
+    public void BindWeatherHostService(IWeatherHostService weatherHostService) =>
+        _weatherHostService = weatherHostService ?? throw new ArgumentNullException(nameof(weatherHostService));
+
+    public void BindNotebookHostService(INotebookHostService notebookHostService) =>
+        _notebookHostService = notebookHostService ?? throw new ArgumentNullException(nameof(notebookHostService));
 
     /// <summary>
     /// Validates and routes <paramref name="envelope"/> against <see cref="BridgeSecurityGuard"/>,
@@ -152,6 +161,12 @@ public sealed class HostCommandDispatcher
                     => await HandleAiCommandAsync(envelope, source, cancellationToken).ConfigureAwait(false),
                 "studio:windowControl"
                     => await HandleStudioWindowControlAsync(envelope, cancellationToken).ConfigureAwait(false),
+                "weather:get" or "weather:searchCities" or "weather:setLocation"
+                    => await HandleWeatherCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
+                "notebook:list" or "notebook:get" or "notebook:create" or "notebook:update" or "notebook:delete" or
+                "notebook:pickFiles" or "notebook:addNote" or "notebook:updateNote" or "notebook:addLink" or
+                "notebook:deleteSource" or "notebook:openSource" or "notebook:revealSource" or "notebook:pickCover" or "notebook:readPreview"
+                    => await HandleNotebookCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
                 _ => BridgeResponse.Failure(envelope.Id, envelope.Type, "forbidden_command", "Unsupported command."),
             };
         }
@@ -1895,6 +1910,281 @@ public sealed class HostCommandDispatcher
 
             default:
                 return InvalidPayload(envelope, "Unsupported AI command.");
+        }
+    }
+
+    private async Task<BridgeResponse> HandleWeatherCommandAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)
+    {
+        if (_weatherHostService is null)
+        {
+            return ServiceUnavailable(envelope, nameof(IWeatherHostService));
+        }
+
+        switch (envelope.Type)
+        {
+            case "weather:get":
+            {
+                if (!TryGetOptionalBoolStrict(envelope.Payload, "forceRefresh", out bool? forceRefresh))
+                {
+                    return InvalidPayload(envelope, "weather:get 'forceRefresh' must be a boolean.");
+                }
+
+                WeatherSnapshot snapshot = await _weatherHostService
+                    .GetWeatherAsync(forceRefresh ?? false, cancellationToken)
+                    .ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, snapshot);
+            }
+
+            case "weather:searchCities":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "query", out string query))
+                {
+                    return InvalidPayload(envelope, "weather:searchCities requires non-empty 'query'.");
+                }
+
+                IReadOnlyList<WeatherLocation> cities = await _weatherHostService
+                    .SearchLocationsAsync(query, cancellationToken)
+                    .ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, cities);
+            }
+
+            case "weather:setLocation":
+            {
+                if (!TryGetOptionalStringStrict(envelope.Payload, "mode", out string? mode))
+                {
+                    return InvalidPayload(envelope, "weather:setLocation 'mode' must be a string.");
+                }
+
+                if (string.Equals(mode, "auto", StringComparison.OrdinalIgnoreCase))
+                {
+                    WeatherSnapshot autoSnap = await _weatherHostService
+                        .SetLocationAsync(null, cancellationToken)
+                        .ConfigureAwait(false);
+                    return BridgeResponse.Success(envelope.Id, envelope.Type, autoSnap);
+                }
+
+                if (!TryGetRequiredString(envelope.Payload, "city", out string city) ||
+                    !TryGetDouble(envelope.Payload, "latitude", out double lat) ||
+                    !TryGetDouble(envelope.Payload, "longitude", out double lon) ||
+                    lat is < -90 or > 90 ||
+                    lon is < -180 or > 180 ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "region", out string? region) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "country", out string? country) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "timezone", out string? tz))
+                {
+                    return InvalidPayload(envelope, "weather:setLocation requires valid 'city', 'latitude', and 'longitude'.");
+                }
+
+                var loc = new WeatherLocation(
+                    city,
+                    region ?? string.Empty,
+                    country ?? string.Empty,
+                    lat,
+                    lon,
+                    string.IsNullOrWhiteSpace(tz) ? "auto" : tz.Trim(),
+                    IsAutoDetected: false);
+
+                WeatherSnapshot customSnap = await _weatherHostService
+                    .SetLocationAsync(loc, cancellationToken)
+                    .ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, customSnap);
+            }
+
+            default:
+                return InvalidPayload(envelope, "Unsupported weather command.");
+        }
+    }
+
+    private async Task<BridgeResponse> HandleNotebookCommandAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)
+    {
+        if (_notebookHostService is null)
+        {
+            return ServiceUnavailable(envelope, nameof(INotebookHostService));
+        }
+
+        switch (envelope.Type)
+        {
+            case "notebook:list":
+                return BridgeResponse.Success(
+                    envelope.Id,
+                    envelope.Type,
+                    await _notebookHostService.ListNotebooksAsync(cancellationToken).ConfigureAwait(false));
+
+            case "notebook:get":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "notebookId", out string notebookId))
+                {
+                    return InvalidPayload(envelope, "notebook:get requires 'notebookId'.");
+                }
+
+                NotebookDetail? detail = await _notebookHostService.GetNotebookDetailAsync(notebookId, cancellationToken).ConfigureAwait(false);
+                return detail is not null
+                    ? BridgeResponse.Success(envelope.Id, envelope.Type, detail)
+                    : BridgeResponse.Failure(envelope.Id, envelope.Type, "not_found", $"Notebook '{notebookId}' not found.");
+            }
+
+            case "notebook:create":
+            {
+                if (!TryGetOptionalStringStrict(envelope.Payload, "title", out string? title) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "emoji", out string? emoji) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "colorAccent", out string? colorAccent))
+                {
+                    return InvalidPayload(envelope, "notebook:create contains invalid fields.");
+                }
+
+                NotebookSummary created = await _notebookHostService
+                    .CreateNotebookAsync(title ?? "Notebook baru", emoji, colorAccent, cancellationToken)
+                    .ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, created);
+            }
+
+            case "notebook:update":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "notebookId", out string notebookId) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "title", out string? title) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "emoji", out string? emoji) ||
+                    !TryGetOptionalBoolStrict(envelope.Payload, "clearCover", out bool? clearCover) ||
+                    !TryGetOptionalBoolStrict(envelope.Payload, "pinned", out bool? pinned))
+                {
+                    return InvalidPayload(envelope, "notebook:update contains invalid fields.");
+                }
+
+                NotebookSummary? updated = await _notebookHostService
+                    .UpdateNotebookAsync(notebookId, title, emoji, clearCover ?? false, pinned, cancellationToken)
+                    .ConfigureAwait(false);
+                return updated is not null
+                    ? BridgeResponse.Success(envelope.Id, envelope.Type, updated)
+                    : BridgeResponse.Failure(envelope.Id, envelope.Type, "not_found", $"Notebook '{notebookId}' not found.");
+            }
+
+            case "notebook:delete":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "notebookId", out string notebookId))
+                {
+                    return InvalidPayload(envelope, "notebook:delete requires 'notebookId'.");
+                }
+
+                bool deleted = await _notebookHostService.DeleteNotebookAsync(notebookId, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, new { deleted });
+            }
+
+            case "notebook:pickFiles":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "notebookId", out string notebookId))
+                {
+                    return InvalidPayload(envelope, "notebook:pickFiles requires 'notebookId'.");
+                }
+
+                IReadOnlyList<NotebookSourceRecord> added = await _notebookHostService
+                    .PickAndAddFilesAsync(notebookId, cancellationToken)
+                    .ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, added);
+            }
+
+            case "notebook:addNote":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "notebookId", out string notebookId) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "title", out string? title) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "content", out string? content))
+                {
+                    return InvalidPayload(envelope, "notebook:addNote contains invalid fields.");
+                }
+
+                NotebookSourceRecord note = await _notebookHostService
+                    .AddNoteSourceAsync(notebookId, title ?? "Catatan", content ?? string.Empty, cancellationToken)
+                    .ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, note);
+            }
+
+            case "notebook:updateNote":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "sourceId", out string sourceId) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "title", out string? title) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "content", out string? content))
+                {
+                    return InvalidPayload(envelope, "notebook:updateNote contains invalid fields.");
+                }
+
+                NotebookSourceRecord? updated = await _notebookHostService
+                    .UpdateNoteSourceAsync(sourceId, title, content, cancellationToken)
+                    .ConfigureAwait(false);
+                return updated is not null
+                    ? BridgeResponse.Success(envelope.Id, envelope.Type, updated)
+                    : BridgeResponse.Failure(envelope.Id, envelope.Type, "not_found", $"Note source '{sourceId}' not found.");
+            }
+
+            case "notebook:addLink":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "notebookId", out string notebookId) ||
+                    !TryGetRequiredString(envelope.Payload, "url", out string url) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "title", out string? title))
+                {
+                    return InvalidPayload(envelope, "notebook:addLink requires 'notebookId' and valid 'url'.");
+                }
+
+                NotebookSourceRecord link = await _notebookHostService
+                    .AddLinkSourceAsync(notebookId, title ?? url, url, cancellationToken)
+                    .ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, link);
+            }
+
+            case "notebook:deleteSource":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "sourceId", out string sourceId))
+                {
+                    return InvalidPayload(envelope, "notebook:deleteSource requires 'sourceId'.");
+                }
+
+                bool deleted = await _notebookHostService.DeleteSourceAsync(sourceId, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, new { deleted });
+            }
+
+            case "notebook:openSource":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "sourceId", out string sourceId))
+                {
+                    return InvalidPayload(envelope, "notebook:openSource requires 'sourceId'.");
+                }
+
+                string action = await _notebookHostService.OpenSourceAsync(sourceId, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, new { action });
+            }
+
+            case "notebook:revealSource":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "sourceId", out string sourceId))
+                {
+                    return InvalidPayload(envelope, "notebook:revealSource requires 'sourceId'.");
+                }
+
+                await _notebookHostService.RevealSourceAsync(sourceId, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type);
+            }
+
+            case "notebook:pickCover":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "notebookId", out string notebookId))
+                {
+                    return InvalidPayload(envelope, "notebook:pickCover requires 'notebookId'.");
+                }
+
+                NotebookSummary? updated = await _notebookHostService.PickCoverImageAsync(notebookId, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, updated);
+            }
+
+            case "notebook:readPreview":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "sourceId", out string sourceId))
+                {
+                    return InvalidPayload(envelope, "notebook:readPreview requires 'sourceId'.");
+                }
+
+                NotebookFilePreview preview = await _notebookHostService.ReadPreviewAsync(sourceId, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, preview);
+            }
+
+            default:
+                return InvalidPayload(envelope, "Unsupported notebook command.");
         }
     }
 

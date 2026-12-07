@@ -1,0 +1,562 @@
+import { useState } from 'react';
+import {
+  Cloud,
+  CloudDrizzle,
+  CloudFog,
+  CloudLightning,
+  CloudRain,
+  CloudSnow,
+  CloudSun,
+  Droplets,
+  Eye,
+  Gauge,
+  LocateFixed,
+  Moon,
+  RefreshCw,
+  Search,
+  Sun,
+  Sunrise,
+  Sunset,
+  Wind,
+} from 'lucide-react';
+import { hostBridge } from '../bridge/hostBridge';
+import type {
+  AiStudioTheme,
+  WeatherConditionKind,
+  WeatherLocation,
+  WeatherSnapshot,
+} from '../bridge/types';
+import { WeatherAnimationCanvas } from './WeatherAnimationCanvas';
+
+export interface WeatherWorkspaceViewProps {
+  surfaceTheme: AiStudioTheme;
+  weather: WeatherSnapshot | null;
+  weatherUnit: 'C' | 'F';
+  onWeatherChange: (next: WeatherSnapshot) => void;
+  onChangeUnit: (unit: 'C' | 'F') => void;
+}
+
+function formatTemp(tempC: number, unit: 'C' | 'F'): string {
+  const val = unit === 'F' ? tempC * 1.8 + 32 : tempC;
+  return `${Math.round(val)}°`;
+}
+
+function formatHourLabel(timeIso: string): string {
+  if (!timeIso) {
+    return '--';
+  }
+  const idx = timeIso.indexOf('T');
+  if (idx >= 0 && timeIso.length >= idx + 6) {
+    return timeIso.slice(idx + 1, idx + 6);
+  }
+  return timeIso;
+}
+
+function formatDayLabel(dateIso: string, idx: number): string {
+  if (idx === 0) {
+    return 'Hari ini';
+  }
+  const parsed = new Date(`${dateIso}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) {
+    return dateIso;
+  }
+  return parsed.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function formatWindDirection(deg: number): string {
+  const dirs = ['U', 'TL', 'T', 'TG', 'S', 'BD', 'B', 'BL'];
+  const idx = Math.round(((deg % 360) + 360) % 360 / 45) % 8;
+  return dirs[idx] ?? 'U';
+}
+
+function describeAqi(aqi: number | null | undefined): { label: string; colorClass: string } {
+  if (aqi === null || aqi === undefined) {
+    return { label: 'Belum tersedia', colorClass: 'text-zinc-400' };
+  }
+  if (aqi <= 50) {
+    return { label: 'Baik', colorClass: 'text-emerald-400' };
+  }
+  if (aqi <= 100) {
+    return { label: 'Sedang', colorClass: 'text-amber-400' };
+  }
+  if (aqi <= 150) {
+    return { label: 'Sensitif', colorClass: 'text-orange-400' };
+  }
+  return { label: 'Tidak Sehat', colorClass: 'text-rose-400' };
+}
+
+export function WeatherConditionIcon({
+  kind,
+  isDay = true,
+  className = 'h-5 w-5',
+}: {
+  kind: WeatherConditionKind | string;
+  isDay?: boolean;
+  className?: string;
+}) {
+  switch (kind) {
+    case 'clear':
+      return isDay ? (
+        <Sun className={`${className} text-amber-400`} />
+      ) : (
+        <Moon className={`${className} text-indigo-300`} />
+      );
+    case 'partlyCloudy':
+      return <CloudSun className={`${className} text-sky-400`} />;
+    case 'cloudy':
+      return <Cloud className={`${className} text-slate-400`} />;
+    case 'fog':
+      return <CloudFog className={`${className} text-slate-400`} />;
+    case 'drizzle':
+      return <CloudDrizzle className={`${className} text-sky-400`} />;
+    case 'rain':
+      return <CloudRain className={`${className} text-blue-400`} />;
+    case 'thunderstorm':
+      return <CloudLightning className={`${className} text-amber-400`} />;
+    case 'snow':
+      return <CloudSnow className={`${className} text-cyan-200`} />;
+    default:
+      return <CloudSun className={`${className} text-sky-400`} />;
+  }
+}
+
+export function WeatherWorkspaceView({
+  surfaceTheme,
+  weather,
+  weatherUnit,
+  onWeatherChange,
+  onChangeUnit,
+}: WeatherWorkspaceViewProps) {
+  const isLight = surfaceTheme === 'light';
+  const [cityQuery, setCityQuery] = useState('');
+  const [cityResults, setCityResults] = useState<WeatherLocation[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [previewCondition, setPreviewCondition] = useState<WeatherConditionKind | null>(null);
+
+  const activeCondition = previewCondition ?? weather?.conditionKind ?? 'partlyCloudy';
+  const isDay = weather?.isDay ?? true;
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      const res = await hostBridge.send('weather:get', { forceRefresh: true });
+      if (res.ok && res.data) {
+        onWeatherChange(res.data);
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleSearchCities = async (q: string) => {
+    setCityQuery(q);
+    if (q.trim().length < 2) {
+      setCityResults([]);
+      return;
+    }
+
+    setSearching(true);
+    try {
+      const res = await hostBridge.send('weather:searchCities', { query: q.trim() });
+      if (res.ok && Array.isArray(res.data)) {
+        setCityResults(res.data);
+      }
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleSelectLocation = async (loc: WeatherLocation | null) => {
+    setCityResults([]);
+    setCityQuery('');
+    setRefreshing(true);
+    try {
+      const res = await hostBridge.send(
+        'weather:setLocation',
+        loc
+          ? {
+              mode: 'custom',
+              city: loc.city,
+              region: loc.region,
+              country: loc.country,
+              latitude: loc.latitude,
+              longitude: loc.longitude,
+              timezone: loc.timezone,
+            }
+          : { mode: 'auto' },
+      );
+      if (res.ok && res.data) {
+        onWeatherChange(res.data);
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const aqiMeta = describeAqi(weather?.usAqi);
+  const dailyMinAll =
+    weather && weather.daily.length > 0
+      ? Math.min(...weather.daily.map((d) => d.tempMinC))
+      : 20;
+  const dailyMaxAll =
+    weather && weather.daily.length > 0
+      ? Math.max(...weather.daily.map((d) => d.tempMaxC))
+      : 34;
+  const dailySpan = Math.max(1, dailyMaxAll - dailyMinAll);
+
+  return (
+    <div className="relative h-full min-h-0 flex flex-col gap-3 overflow-hidden rounded-[22px]">
+      <WeatherAnimationCanvas
+        conditionKind={activeCondition}
+        isDay={isDay}
+        isLight={isLight}
+      />
+
+      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto studio-scroll p-1.5 space-y-3">
+        {/* Top Weather Controls Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="relative flex-1 min-w-[210px] max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 opacity-60" />
+            <input
+              type="text"
+              aria-label="Cari kota cuaca"
+              value={cityQuery}
+              onChange={(e) => void handleSearchCities(e.target.value)}
+              placeholder="Cari kota (mis. Jakarta, Tokyo, Bandung)..."
+              className={`w-full rounded-full border pl-8 pr-3 py-1.5 text-xs focus:border-sky-400/60 focus:outline-none ${
+                isLight
+                  ? 'border-black/10 bg-white/70 text-zinc-900 placeholder:text-zinc-500'
+                  : 'border-white/15 bg-black/35 text-zinc-100 placeholder:text-zinc-400'
+              }`}
+            />
+
+            {cityResults.length > 0 && (
+              <div
+                role="listbox"
+                aria-label="Hasil pencarian kota"
+                className="studio-popover absolute left-0 right-0 top-9 z-30 max-h-56 overflow-y-auto studio-scroll p-1.5 space-y-0.5"
+              >
+                {cityResults.map((city, idx) => (
+                  <button
+                    key={`${city.city}-${city.latitude}-${city.longitude}-${idx}`}
+                    type="button"
+                    onClick={() => void handleSelectLocation(city)}
+                    className="w-full rounded-xl px-2.5 py-1.5 text-left text-xs hover:bg-white/10 transition-colors flex items-center justify-between gap-2"
+                  >
+                    <span className="font-medium truncate">
+                      {city.city}
+                      {city.region ? `, ${city.region}` : ''}
+                    </span>
+                    <span className="text-[10.5px] text-zinc-400 shrink-0">{city.country}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleSelectLocation(null)}
+              title="Deteksi lokasi otomatis berdasarkan IP"
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                weather?.location.isAutoDetected
+                  ? 'border-sky-400/50 bg-sky-500/20 text-sky-400'
+                  : isLight
+                    ? 'border-black/10 bg-white/65 text-zinc-700 hover:bg-white'
+                    : 'border-white/12 bg-white/[0.06] text-zinc-300 hover:bg-white/10'
+              }`}
+            >
+              <LocateFixed className="h-3 w-3" />
+              <span>Auto Lokasi</span>
+            </button>
+
+            <div
+              role="group"
+              aria-label="Satuan suhu"
+              className={`inline-flex rounded-full border p-0.5 ${
+                isLight ? 'border-black/10 bg-white/60' : 'border-white/12 bg-white/[0.06]'
+              }`}
+            >
+              {(['C', 'F'] as const).map((unit) => (
+                <button
+                  key={unit}
+                  type="button"
+                  onClick={() => onChangeUnit(unit)}
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                    weatherUnit === unit ? 'studio-active-pill' : 'opacity-70 hover:opacity-100'
+                  }`}
+                >
+                  °{unit}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              aria-label="Refresh cuaca"
+              onClick={() => void handleRefresh()}
+              disabled={refreshing || searching}
+              className={`rounded-full border p-1.5 transition-colors disabled:opacity-50 ${
+                isLight
+                  ? 'border-black/10 bg-white/65 text-zinc-800 hover:bg-white'
+                  : 'border-white/12 bg-white/[0.06] text-zinc-200 hover:bg-white/10'
+              }`}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Optional Live Animation Preview Strip */}
+        <div className="flex flex-wrap items-center gap-1 text-[10.5px]">
+          <span className="opacity-65 mr-1">Efek Latar:</span>
+          {(
+            [
+              { id: null, label: 'Live' },
+              { id: 'clear', label: 'Cerah' },
+              { id: 'cloudy', label: 'Mendung' },
+              { id: 'rain', label: 'Hujan' },
+              { id: 'thunderstorm', label: 'Badai' },
+            ] as const
+          ).map((item) => {
+            const active = previewCondition === item.id;
+            return (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => setPreviewCondition(item.id)}
+                className={`rounded-full border px-2 py-0.5 transition-colors ${
+                  active
+                    ? 'studio-active-pill border-transparent'
+                    : isLight
+                      ? 'border-black/10 bg-white/50 text-zinc-700 hover:bg-white/80'
+                      : 'border-white/10 bg-white/[0.05] text-zinc-300 hover:bg-white/10'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {weather?.errorMessage && (
+          <div className="rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 py-1.5 text-[11px] text-amber-200">
+            {weather.errorMessage}
+          </div>
+        )}
+
+        {/* Hero Weather Banner */}
+        <section className="studio-card rounded-[22px] p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <WeatherConditionIcon kind={activeCondition} isDay={isDay} className="h-6 w-6" />
+              <div>
+                <h2 className="text-base font-semibold leading-tight">
+                  {weather?.location.city || 'Memuat kota...'}
+                </h2>
+                <p className={`text-[11px] ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
+                  {[weather?.location.region, weather?.location.country].filter(Boolean).join(', ') ||
+                    'Open-Meteo Live'}
+                </p>
+              </div>
+            </div>
+            <div className="pt-1 flex flex-wrap items-center gap-3 text-xs">
+              <span className="font-medium">{weather?.conditionLabel ?? 'Memuat kondisi...'}</span>
+              {weather && (
+                <span className={isLight ? 'text-zinc-600' : 'text-zinc-300'}>
+                  Terasa seperti {formatTemp(weather.apparentTemperatureC, weatherUnit)} · Min{' '}
+                  {formatTemp(weather.tempMinC, weatherUnit)} / Maks{' '}
+                  {formatTemp(weather.tempMaxC, weatherUnit)}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="text-right">
+            <div className="text-4xl font-bold tracking-tight tabular-nums">
+              {weather ? `${formatTemp(weather.temperatureC, weatherUnit)}${weatherUnit}` : '--°'}
+            </div>
+            {weather && (
+              <div className={`text-[10.5px] ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
+                Awan {weather.cloudCoverPercent}% · Hujan {weather.rainMm} mm
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Hourly 24h Strip */}
+        {weather && weather.hourly.length > 0 && (
+          <section className="studio-card rounded-[20px] p-3 space-y-2">
+            <div className="text-[11px] font-semibold opacity-80">Prakiraan Per Jam (24 Jam)</div>
+            <div className="flex items-center gap-2 overflow-x-auto studio-scroll pb-1">
+              {weather.hourly.map((pt, idx) => (
+                <div
+                  key={`${pt.timeIso}-${idx}`}
+                  className={`shrink-0 w-16 rounded-xl border px-2 py-2 flex flex-col items-center gap-1 text-center ${
+                    isLight ? 'border-black/10 bg-white/50' : 'border-white/10 bg-white/[0.04]'
+                  }`}
+                >
+                  <span className="text-[10px] opacity-75">
+                    {idx === 0 ? 'Skrg' : formatHourLabel(pt.timeIso)}
+                  </span>
+                  <WeatherConditionIcon kind={pt.conditionKind} isDay={pt.isDay} className="h-4 w-4" />
+                  <span className="text-xs font-semibold tabular-nums">
+                    {formatTemp(pt.temperatureC, weatherUnit)}
+                  </span>
+                  <span className="text-[9.5px] text-sky-400">{pt.precipitationProbability}%</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* 7-Day Forecast + Atmosphere Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+          {/* 7-Day Forecast */}
+          <section className="studio-card rounded-[20px] p-3 lg:col-span-5 space-y-2">
+            <div className="text-[11px] font-semibold opacity-80">Prakiraan 7 Hari</div>
+            {weather && weather.daily.length > 0 ? (
+              <div className="space-y-1.5">
+                {weather.daily.map((day, idx) => {
+                  const leftPct = ((day.tempMinC - dailyMinAll) / dailySpan) * 100;
+                  const widthPct = Math.max(8, ((day.tempMaxC - day.tempMinC) / dailySpan) * 100);
+                  return (
+                    <div
+                      key={day.dateIso}
+                      className="flex items-center gap-2 text-xs py-1 border-b border-white/5 last:border-b-0"
+                    >
+                      <span className="w-24 truncate font-medium">{formatDayLabel(day.dateIso, idx)}</span>
+                      <WeatherConditionIcon kind={day.conditionKind} className="h-4 w-4 shrink-0" />
+                      <span className="w-8 text-[10.5px] text-sky-400 text-right tabular-nums">
+                        {day.precipitationProbabilityMax}%
+                      </span>
+                      <span className="w-8 text-[11px] opacity-70 text-right tabular-nums">
+                        {formatTemp(day.tempMinC, weatherUnit)}
+                      </span>
+                      <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden relative">
+                        <div
+                          className="absolute top-0 bottom-0 rounded-full bg-gradient-to-r from-sky-400 to-amber-400"
+                          style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                        />
+                      </div>
+                      <span className="w-8 text-[11px] font-semibold text-right tabular-nums">
+                        {formatTemp(day.tempMaxC, weatherUnit)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs opacity-65">Memuat prakiraan mingguan...</p>
+            )}
+          </section>
+
+          {/* 6 Atmosphere Detail Cards */}
+          <section className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <div className="studio-card rounded-[18px] p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
+                <Wind className="h-3.5 w-3.5 text-sky-400" />
+                <span>Kualitas Udara</span>
+              </div>
+              <div className="text-lg font-bold tabular-nums">
+                {weather?.usAqi !== null && weather?.usAqi !== undefined ? `AQI ${weather.usAqi}` : '—'}
+              </div>
+              <div className={`text-[11px] font-medium ${aqiMeta.colorClass}`}>{aqiMeta.label}</div>
+              <div className="text-[10px] opacity-65">
+                PM2.5: {weather?.pm25 ?? '—'} · PM10: {weather?.pm10 ?? '—'}
+              </div>
+            </div>
+
+            <div className="studio-card rounded-[18px] p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
+                <Wind className="h-3.5 w-3.5 text-cyan-400" />
+                <span>Angin</span>
+              </div>
+              <div className="text-lg font-bold tabular-nums">
+                {weather ? `${weather.windSpeedKmh} km/j` : '—'}
+              </div>
+              <div className="text-[11px] opacity-80">
+                Arah {weather ? formatWindDirection(weather.windDirectionDeg) : '—'} (
+                {weather?.windDirectionDeg ?? 0}°)
+              </div>
+              <div className="text-[10px] opacity-65">
+                Hembusan: {weather ? `${weather.windGustsKmh} km/j` : '—'}
+              </div>
+            </div>
+
+            <div className="studio-card rounded-[18px] p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
+                <Droplets className="h-3.5 w-3.5 text-blue-400" />
+                <span>Kelembapan</span>
+              </div>
+              <div className="text-lg font-bold tabular-nums">
+                {weather ? `${weather.humidityPercent}%` : '—'}
+              </div>
+              <div className="text-[11px] opacity-80">
+                Presipitasi: {weather ? `${weather.precipitationMm} mm` : '—'}
+              </div>
+              <div className="text-[10px] opacity-65">
+                Tutupan Awan: {weather ? `${weather.cloudCoverPercent}%` : '—'}
+              </div>
+            </div>
+
+            <div className="studio-card rounded-[18px] p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
+                <Sun className="h-3.5 w-3.5 text-amber-400" />
+                <span>Indeks UV</span>
+              </div>
+              <div className="text-lg font-bold tabular-nums">{weather ? weather.uvIndex : '—'}</div>
+              <div className="text-[11px] opacity-80">
+                {(weather?.uvIndex ?? 0) >= 8
+                  ? 'Sangat Tinggi'
+                  : (weather?.uvIndex ?? 0) >= 6
+                    ? 'Tinggi'
+                    : (weather?.uvIndex ?? 0) >= 3
+                      ? 'Sedang'
+                      : 'Rendah'}
+              </div>
+              <div className="text-[10px] opacity-65">Gunakan tabir surya jika ≥3</div>
+            </div>
+
+            <div className="studio-card rounded-[18px] p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
+                <Gauge className="h-3.5 w-3.5 text-indigo-400" />
+                <span>Tekanan &amp; Jarak</span>
+              </div>
+              <div className="text-lg font-bold tabular-nums">
+                {weather ? `${weather.pressureHpa} hPa` : '—'}
+              </div>
+              <div className="text-[11px] opacity-80 flex items-center gap-1">
+                <Eye className="h-3 w-3 opacity-70" />
+                <span>Jarak pandang {weather ? `${weather.visibilityKm} km` : '—'}</span>
+              </div>
+            </div>
+
+            <div className="studio-card rounded-[18px] p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
+                <Sunrise className="h-3.5 w-3.5 text-orange-400" />
+                <span>Matahari</span>
+              </div>
+              <div className="text-xs font-semibold flex items-center justify-between pt-0.5">
+                <span className="inline-flex items-center gap-1">
+                  <Sunrise className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Terbit</span>
+                </span>
+                <span className="tabular-nums">{formatHourLabel(weather?.sunriseIso ?? '')}</span>
+              </div>
+              <div className="text-xs font-semibold flex items-center justify-between">
+                <span className="inline-flex items-center gap-1">
+                  <Sunset className="h-3.5 w-3.5 text-rose-400" />
+                  <span>Terbenam</span>
+                </span>
+                <span className="tabular-nums">{formatHourLabel(weather?.sunsetIso ?? '')}</span>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

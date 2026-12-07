@@ -109,6 +109,54 @@ public sealed record BackupImportResult(
     IReadOnlyList<string> SkippedReasons,
     string? ErrorMessage = null);
 
+/// <summary>
+/// Summary card metadata for a NotebookLM-style topic notebook.
+/// </summary>
+public sealed record NotebookSummary(
+    string Id,
+    string Title,
+    string Emoji,
+    string? CoverImageDataUrl,
+    string? ColorAccent,
+    bool Pinned,
+    int SourceCount,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+/// <summary>
+/// Individual topic source (<c>file</c>, DPAPI-encrypted <c>note</c>, or <c>link</c>) belonging to a notebook.
+/// </summary>
+public sealed record NotebookSourceRecord(
+    string Id,
+    string NotebookId,
+    string Kind,
+    string Title,
+    string? FilePath,
+    long FileSize,
+    string? FileExt,
+    string? Url,
+    string? NoteContent,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+/// <summary>
+/// Full notebook detail containing header metadata and ordered sources.
+/// </summary>
+public sealed record NotebookDetail(
+    NotebookSummary Notebook,
+    IReadOnlyList<NotebookSourceRecord> Sources);
+
+/// <summary>
+/// Bounded text/code preview read from an attached local notebook source file.
+/// </summary>
+public sealed record NotebookFilePreview(
+    string SourceId,
+    string Title,
+    string? Content,
+    bool Supported,
+    bool Truncated,
+    string? Message = null);
+
 internal static class SqliteTimestamp
 {
     internal static string FormatUtc(DateTimeOffset value) =>

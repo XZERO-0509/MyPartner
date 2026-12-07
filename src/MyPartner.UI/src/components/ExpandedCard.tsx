@@ -4,11 +4,11 @@ import {
   Calculator,
   ChevronUp,
   EyeOff,
+  Languages,
   Pin,
   PinOff,
   Settings,
   Shield,
-  Sparkles,
 } from 'lucide-react';
 import { hostBridge } from '../bridge/hostBridge';
 import type { IslandTabId } from '../bridge/types';
@@ -256,7 +256,7 @@ export function ExpandedCard() {
               onClick={() => openAiOverlay()}
               className="p-1 rounded-full text-sky-300/80 opacity-25 hover:opacity-100 focus-visible:opacity-100 hover:bg-white/10 transition-opacity"
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <Languages className="h-3.5 w-3.5" />
             </button>
           )}
           {settings.moduleCalculatorEnabled && (

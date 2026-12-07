@@ -3,6 +3,7 @@ using MyPartner.Core.Ai;
 using MyPartner.Core.Island;
 using MyPartner.Core.Repositories;
 using MyPartner.Core.Security;
+using MyPartner.Core.Weather;
 
 namespace MyPartner.Core.Bridge;
 
@@ -283,9 +284,30 @@ public interface IAiHostService
 }
 
 /// <summary>
-/// Native frameless glassmorphism AI Studio window chrome actions.
+/// Native frameless glassmorphism MP Workspace window chrome actions.
 /// </summary>
 public interface IStudioWindowActions
 {
     Task ApplyWindowControlAsync(string action, string? stringValue = null, bool? boolValue = null, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// NotebookLM-style topic notebook &amp; source attachment host service contract.
+/// </summary>
+public interface INotebookHostService
+{
+    Task<IReadOnlyList<NotebookSummary>> ListNotebooksAsync(CancellationToken cancellationToken = default);
+    Task<NotebookDetail?> GetNotebookDetailAsync(string notebookId, CancellationToken cancellationToken = default);
+    Task<NotebookSummary> CreateNotebookAsync(string title, string? emoji = null, string? colorAccent = null, CancellationToken cancellationToken = default);
+    Task<NotebookSummary?> UpdateNotebookAsync(string notebookId, string? title = null, string? emoji = null, bool clearCover = false, bool? pinned = null, CancellationToken cancellationToken = default);
+    Task<bool> DeleteNotebookAsync(string notebookId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<NotebookSourceRecord>> PickAndAddFilesAsync(string notebookId, CancellationToken cancellationToken = default);
+    Task<NotebookSourceRecord> AddNoteSourceAsync(string notebookId, string title, string content, CancellationToken cancellationToken = default);
+    Task<NotebookSourceRecord?> UpdateNoteSourceAsync(string sourceId, string? title, string? content, CancellationToken cancellationToken = default);
+    Task<NotebookSourceRecord> AddLinkSourceAsync(string notebookId, string title, string url, CancellationToken cancellationToken = default);
+    Task<bool> DeleteSourceAsync(string sourceId, CancellationToken cancellationToken = default);
+    Task<string> OpenSourceAsync(string sourceId, CancellationToken cancellationToken = default);
+    Task RevealSourceAsync(string sourceId, CancellationToken cancellationToken = default);
+    Task<NotebookSummary?> PickCoverImageAsync(string notebookId, CancellationToken cancellationToken = default);
+    Task<NotebookFilePreview> ReadPreviewAsync(string sourceId, CancellationToken cancellationToken = default);
 }

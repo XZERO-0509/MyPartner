@@ -1,27 +1,21 @@
 import { useState } from 'react';
 import {
   ArrowUpRight,
-  Check,
-  Copy,
-  KeyRound,
-  Lock,
+  CloudSun,
+  LocateFixed,
   Moon,
-  RefreshCw,
-  ShieldCheck,
+  Search,
   Sparkles,
   Sun,
-  Trash2,
 } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
 import type {
   AiProviderStatusSnapshot,
-  AiRoutingMode,
   AiStudioBackdrop,
   AiStudioTheme,
-  AiSystemPersona,
-  AiThinkingLevel,
   AiTranslateTone,
   SettingsSnapshot,
+  WeatherLocation,
 } from '../../bridge/types';
 import { WorldLanguagePicker } from '../../components/ai/WorldLanguagePicker';
 import { TRANSLATE_TONES } from '../../i18n/aiLanguages';
@@ -37,114 +31,57 @@ export interface AiSettingsSectionProps {
 
 export function AiSettingsSection({
   settings,
-  aiStatus,
   onUpdate,
-  onRefreshAiStatus,
 }: AiSettingsSectionProps) {
-  const [geminiKeyInput, setGeminiKeyInput] = useState('');
-  const [openAiKeyInput, setOpenAiKeyInput] = useState('');
-  const [testBanner, setTestBanner] = useState<{ ok: boolean; text: string } | null>(null);
-  const [testingProvider, setTestingProvider] = useState<string | null>(null);
-  const [refreshingOllama, setRefreshingOllama] = useState(false);
-  const [fetchingCloudModels, setFetchingCloudModels] = useState<string | null>(null);
-  const [cloudModelsMap, setCloudModelsMap] = useState<{ gemini: string[]; openaiCompat: string[] }>({
-    gemini: [
-      'gemini-3.5-flash',
-      'gemini-3.6-flash',
-      'gemini-3.5-flash-lite',
-      'gemini-4-hydrogen',
-      'gemini-4-neon',
-      'gemini-2.5-pro',
-    ],
-    openaiCompat: ['gpt-4o-mini', 'gpt-4o', 'deepseek-chat', 'neon'],
-  });
-  const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+  const [cityQuery, setCityQuery] = useState('');
+  const [cityResults, setCityResults] = useState<WeatherLocation[]>([]);
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
-  const handleFetchProviderModels = async (providerId: 'gemini' | 'openaiCompat') => {
-    setFetchingCloudModels(providerId);
-    try {
-      const res = await hostBridge.send('ai:listProviderModels', { providerId });
-      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
-        setCloudModelsMap((prev) => ({ ...prev, [providerId]: res.data! }));
-      }
-    } catch {
-      // Keep presets on transient error.
-    } finally {
-      setFetchingCloudModels(null);
-    }
-  };
-
-  const handleSaveSecret = async (providerId: 'gemini' | 'openaiCompat', rawKey: string) => {
-    const trimmed = rawKey.trim();
-    if (!trimmed) {
+  const handleSearchCity = async (q: string) => {
+    setCityQuery(q);
+    if (q.trim().length < 2) {
+      setCityResults([]);
       return;
     }
     try {
-      const res = await hostBridge.send('ai:saveProviderSecret', { providerId, apiKey: trimmed });
-      if (res.ok) {
-        if (providerId === 'gemini') {
-          setGeminiKeyInput('');
-        } else {
-          setOpenAiKeyInput('');
-        }
-        setTestBanner({ ok: true, text: 'API key encrypted and stored securely via Windows DPAPI.' });
-        onRefreshAiStatus();
-      } else {
-        setTestBanner({ ok: false, text: res.errorMessage ?? 'Could not save API key.' });
+      const res = await hostBridge.send('weather:searchCities', { query: q.trim() });
+      if (res.ok && Array.isArray(res.data)) {
+        setCityResults(res.data);
       }
-    } catch (err) {
-      setTestBanner({ ok: false, text: err instanceof Error ? err.message : 'Save failed.' });
-    }
-  };
-
-  const handleDeleteSecret = async (providerId: 'gemini' | 'openaiCompat') => {
-    await hostBridge.send('ai:deleteProviderSecret', { providerId }).catch(() => {});
-    setTestBanner({ ok: true, text: 'Stored API key removed.' });
-    onRefreshAiStatus();
-  };
-
-  const handleTest = async (providerId: 'gemini' | 'openaiCompat' | 'ollama') => {
-    setTestingProvider(providerId);
-    setTestBanner(null);
-    try {
-      const res = await hostBridge.send('ai:testProviderConnection', { providerId });
-      if (res.ok && res.data) {
-        setTestBanner({ ok: res.data.ok, text: res.data.message });
-      } else {
-        setTestBanner({ ok: false, text: res.errorMessage ?? 'Connection test failed.' });
-      }
-    } catch (err) {
-      setTestBanner({ ok: false, text: err instanceof Error ? err.message : 'Connection test failed.' });
-    } finally {
-      setTestingProvider(null);
-    }
-  };
-
-  const handleRefreshOllama = async () => {
-    setRefreshingOllama(true);
-    try {
-      await hostBridge.send('ai:listOllamaModels', {});
-      onRefreshAiStatus();
     } catch {
-      // Ignore probe error cleanly.
-    } finally {
-      setRefreshingOllama(false);
+      // Ignore transient lookup error cleanly.
     }
   };
 
-  const handleCopyCommand = (cmd: string) => {
-    if (navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(cmd).catch(() => {});
+  const handleSelectCity = async (loc: WeatherLocation | null) => {
+    setCityResults([]);
+    setCityQuery('');
+    try {
+      const res = await hostBridge.send(
+        'weather:setLocation',
+        loc
+          ? {
+              mode: 'custom',
+              city: loc.city,
+              region: loc.region,
+              country: loc.country,
+              latitude: loc.latitude,
+              longitude: loc.longitude,
+              timezone: loc.timezone,
+            }
+          : { mode: 'auto' },
+      );
+      if (res.ok && res.data) {
+        setStatusBanner(
+          loc
+            ? `Lokasi cuaca diatur ke ${res.data.location.city}.`
+            : `Lokasi cuaca otomatis terdeteksi: ${res.data.location.city}.`,
+        );
+      }
+    } catch {
+      // Ignore standalone error cleanly.
     }
-    setCopiedCmd(cmd);
-    setTimeout(() => setCopiedCmd((cur) => (cur === cmd ? null : cur)), 1500);
   };
-
-  const ollamaModels = aiStatus?.ollamaModels ?? [];
-  const geminiHasKey = aiStatus?.geminiSecret.hasKey ?? false;
-  const geminiHint = aiStatus?.geminiSecret.keyHint ?? '';
-  const openAiHasKey = aiStatus?.openAiSecret.hasKey ?? false;
-  const openAiHint = aiStatus?.openAiSecret.keyHint ?? '';
 
   return (
     <div className="space-y-4">
@@ -155,7 +92,7 @@ export function AiSettingsSection({
         />
         <button
           type="button"
-          onClick={() => void hostBridge.send('app:openAiStudio', { initialView: 'chat' }).catch(() => {})}
+          onClick={() => void hostBridge.send('app:openAiStudio', { initialView: 'weather' }).catch(() => {})}
           className="inline-flex items-center gap-1.5 rounded-xl bg-[#0A84FF] px-3 py-2 text-xs font-medium text-white hover:bg-[#1b8eff] transition-colors"
         >
           <Sparkles className="h-3.5 w-3.5" />
@@ -164,510 +101,100 @@ export function AiSettingsSection({
         </button>
       </div>
 
-      {testBanner && (
+      {statusBanner && (
         <div
           role="status"
-          className={`rounded-xl border px-3.5 py-2 text-xs ${
-            testBanner.ok
-              ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
-              : 'border-rose-400/35 bg-rose-500/10 text-rose-200'
-          }`}
+          className="rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-200"
         >
-          {testBanner.text}
+          {statusBanner}
         </div>
       )}
 
-      {/* Routing & Active Provider */}
-      <SettingCard title={t(settings.language, 'aiSettings.routingCard')}>
-        <div className="space-y-2">
-          <div className="text-xs font-medium text-zinc-200">
-            {t(settings.language, 'aiSettings.routingMode')}
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                { id: 'auto', title: 'Auto-Offline', desc: 'Cloud default, Ollama failover offline' },
-                { id: 'cloudOnly', title: 'Cloud Only', desc: 'Always use Gemini or OpenAI-Compat' },
-                { id: 'offlineOnly', title: '100% Offline', desc: 'Force all AI locally to Ollama' },
-              ] as const
-            ).map((opt) => {
-              const active = settings.aiRoutingMode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => onUpdate('aiRoutingMode', opt.id as AiRoutingMode)}
-                  className={`rounded-xl border p-2.5 text-left transition-colors ${
-                    active
-                      ? 'border-sky-400/50 bg-sky-500/15 text-white'
-                      : 'border-white/10 bg-zinc-950/60 text-zinc-300 hover:bg-white/5'
-                  }`}
-                >
-                  <div className="text-xs font-semibold">{opt.title}</div>
-                  <div className="mt-0.5 text-[10.5px] text-zinc-400">{opt.desc}</div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="space-y-1.5 pt-2 border-t border-white/10">
-          <div className="text-xs font-medium text-zinc-200">
-            {t(settings.language, 'aiSettings.cloudEngine')}
-          </div>
-          <div className="flex gap-2">
-            {(
-              [
-                { id: 'gemini', label: 'Google Gemini (Recommended)' },
-                { id: 'openaiCompat', label: 'OpenAI-Compatible (OpenAI / DeepSeek / LM Studio)' },
-              ] as const
-            ).map((eng) => {
-              const active = settings.aiActiveCloudProvider === eng.id;
-              return (
-                <button
-                  key={eng.id}
-                  type="button"
-                  onClick={() => onUpdate('aiActiveCloudProvider', eng.id)}
-                  className={`flex-1 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${
-                    active
-                      ? 'border-sky-400/50 bg-sky-500/15 text-white'
-                      : 'border-white/10 bg-zinc-950/60 text-zinc-300 hover:bg-white/5'
-                  }`}
-                >
-                  {eng.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </SettingCard>
-
-      {/* Google Gemini */}
+      {/* Weather & Location Settings */}
       <SettingCard
-        title="Google Gemini"
-        description="Includes native Web Research (Google Search Grounding) and Screen-Snip Vision."
+        title="Cuaca & Lokasi (Gratis Tanpa API Key)"
+        description="Data prakiraan per jam, 7 hari, kualitas udara AQI, UV, angin, dan animasi cuaca via Open-Meteo."
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="flex items-center justify-between text-xs text-zinc-300 mb-1">
-              <label htmlFor="ai-gemini-model">Model ID (any Gemini model)</label>
+            <div className="text-sm font-medium text-zinc-100 flex items-center gap-1.5">
+              <CloudSun className="h-4 w-4 text-sky-400" />
+              <span>Satuan Suhu</span>
+            </div>
+            <div className="text-xs text-zinc-400">
+              Lokasi saat ini:{' '}
+              {settings.weatherLocationMode === 'custom' && settings.weatherCustomCity
+                ? `${settings.weatherCustomCity} (Manual)`
+                : 'Deteksi Otomatis'}
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {(['C', 'F'] as const).map((u) => (
               <button
+                key={u}
                 type="button"
-                onClick={() => void handleFetchProviderModels('gemini')}
-                className="inline-flex items-center gap-1 text-[10.5px] text-sky-300 hover:text-sky-200"
+                onClick={() => onUpdate('weatherUnit', u)}
+                className={`rounded-xl border px-3 py-1.5 text-xs font-medium ${
+                  settings.weatherUnit === u
+                    ? 'border-sky-400/50 bg-sky-500/15 text-white'
+                    : 'border-white/10 bg-zinc-950 text-zinc-300'
+                }`}
               >
-                <RefreshCw className={`h-3 w-3 ${fetchingCloudModels === 'gemini' ? 'animate-spin' : ''}`} />
-                <span>Fetch Models</span>
+                °{u}
               </button>
-            </div>
-            <input
-              id="ai-gemini-model"
-              type="text"
-              value={settings.aiGeminiModel}
-              onChange={(e) => onUpdate('aiGeminiModel', e.target.value)}
-              placeholder="gemini-3.5-flash"
-              className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
-            />
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {cloudModelsMap.gemini.slice(0, 6).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => onUpdate('aiGeminiModel', m)}
-                  className={`rounded-md border px-2 py-0.5 text-[10px] ${
-                    settings.aiGeminiModel === m
-                      ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
-                      : 'border-white/10 bg-white/[0.04] text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <div className="flex items-center justify-between text-xs text-zinc-300 mb-1">
-              <span>API Key (DPAPI Encrypted)</span>
-              <div className="flex items-center gap-2">
-                {geminiHasKey && (
-                  <span className="inline-flex items-center gap-1 text-[10.5px] text-emerald-300">
-                    <ShieldCheck className="h-3 w-3" />
-                    Saved {geminiHint}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleCopyCommand('https://aistudio.google.com/apikey')}
-                  className="inline-flex items-center gap-1 text-[10.5px] text-sky-300 hover:text-sky-200"
-                >
-                  {copiedCmd === 'https://aistudio.google.com/apikey' ? (
-                    <Check className="h-3 w-3 text-emerald-400" />
-                  ) : (
-                    <Copy className="h-3 w-3" />
-                  )}
-                  <span>
-                    {copiedCmd === 'https://aistudio.google.com/apikey'
-                      ? 'Copied AI Studio URL'
-                      : 'Copy Free Key URL'}
-                  </span>
-                </button>
-              </div>
-            </div>
-            <p className="mb-1.5 text-[10.5px] text-zinc-400">
-              No Google sign-in needed inside app — a free Gemini Developer API key unlocks Flash &amp; 2.5 Pro tiers.
-            </p>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="password"
-                aria-label="Gemini API key"
-                value={geminiKeyInput}
-                onChange={(e) => setGeminiKeyInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    void handleSaveSecret('gemini', geminiKeyInput);
-                  }
-                }}
-                placeholder={geminiHasKey ? 'Replace existing key...' : 'Paste AIza... or AQ... key'}
-                className="flex-1 rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
-              />
-              <button
-                type="button"
-                aria-label="Save Gemini API key"
-                onClick={() => void handleSaveSecret('gemini', geminiKeyInput)}
-                className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/20"
-              >
-                <KeyRound className="h-3.5 w-3.5" />
-                <span>Save</span>
-              </button>
-              {geminiHasKey && (
-                <button
-                  type="button"
-                  aria-label="Delete Gemini key"
-                  onClick={() => void handleDeleteSecret('gemini')}
-                  className="rounded-xl bg-rose-500/15 px-2.5 py-1.5 text-xs text-rose-200 hover:bg-rose-500/25"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-        <div className="flex justify-end">
-          <button
-            type="button"
-            disabled={testingProvider === 'gemini'}
-            onClick={() => void handleTest('gemini')}
-            className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/10 disabled:opacity-50"
-          >
-            {testingProvider === 'gemini' ? 'Testing...' : 'Test Gemini Connection'}
-          </button>
-        </div>
-      </SettingCard>
-
-      {/* OpenAI-Compatible */}
-      <SettingCard
-        title="OpenAI-Compatible Endpoint"
-        description="Connect OpenAI, OpenRouter, DeepSeek, Groq, or local LM Studio via HTTPS (or http://localhost)."
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="ai-openai-url" className="block text-xs text-zinc-300 mb-1">
-              Base URL
-            </label>
-            <input
-              id="ai-openai-url"
-              type="text"
-              value={settings.aiOpenAiBaseUrl}
-              onChange={(e) => onUpdate('aiOpenAiBaseUrl', e.target.value)}
-              placeholder="https://api.openai.com/v1"
-              className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
-            />
-          </div>
-          <div>
-            <div className="flex items-center justify-between text-xs text-zinc-300 mb-1">
-              <label htmlFor="ai-openai-model">Model ID (or custom e.g. neon)</label>
-              <button
-                type="button"
-                onClick={() => void handleFetchProviderModels('openaiCompat')}
-                className="inline-flex items-center gap-1 text-[10.5px] text-sky-300 hover:text-sky-200"
-              >
-                <RefreshCw className={`h-3 w-3 ${fetchingCloudModels === 'openaiCompat' ? 'animate-spin' : ''}`} />
-                <span>Fetch Models</span>
-              </button>
-            </div>
-            <input
-              id="ai-openai-model"
-              type="text"
-              value={settings.aiOpenAiModel}
-              onChange={(e) => onUpdate('aiOpenAiModel', e.target.value)}
-              placeholder="gpt-4o-mini"
-              className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
-            />
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {cloudModelsMap.openaiCompat.slice(0, 6).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => onUpdate('aiOpenAiModel', m)}
-                  className={`rounded-md border px-2 py-0.5 text-[10px] ${
-                    settings.aiOpenAiModel === m
-                      ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
-                      : 'border-white/10 bg-white/[0.04] text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 flex-1 min-w-[220px]">
-            <input
-              type="password"
-              aria-label="OpenAI-Compatible API key"
-              value={openAiKeyInput}
-              onChange={(e) => setOpenAiKeyInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void handleSaveSecret('openaiCompat', openAiKeyInput);
-                }
-              }}
-              placeholder={openAiHasKey ? `Saved ${openAiHint} (replace...)` : 'Optional API key'}
-              className="flex-1 rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
-            />
+            ))}
             <button
               type="button"
-              onClick={() => void handleSaveSecret('openaiCompat', openAiKeyInput)}
-              className="rounded-xl bg-white/10 px-2.5 py-1.5 text-xs text-white hover:bg-white/20"
+              onClick={() => void handleSelectCity(null)}
+              className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/10"
             >
-              Save
+              <LocateFixed className="h-3.5 w-3.5 text-sky-400" />
+              <span>Auto Lokasi</span>
             </button>
-            {openAiHasKey && (
-              <button
-                type="button"
-                aria-label="Delete OpenAI key"
-                onClick={() => void handleDeleteSecret('openaiCompat')}
-                className="rounded-xl bg-rose-500/15 px-2.5 py-1.5 text-xs text-rose-200"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            )}
           </div>
-          <button
-            type="button"
-            disabled={testingProvider === 'openaiCompat'}
-            onClick={() => void handleTest('openaiCompat')}
-            className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/10"
-          >
-            {testingProvider === 'openaiCompat' ? 'Testing...' : 'Test Endpoint'}
-          </button>
         </div>
 
-        <ToggleRow
-          id="ai-openai-vision"
-          label="Model Supports Image Vision"
-          description="Enable when using gpt-4o / Vision models; disables auto Windows OCR fallback for this provider."
-          checked={settings.aiOpenAiSupportsVision}
-          onChange={(val) => onUpdate('aiOpenAiSupportsVision', val)}
-        />
-      </SettingCard>
-
-      {/* Ollama 100% Offline */}
-      <SettingCard
-        title="Ollama 100% Offline Engine (127.0.0.1)"
-        description={
-          aiStatus?.ollamaRunning
-            ? `Running locally · ${ollamaModels.length} model(s) detected`
-            : 'Ollama not detected locally. Recommended for RTX 3060: gemma3:4b (Vision + Japanese/ID/EN) or qwen2.5:7b.'
-        }
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-          <div>
-            <label htmlFor="ai-ollama-port" className="block text-xs text-zinc-300 mb-1">
-              Loopback Port
-            </label>
+        <div className="relative pt-2 border-t border-white/10">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500" />
             <input
-              id="ai-ollama-port"
-              type="number"
-              min={1024}
-              max={65535}
-              value={settings.aiOllamaPort}
-              onChange={(e) => onUpdate('aiOllamaPort', Math.max(1024, Math.min(65535, Number(e.target.value) || 11434)))}
-              className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
+              type="text"
+              aria-label="Cari kota cuaca di Settings"
+              value={cityQuery}
+              onChange={(e) => void handleSearchCity(e.target.value)}
+              placeholder="Ganti kota cuaca secara manual..."
+              className="w-full rounded-xl border border-white/10 bg-zinc-950 pl-8 pr-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
             />
           </div>
-
-          <div className="sm:col-span-2">
-            <label htmlFor="ai-ollama-model" className="block text-xs text-zinc-300 mb-1">
-              Offline Model
-            </label>
-            <div className="flex items-center gap-1.5">
-              {ollamaModels.length > 0 ? (
-                <select
-                  id="ai-ollama-model"
-                  value={ollamaModels.includes(settings.aiOllamaModel) ? settings.aiOllamaModel : ollamaModels[0]}
-                  onChange={(e) => onUpdate('aiOllamaModel', e.target.value)}
-                  className="flex-1 rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
-                >
-                  {ollamaModels.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  id="ai-ollama-model"
-                  type="text"
-                  value={settings.aiOllamaModel}
-                  onChange={(e) => onUpdate('aiOllamaModel', e.target.value)}
-                  placeholder="gemma3:4b"
-                  className="flex-1 rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
-                />
-              )}
-              <button
-                type="button"
-                onClick={() => void handleRefreshOllama()}
-                className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.06] px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-white/10"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${refreshingOllama ? 'animate-spin' : ''}`} />
-                <span>Detect</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleTest('ollama')}
-                className="rounded-xl border border-white/10 bg-white/[0.06] px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-white/10"
-              >
-                Test
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-white/10 bg-zinc-950/70 p-2.5 space-y-1.5 text-[11px] text-zinc-300">
-          <div className="font-medium text-zinc-200">Quick Offline Setup Commands:</div>
-          {['winget install Ollama.Ollama', 'ollama pull gemma3:4b'].map((cmd) => (
-            <div key={cmd} className="flex items-center justify-between gap-2 font-mono text-[10.5px] bg-black/40 rounded-lg px-2.5 py-1">
-              <code>{cmd}</code>
-              <button
-                type="button"
-                onClick={() => handleCopyCommand(cmd)}
-                className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200"
-              >
-                {copiedCmd === cmd ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                <span>{copiedCmd === cmd ? 'Copied' : 'Copy'}</span>
-              </button>
-            </div>
-          ))}
-        </div>
-      </SettingCard>
-
-      {/* AI Capabilities: Thinking, Temperature, Max Tokens, Persona */}
-      <SettingCard title="AI Capabilities & Personality">
-        {aiStatus?.tiers && aiStatus.tiers.length > 0 && (
-          <div className="space-y-1.5 pb-2 border-b border-white/10">
-            <div className="text-xs font-medium text-zinc-200">
-              Detected AI Tiers on This Device / Subscription
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              {aiStatus.tiers.map((tier) => (
-                <div
-                  key={tier.tierId}
-                  title={tier.lockReason ?? tier.displayModel}
-                  className={`rounded-xl border px-2.5 py-1.5 text-[11px] ${
-                    tier.unlocked
-                      ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100'
-                      : 'border-white/10 bg-zinc-950/60 text-zinc-500'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1 font-semibold">
-                    <span className="capitalize">{tier.tierId}</span>
-                    {tier.unlocked ? (
-                      <Check className="h-3 w-3 text-emerald-400 shrink-0" />
-                    ) : (
-                      <Lock className="h-3 w-3 text-zinc-500 shrink-0" />
-                    )}
-                  </div>
-                  <div className="mt-0.5 truncate text-[10px] opacity-80">
-                    {tier.displayModel}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <div className="text-xs font-medium text-zinc-200 mb-1.5">Thinking / Reasoning Budget</div>
-            <div className="grid grid-cols-4 gap-1.5">
-              {(['off', 'low', 'medium', 'high'] as const).map((lvl) => (
+          {cityResults.length > 0 && (
+            <div className="mt-1.5 max-h-40 overflow-y-auto rounded-xl border border-white/10 bg-zinc-950 p-1 space-y-0.5">
+              {cityResults.map((city, idx) => (
                 <button
-                  key={lvl}
+                  key={`${city.city}-${idx}`}
                   type="button"
-                  onClick={() => onUpdate('aiThinkingLevel', lvl as AiThinkingLevel)}
-                  className={`rounded-xl border py-1.5 text-xs font-medium capitalize ${
-                    settings.aiThinkingLevel === lvl
-                      ? 'border-sky-400/50 bg-sky-500/15 text-white'
-                      : 'border-white/10 bg-zinc-950 text-zinc-300'
-                  }`}
+                  onClick={() => void handleSelectCity(city)}
+                  className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-zinc-200 hover:bg-white/10 flex items-center justify-between"
                 >
-                  {lvl}
+                  <span>
+                    {city.city}
+                    {city.region ? `, ${city.region}` : ''}
+                  </span>
+                  <span className="text-[10.5px] text-zinc-400">{city.country}</span>
                 </button>
               ))}
             </div>
-          </div>
-          <div>
-            <label htmlFor="ai-persona-select" className="block text-xs font-medium text-zinc-200 mb-1.5">
-              AI Persona / Role
-            </label>
-            <select
-              id="ai-persona-select"
-              value={settings.aiSystemPersona}
-              onChange={(e) => onUpdate('aiSystemPersona', e.target.value as AiSystemPersona)}
-              className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:outline-none"
-            >
-              <option value="default">Default Companion</option>
-              <option value="concise">Ultra Concise</option>
-              <option value="tutor">Study Tutor (Step-by-Step)</option>
-              <option value="coder">Senior Engineer</option>
-              <option value="academic">Academic Researcher</option>
-              <option value="japanese">Japanese Sensei (Keigo &amp; Furigana)</option>
-            </select>
-          </div>
+          )}
         </div>
-
-        <SliderRow
-          id="ai-temperature-pct"
-          label="Creativity (Temperature ×100)"
-          value={settings.aiTemperaturePercent}
-          min={0}
-          max={150}
-          step={5}
-          onChange={(val) => onUpdate('aiTemperaturePercent', val)}
-        />
-
-        <SliderRow
-          id="ai-max-tokens"
-          label="Max Output Tokens"
-          value={settings.aiMaxOutputTokens}
-          min={512}
-          max={8192}
-          step={256}
-          onChange={(val) => onUpdate('aiMaxOutputTokens', val)}
-        />
       </SettingCard>
 
-      {/* Translator & Glassmorphism Defaults */}
-      <SettingCard title="Translator & Glassmorphism AI Studio Defaults">
+      {/* Instant Keyless Translator & Glass Appearance */}
+      <SettingCard title="Instant Translator & MP Workspace Glass">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-sm font-medium text-zinc-100">Default Target Language &amp; Tone</div>
-            <div className="text-xs text-zinc-400">Used automatically by Select-to-Translate ({settings.hotkeySelectTranslate}).</div>
+            <div className="text-xs text-zinc-400">
+              Terjemahan gratis tanpa API key · Select-to-Translate ({settings.hotkeySelectTranslate}).
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <WorldLanguagePicker
@@ -692,7 +219,7 @@ export function AiSettingsSection({
 
         <div className="flex items-center justify-between pt-2 border-t border-white/10">
           <div>
-            <div className="text-sm font-medium text-zinc-100">AI Studio Glass Surface Theme</div>
+            <div className="text-sm font-medium text-zinc-100">MP Workspace Glass Surface Theme</div>
             <div className="text-xs text-zinc-400">Luminous VisionOS bright glass (Light) or sleek dark glass (Dark).</div>
           </div>
           <div className="flex gap-1.5">
@@ -721,7 +248,7 @@ export function AiSettingsSection({
 
         <div className="flex items-center justify-between pt-2 border-t border-white/10">
           <div>
-            <div className="text-sm font-medium text-zinc-100">AI Studio Glass Texture</div>
+            <div className="text-sm font-medium text-zinc-100">MP Workspace Glass Texture</div>
             <div className="text-xs text-zinc-400">Floating clear glass, frosted liquid Bubble texture, Acrylic, or Mica.</div>
           </div>
           <div className="flex gap-1.5">
@@ -744,24 +271,32 @@ export function AiSettingsSection({
 
         <SliderRow
           id="ai-studio-opacity"
-          label="AI Studio Window Background Opacity"
+          label="MP Workspace Window Background Opacity"
           value={settings.aiStudioOpacityPercent}
           min={0}
           max={100}
-          step={1}
+          step={2}
           unit="%"
           onChange={(val) => onUpdate('aiStudioOpacityPercent', val)}
         />
 
         <SliderRow
           id="ai-studio-text-opacity"
-          label="AI Studio Text &amp; Content Opacity"
+          label="MP Workspace Text / Content Opacity"
           value={settings.aiStudioTextOpacityPercent}
           min={15}
           max={100}
-          step={1}
+          step={5}
           unit="%"
           onChange={(val) => onUpdate('aiStudioTextOpacityPercent', val)}
+        />
+
+        <ToggleRow
+          id="ai-studio-stealth"
+          label="Start MP Workspace in Stealth Mode"
+          description="Ultra-low glass & soft text opacity for subtle background reading."
+          checked={settings.aiStudioStealthMode}
+          onChange={(val) => onUpdate('aiStudioStealthMode', val)}
         />
       </SettingCard>
     </div>

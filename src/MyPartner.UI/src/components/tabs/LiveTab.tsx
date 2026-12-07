@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlarmClock,
+  ArrowUpRight,
   CalendarClock,
   Camera,
   Mic,
@@ -11,6 +12,7 @@ import {
   SkipForward,
   Timer,
 } from 'lucide-react';
+import { WeatherConditionIcon } from '../../studio/WeatherWorkspaceView';
 import { hostBridge } from '../../bridge/hostBridge';
 import { useI18n } from '../../i18n/translations';
 import { islandStore, useIslandStore } from '../../state/islandStore';
@@ -40,6 +42,8 @@ export function LiveTab() {
   const privacy = useIslandStore((s) => s.privacy);
   const ambientGlow = useIslandStore((s) => s.settings.ambientGlow);
   const lyricsEnabled = useIslandStore((s) => s.settings.lyricsEnabled);
+  const weather = useIslandStore((s) => s.weather);
+  const weatherUnit = useIslandStore((s) => s.settings.weatherUnit);
   const setActiveTab = useIslandStore((s) => s.setActiveTab);
 
   const [showLyrics, setShowLyrics] = useState(false);
@@ -312,6 +316,44 @@ export function LiveTab() {
           ))}
         </div>
       )}
+
+      {/* Compact Live Weather + MP Workspace Shortcut */}
+      <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() =>
+            void hostBridge.send('app:openAiStudio', { initialView: 'weather' }).catch(() => {})
+          }
+          className="flex items-center gap-2 min-w-0 text-left hover:opacity-90"
+        >
+          <WeatherConditionIcon
+            kind={weather?.conditionKind ?? 'partlyCloudy'}
+            isDay={weather?.isDay ?? true}
+            className="h-4 w-4 shrink-0"
+          />
+          <div className="min-w-0">
+            <div className="text-[12px] font-semibold text-white truncate tabular-nums">
+              {weather
+                ? `${Math.round(weatherUnit === 'F' ? weather.temperatureC * 1.8 + 32 : weather.temperatureC)}°${weatherUnit} · ${weather.conditionLabel}`
+                : 'Cuaca Live'}
+            </div>
+            <div className="text-[10px] text-white/55 truncate">
+              {weather?.location.city ?? 'Klik untuk buka dashboard cuaca'}
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            void hostBridge.send('app:openAiStudio', { initialView: 'notebooks' }).catch(() => {})
+          }
+          className="inline-flex items-center gap-1 rounded-lg bg-[#0A84FF]/20 border border-[#0A84FF]/35 px-2 py-1 text-[10.5px] font-medium text-[#64D2FF] hover:bg-[#0A84FF]/30 shrink-0"
+        >
+          <span>MP Workspace</span>
+          <ArrowUpRight className="h-3 w-3" />
+        </button>
+      </div>
 
       {/* Privacy Sensor Summary */}
       <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 flex items-center justify-between gap-2 text-[11.5px]">

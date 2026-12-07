@@ -11,7 +11,7 @@ public static class MyPartnerDatabase
     /// <summary>
     /// Current SQLite schema version stored via <c>PRAGMA user_version</c>.
     /// </summary>
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     private const string SchemaSql = """
         CREATE TABLE IF NOT EXISTS settings (
@@ -118,14 +118,41 @@ public static class MyPartnerDatabase
             updated_at TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS notebooks (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            emoji TEXT NOT NULL DEFAULT '📘',
+            cover_image_path TEXT NULL,
+            color_accent TEXT NULL,
+            pinned INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS notebook_sources (
+            id TEXT PRIMARY KEY,
+            notebook_id TEXT NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL CHECK (kind IN ('file', 'note', 'link')),
+            title TEXT NOT NULL,
+            file_path TEXT NULL,
+            file_size INTEGER NOT NULL DEFAULT 0,
+            file_ext TEXT NULL,
+            url TEXT NULL,
+            content_enc BLOB NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
         CREATE INDEX IF NOT EXISTS idx_calendar_events_start_at ON calendar_events(start_at);
         CREATE INDEX IF NOT EXISTS idx_calendar_events_external_uid ON calendar_events(external_uid);
         CREATE INDEX IF NOT EXISTS idx_clipboard_history_created_at ON clipboard_history(created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_pomodoro_sessions_started_at ON pomodoro_sessions(started_at);
         CREATE INDEX IF NOT EXISTS idx_ai_sessions_updated_at ON ai_sessions(pinned DESC, updated_at DESC);
         CREATE INDEX IF NOT EXISTS idx_ai_messages_session_created ON ai_messages(session_id, created_at ASC);
+        CREATE INDEX IF NOT EXISTS idx_notebooks_updated_at ON notebooks(pinned DESC, updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_notebook_sources_notebook ON notebook_sources(notebook_id, updated_at DESC);
 
-        PRAGMA user_version = 2;
+        PRAGMA user_version = 3;
         """;
 
     /// <summary>

@@ -822,6 +822,14 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
         Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("ai:listProviderModels", HostOriginWindow.Settings));
         Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("ai:listProviderModels", HostOriginWindow.AiStudio));
         Assert.False(HostSessionCoordinator.IsCommandAllowedForWindow("ai:listProviderModels", HostOriginWindow.Island));
+
+        // Weather & Notebook topic collection boundaries
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("weather:get", HostOriginWindow.Island));
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("weather:get", HostOriginWindow.AiStudio));
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("weather:setLocation", HostOriginWindow.Settings));
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("notebook:create", HostOriginWindow.AiStudio));
+        Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("notebook:pickFiles", HostOriginWindow.AiStudio));
+        Assert.False(HostSessionCoordinator.IsCommandAllowedForWindow("notebook:delete", HostOriginWindow.Island));
     }
 
     [Fact]

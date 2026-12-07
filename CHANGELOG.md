@@ -2,6 +2,20 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.2.0.0] - 2026-12-07
+### Added & Changed
+- **Rebranded *AI Studio* → `MP Workspace` (`AiStudioWindow.xaml`, `studio.html`, `AiStudioApp.tsx`, `TrayIconManager.cs`, `AiSettingsSection.tsx`):**
+  - Removed all API-key-dependent AI chat tiers and model selectors from MP Workspace, Dynamic Island, and Settings in favor of instant, zero-API-key tools across **5 focused Workspace tabs**: **Weather**, **Notebooks**, **Agenda**, **Translate**, and **Documents**.
+- **Super-Complete Animated Weather (`WeatherService.cs`, `WeatherModels.cs`, `WeatherWorkspaceView.tsx`, `WeatherAnimationCanvas.tsx`, `studio.css`, `LiveTab.tsx`):**
+  - Integrated free Open-Meteo Forecast, Air Quality (`US AQI`, `PM2.5`, `PM10`), Open-Meteo City Search, and automatic IP geolocation (`ipwho.is`) with 24-hour hourly & 7-day forecasts, wind/gusts/direction, UV index, humidity, precipitation, pressure, visibility, and sunrise/sunset.
+  - Added GPU-composited animated weather sky layers (sunbeams/moon & twinkling stars, drifting clouds, slanted rain & drizzle, thunderstorm clouds + subtle lightning flashes, drifting fog, and falling snow) preserving zero CSS `backdrop-filter` glass transparency, plus a compact Live Weather card in Dynamic Island.
+- **Instant Keyless Translator (`KeylessTranslatorService.cs`, `AiOrchestratorService.cs`, `TranslatorStudioView.tsx`, `AiQuickOverlay.tsx`):**
+  - Switched translation (`ai:translate`) to Google Translate public `gtx` endpoint + automatic MyMemory fallback, with Windows OCR support for Screen-Snip translations and zero API key setup required.
+- **NotebookLM-Style Topic Notebooks (`MyPartnerDatabase.cs` Schema v3, `NotebookRepository.cs`, `NotebookHostService.cs`, `NotebooksWorkspaceView.tsx`):**
+  - Added SQLite Schema v3 tables (`notebooks`, `notebook_sources`) for organizing local topic files (`PDF`, `DOCX`, `XLSX`, `PPTX`, code, text, images), DPAPI-encrypted Markdown notes, and verified `http/https` web links per topic — with grid/list view, search, custom cover images, file previews, 1-click shell open/reveal, and Island Scratchpad note promotion.
+- **Full-Screen Agenda & Standalone Document Studio (`AgendaWorkspaceView.tsx`, `DocumentStudioView.tsx`):**
+  - Added full Agenda + Checklist management with `.ics` import and document schedule scanning inside MP Workspace, and local Markdown templates (`Summary`, `Study Guide`, `Excel Table`) with native `.pdf`, `.docx`, `.xlsx` export.
+
 ## [2.1.6.0] - 2026-12-07
 ### Fixed
 - **Stop Chat Tab From Re-Triggering Screenshot Snip (`AiStudioApp.tsx`, `ChatResearchView.tsx`):**

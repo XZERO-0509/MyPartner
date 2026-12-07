@@ -24,6 +24,7 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
     private readonly Func<string?, string?, string?, Task> _openAiStudio;
     private readonly Action<string, string, object> _pushToWindow;
     private readonly Action<string, object> _broadcastAll;
+    private readonly KeylessTranslatorService? _translator;
     private readonly SemaphoreSlim? _dbGate;
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _activeStreams = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (DateTimeOffset FetchedAt, bool LiveOk, IReadOnlyList<string> Models)> _cloudModelsCache = new(StringComparer.Ordinal);
@@ -42,7 +43,8 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
         Func<string?, string?, string?, Task> openAiStudio,
         Action<string, string, object> pushToWindow,
         Action<string, object> broadcastAll,
-        SemaphoreSlim? dbGate = null)
+        SemaphoreSlim? dbGate = null,
+        KeylessTranslatorService? translator = null)
     {
         _aiRepository = aiRepository ?? throw new ArgumentNullException(nameof(aiRepository));
         _router = router ?? throw new ArgumentNullException(nameof(router));
@@ -54,6 +56,7 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
         _pushToWindow = pushToWindow ?? throw new ArgumentNullException(nameof(pushToWindow));
         _broadcastAll = broadcastAll ?? throw new ArgumentNullException(nameof(broadcastAll));
         _dbGate = dbGate;
+        _translator = translator;
 
         _router.ConnectivityChanged += OnRouterConnectivityChanged;
     }
@@ -383,6 +386,57 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
 
         try
         {
+            if (request.Mode == "translate" && _translator is not null)
+            {
+                string sourceText = request.Prompt ?? string.Empty;
+                if (snipPng is { Length: > 0 })
+                {
+                    string ocrText = await OfflineOcrHelper.ExtractTextFromPngAsync(snipPng, ct).ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(ocrText))
+                    {
+                        bool isPlaceholder =
+                            sourceText.StartsWith("Transcribe all text", StringComparison.OrdinalIgnoreCase) ||
+                            sourceText.StartsWith("Translate all visible text", StringComparison.OrdinalIgnoreCase);
+                        sourceText = isPlaceholder || string.IsNullOrWhiteSpace(sourceText)
+                            ? ocrText
+                            : $"{sourceText}\n\n{ocrText}";
+                    }
+                    else if (string.IsNullOrWhiteSpace(sourceText))
+                    {
+                        throw new InvalidOperationException("Tidak ada teks yang terbaca dari gambar Snip.");
+                    }
+                }
+
+                string translated = await _translator.TranslateAsync(
+                    sourceText,
+                    request.SourceLanguage,
+                    request.TargetLanguage ?? settings.AiDefaultTargetLanguage,
+                    request.IncludeNuance,
+                    ct).ConfigureAwait(false);
+
+                if (string.IsNullOrWhiteSpace(translated))
+                {
+                    throw new InvalidOperationException("Terjemahan kosong. Coba lagi.");
+                }
+
+                usedProvider = "keylessTranslate";
+                usedModel = "Instant Translate";
+                PushStreamEvent(
+                    targetWindow,
+                    new AiStreamDeltaEvent(
+                        request.RequestId,
+                        request.SessionId,
+                        DeltaText: translated,
+                        Done: true,
+                        Citations: [],
+                        ProposedActions: [],
+                        UsedProvider: usedProvider,
+                        UsedModel: usedModel,
+                        IsOfflineFallback: false,
+                        WebSearchDegraded: false));
+                return;
+            }
+
             (string? geminiKey, string? openAiKey, List<AiConversationTurn> turns) = await RunWithDbAsync(async () =>
             {
                 string? g = await _aiRepository.GetDecryptedProviderSecretAsync("gemini", ct).ConfigureAwait(false);

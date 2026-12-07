@@ -24,6 +24,7 @@ import {
   type SystemPulsePayload,
   type TimerAlarmItem,
   type TransientHudItem,
+  type WeatherSnapshot,
 } from '../bridge/types';
 
 export function isIslandTabEnabled(tab: IslandTabId, settings: SettingsSnapshot): boolean {
@@ -83,6 +84,7 @@ export interface IslandStoreState {
   mediaLyrics: MediaLyricsPayload | null;
   privacy: PrivacyStatePayload;
   systemPulse: SystemPulsePayload | null;
+  weather: WeatherSnapshot | null;
   shelfItems: FileShelfItem[];
   clipboardEntries: ClipboardEntry[];
   timersAlarms: TimerAlarmItem[];
@@ -431,6 +433,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
         micApps: [],
       },
       systemPulse: null,
+      weather: null,
       shelfItems: [],
       clipboardEntries: [],
       timersAlarms: [],
@@ -943,10 +946,16 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
             if (p.aiStatus !== undefined) {
               set({ aiStatus: p.aiStatus ?? null });
             }
+            if (p.weather !== undefined) {
+              set({ weather: p.weather ?? null });
+            }
             break;
           }
           case 'ai:status':
             set({ aiStatus: message.payload });
+            break;
+          case 'weather:state':
+            set({ weather: message.payload });
             break;
           case 'island:command': {
             const { command, tab, enabled, mode: aiMode, text, snip } = message.payload;

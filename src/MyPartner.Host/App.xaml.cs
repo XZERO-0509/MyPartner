@@ -57,6 +57,9 @@ public partial class App : WpfApplication
     private OllamaLocalProvider? _ollamaLocalProvider;
     private AiProviderRouter? _aiProviderRouter;
     private AiOrchestratorService? _aiOrchestratorService;
+    private KeylessTranslatorService? _translatorService;
+    private WeatherService? _weatherService;
+    private NotebookHostService? _notebookHostService;
     private SelectToTranslateService? _selectToTranslateService;
 
     private IReadOnlyList<DisplayMonitorInfo> _monitors = [];
@@ -151,6 +154,13 @@ public partial class App : WpfApplication
         _aiOrchestratorService?.Dispose();
         _aiOrchestratorService = null;
 
+        _weatherService?.Dispose();
+        _weatherService = null;
+
+        _translatorService?.Dispose();
+        _translatorService = null;
+        _notebookHostService = null;
+
         _aiProviderRouter?.Dispose();
         _aiProviderRouter = null;
 
@@ -232,6 +242,7 @@ public partial class App : WpfApplication
         var calendarRepo = new CalendarRepository(_dbConnection);
         var shelfClipboardRepo = new ShelfClipboardRepository(_dbConnection, storagePaths.ClipboardImagesDir);
         var aiRepo = new AiRepository(_dbConnection);
+        var notebookRepo = new NotebookRepository(_dbConnection);
         var backupService = new BackupService(_dbConnection);
 
         _startupTaskService = new StartupTaskService();
@@ -299,6 +310,7 @@ public partial class App : WpfApplication
         var snipService = new ScreenSnipService(Dispatcher, GetActiveDialogOwner);
         var exportService = new DocumentExportService(Dispatcher, () => _webViewEnvironment, GetActiveDialogOwner);
         _selectToTranslateService = new SelectToTranslateService(Dispatcher, _clipboardWatcherService);
+        _translatorService = new KeylessTranslatorService();
 
         _aiOrchestratorService = new AiOrchestratorService(
             aiRepo,
@@ -329,9 +341,30 @@ public partial class App : WpfApplication
                 PostToWindowSafely(() => _settingsWindow, (w, t, p) => w.PostPushMessage(t, p), type, payload);
                 PostToWindowSafely(() => _aiStudioWindow, (w, t, p) => w.PostPushMessage(t, p), type, payload);
             },
+            dbGate: _dbGate,
+            translator: _translatorService);
+
+        _weatherService = new WeatherService(
+            settingsRepo,
+            getSettings: () => _currentSettings,
+            onSettingsUpdated: ApplySettingsToHost,
+            broadcastWeather: (type, payload) =>
+            {
+                PostToIslandSafely(type, payload);
+                PostToWindowSafely(() => _settingsWindow, (w, t, p) => w.PostPushMessage(t, p), type, payload);
+                PostToWindowSafely(() => _aiStudioWindow, (w, t, p) => w.PostPushMessage(t, p), type, payload);
+            },
             dbGate: _dbGate);
 
+        _notebookHostService = new NotebookHostService(
+            notebookRepo,
+            Dispatcher,
+            GetActiveDialogOwner,
+            _dbGate);
+
         dispatcher.BindAiHostService(_aiOrchestratorService);
+        dispatcher.BindWeatherHostService(_weatherService);
+        dispatcher.BindNotebookHostService(_notebookHostService);
         dispatcher.BindStudioWindowActions(new StudioWindowActionsAdapter(
             Dispatcher,
             () => _aiStudioWindow,
@@ -361,7 +394,8 @@ public partial class App : WpfApplication
                 : null,
             listAiSessionsAsync: async ct => _aiOrchestratorService is not null
                 ? await _aiOrchestratorService.ListSessionsAsync(ct)
-                : Array.Empty<object>());
+                : Array.Empty<object>(),
+            getWeatherSnapshot: () => _weatherService?.LatestSnapshot);
 
         _currentSettings = await _coordinator.ReconcileAndLoadSettingsAsync();
         _targetMonitor = MonitorHelper.SelectTargetMonitor(Volatile.Read(ref _monitors), _currentSettings.TargetMonitorId);
@@ -403,6 +437,8 @@ public partial class App : WpfApplication
         _clipboardWatcherService.Start();
         _notificationBridgeService.Start();
         _schedulerService.Start();
+        _weatherService.Start();
+        RunGuardedAsync(() => _weatherService.GetWeatherAsync(forceRefresh: false, _shutdownCts.Token));
         _fullscreenDetector.Start();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 

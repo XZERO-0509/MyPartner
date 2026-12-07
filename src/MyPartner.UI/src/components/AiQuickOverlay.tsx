@@ -6,17 +6,15 @@ import {
   Copy,
   Eye,
   FilePlus2,
-  Globe,
   Languages,
   Send,
-  Sparkles,
   Square,
   X,
 } from 'lucide-react';
+import { WeatherConditionIcon } from '../studio/WeatherWorkspaceView';
 import { hostBridge } from '../bridge/hostBridge';
 import type {
   AiCitation,
-  AiOverlayMode,
   AiProposedAction,
   AiTranslateTone,
 } from '../bridge/types';
@@ -32,7 +30,7 @@ export interface AiQuickOverlayProps {
 export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
   const settings = useIslandStore((s) => s.settings);
   const privacyMode = useIslandStore((s) => s.privacyMode);
-  const aiStatus = useIslandStore((s) => s.aiStatus);
+  const weather = useIslandStore((s) => s.weather);
   const mode = useIslandStore((s) => s.aiOverlayMode);
   const setMode = useIslandStore((s) => s.setAiOverlayMode);
   const prefillText = useIslandStore((s) => s.aiOverlayPrefillText);
@@ -44,15 +42,12 @@ export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
   const [sourceLang, setSourceLang] = useState('Auto-Detect');
   const [targetLang, setTargetLang] = useState(settings.aiDefaultTargetLanguage || 'Indonesian');
   const [tone, setTone] = useState<AiTranslateTone>(settings.aiDefaultTone || 'natural');
-  const [webSearch, setWebSearch] = useState(false);
 
   const [responseText, setResponseText] = useState('');
   const [citations, setCitations] = useState<AiCitation[]>([]);
   const [proposedActions, setProposedActions] = useState<AiProposedAction[]>([]);
   const [webSearchDegraded, setWebSearchDegraded] = useState(false);
-  const [usedProvider, setUsedProvider] = useState<string>('');
   const [usedModel, setUsedModel] = useState<string>('');
-  const [isOfflineFallback, setIsOfflineFallback] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -81,15 +76,10 @@ export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
         setResponseText((prev) => prev + d.deltaText);
       }
 
-      if (d.usedProvider) {
-        setUsedProvider(d.usedProvider);
-      }
-
       if (d.usedModel) {
         setUsedModel(d.usedModel);
       }
 
-      setIsOfflineFallback(Boolean(d.isOfflineFallback));
       if (d.webSearchDegraded) {
         setWebSearchDegraded(true);
       }
@@ -115,8 +105,7 @@ export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
   }, []);
 
   const executePrompt = useCallback(
-    async (overrideMode?: AiOverlayMode, overridePrompt?: string, overrideSnipId?: string | null) => {
-      const effectiveMode = overrideMode ?? mode;
+    async (overridePrompt?: string, overrideSnipId?: string | null) => {
       const effectivePrompt = (overridePrompt ?? prompt).trim();
       const effectiveSnipId = overrideSnipId !== undefined ? overrideSnipId : snip?.snipId ?? null;
       if (!effectivePrompt && !effectiveSnipId) {
@@ -134,38 +123,29 @@ export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
       setSavedNote(false);
 
       try {
-        const res =
-          effectiveMode === 'translate'
-            ? await hostBridge.send('ai:translate', {
-                requestId: reqId,
-                text: effectivePrompt || 'Translate all visible text in this captured image cleanly.',
-                snipId: effectiveSnipId,
-                sourceLanguage: sourceLang,
-                targetLanguage: targetLang,
-                tone,
-                includeNuance: false,
-              })
-            : await hostBridge.send('ai:sendPrompt', {
-                requestId: reqId,
-                mode: 'chat',
-                prompt:
-                  effectivePrompt ||
-                  'Inspect this screen snip, extract visible text, and summarize key points concisely.',
-                snipId: effectiveSnipId,
-                webSearch: effectiveMode === 'ai' && webSearch,
-              });
+        const res = await hostBridge.send('ai:translate', {
+          requestId: reqId,
+          text:
+            effectivePrompt ||
+            'Translate all visible text in this captured image cleanly.',
+          snipId: effectiveSnipId,
+          sourceLanguage: sourceLang,
+          targetLanguage: targetLang,
+          tone,
+          includeNuance: false,
+        });
         if (!res.ok) {
           setStreaming(false);
           activeRequestIdRef.current = null;
-          setErrorMsg(res.errorMessage || 'Permintaan AI gagal.');
+          setErrorMsg(res.errorMessage || 'Terjemahan gagal diproses.');
         }
       } catch (err) {
         setStreaming(false);
         activeRequestIdRef.current = null;
-        setErrorMsg(err instanceof Error ? err.message : 'Failed to start AI request.');
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to start translation request.');
       }
     },
-    [mode, prompt, snip?.snipId, sourceLang, targetLang, tone, webSearch],
+    [prompt, snip?.snipId, sourceLang, targetLang, tone],
   );
 
   // Triggered automatically when hotkey Ctrl+Alt+T captures selection or Ctrl+Alt+S captures snip
@@ -176,10 +156,10 @@ export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
         setPrompt(prefillText);
       }
       if (prefillText.trim()) {
-        void executePrompt(mode, prefillText, snip?.snipId ?? null);
+        void executePrompt(prefillText, snip?.snipId ?? null);
       }
     }
-  }, [autoRunToken, prefillText, mode, snip?.snipId, executePrompt]);
+  }, [autoRunToken, prefillText, snip?.snipId, executePrompt]);
 
   const handleCaptureSnip = async () => {
     try {
@@ -204,14 +184,9 @@ export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
 
   const handlePromoteToStudio = async () => {
     await hostBridge
-      .send('ai:promoteToStudio', {
-        mode: mode === 'translate' ? 'translate' : 'chat',
-        prompt: prompt.trim(),
-        response: responseText.trim(),
-        citations,
-        proposedActions,
-        providerId: usedProvider || aiStatus?.activeProvider,
-        modelName: usedModel || aiStatus?.activeModel,
+      .send('app:openAiStudio', {
+        initialView: 'translate',
+        initialText: prompt.trim() || responseText.trim(),
       })
       .catch(() => {});
   };
@@ -243,27 +218,9 @@ export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
     setTimeout(() => setCopied(false), 1500);
   };
 
-  const statusLabel = (() => {
-    if (!aiStatus) {
-      return settings.aiRoutingMode === 'offlineOnly' ? 'Ollama · Offline' : 'Gemini · Ready';
-    }
-    if (aiStatus.stateBadge === 'offlineFallback') {
-      return `Auto-Offline · ${aiStatus.activeModel}`;
-    }
-    if (aiStatus.stateBadge === 'offlineLocal') {
-      return `Ollama · Offline`;
-    }
-    if (aiStatus.stateBadge === 'offlineUnavailable') {
-      return 'Offline (OCR ready)';
-    }
-    const provName = aiStatus.activeProvider === 'openaiCompat' ? 'OpenAI' : 'Gemini';
-    return `${provName} · Online`;
-  })();
-
-  const isStatusOffline =
-    aiStatus?.stateBadge === 'offlineFallback' ||
-    aiStatus?.stateBadge === 'offlineLocal' ||
-    aiStatus?.stateBadge === 'offlineUnavailable';
+  const weatherChipText = weather
+    ? `${Math.round(settings.weatherUnit === 'F' ? weather.temperatureC * 1.8 + 32 : weather.temperatureC)}°${settings.weatherUnit} · ${weather.location.city}`
+    : 'Instant Translate';
 
   const maskOutput = privacyMode && !revealedInPrivacy && (Boolean(responseText) || streaming);
 
@@ -274,12 +231,11 @@ export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
         <div className="flex items-center gap-1">
           {(
             [
-              { id: 'ai', label: 'AI', Icon: Sparkles },
               { id: 'translate', label: 'Translate', Icon: Languages },
-              { id: 'snip', label: 'Snip', Icon: Camera },
+              { id: 'snip', label: 'Snip OCR', Icon: Camera },
             ] as const
           ).map(({ id, label, Icon }) => {
-            const active = mode === id;
+            const active = id === 'snip' ? mode === 'snip' : mode !== 'snip';
             return (
               <button
                 key={id}
@@ -301,20 +257,20 @@ export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
             data-testid="ai-overlay-status-pill"
             className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.06] px-2 py-0.5 text-[9.5px] text-zinc-300"
           >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                isStatusOffline ? 'bg-amber-400' : 'bg-emerald-400'
-              }`}
+            <WeatherConditionIcon
+              kind={weather?.conditionKind ?? 'partlyCloudy'}
+              isDay={weather?.isDay ?? true}
+              className="h-3 w-3 shrink-0"
             />
-            <span className="max-w-[105px] truncate">{statusLabel}</span>
+            <span className="max-w-[105px] truncate">{weatherChipText}</span>
           </span>
           <button
             type="button"
             onClick={() => void handlePromoteToStudio()}
-            title="Open in AI Studio"
+            title="Open in MP Workspace"
             className="inline-flex items-center gap-0.5 rounded-full border border-sky-400/30 bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-200 hover:bg-sky-500/25"
           >
-            <span>Studio</span>
+            <span>Workspace</span>
             <ArrowUpRight className="h-3 w-3" />
           </button>
           <button
@@ -329,36 +285,34 @@ export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
       </div>
 
       {/* Mode controls */}
-      {mode === 'translate' && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <WorldLanguagePicker
-            value={sourceLang}
-            onChange={setSourceLang}
-            allowAutoDetect
-            compact
-            ariaLabel="Source language"
-          />
-          <span className="text-[10px] text-zinc-500">→</span>
-          <WorldLanguagePicker
-            value={targetLang}
-            onChange={setTargetLang}
-            compact
-            ariaLabel="Target language"
-          />
-          <select
-            aria-label="Translation tone"
-            value={tone}
-            onChange={(e) => setTone(e.target.value as AiTranslateTone)}
-            className="rounded-lg border border-white/15 bg-zinc-900 px-2 py-1 text-[10.5px] text-zinc-200 focus:outline-none"
-          >
-            {TRANSLATE_TONES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <WorldLanguagePicker
+          value={sourceLang}
+          onChange={setSourceLang}
+          allowAutoDetect
+          compact
+          ariaLabel="Source language"
+        />
+        <span className="text-[10px] text-zinc-500">→</span>
+        <WorldLanguagePicker
+          value={targetLang}
+          onChange={setTargetLang}
+          compact
+          ariaLabel="Target language"
+        />
+        <select
+          aria-label="Translation tone"
+          value={tone}
+          onChange={(e) => setTone(e.target.value as AiTranslateTone)}
+          className="rounded-lg border border-white/15 bg-zinc-900 px-2 py-1 text-[10.5px] text-zinc-200 focus:outline-none"
+        >
+          {TRANSLATE_TONES.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+      </div>
 
       {mode === 'snip' && (
         <div className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5">
@@ -400,30 +354,13 @@ export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
             }
           }}
           placeholder={
-            mode === 'translate'
-              ? 'Paste or select text to translate...'
-              : mode === 'snip'
-                ? 'Optional question (e.g. Translate or Solve)...'
-                : 'Ask AI anything...'
+            mode === 'snip'
+              ? 'Opsional teks tambahan atau langsung klik kirim untuk OCR terjemahan...'
+              : 'Tempel atau tulis teks yang ingin diterjemahkan...'
           }
           className="flex-1 resize-none rounded-xl border border-white/15 bg-black/45 px-2.5 py-1.5 text-[11.5px] text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
         />
         <div className="flex flex-col gap-1">
-          {mode === 'ai' && (
-            <button
-              type="button"
-              aria-pressed={webSearch}
-              title="Toggle Web Research"
-              onClick={() => setWebSearch((w) => !w)}
-              className={`inline-flex items-center justify-center rounded-lg border p-1.5 transition-colors ${
-                webSearch
-                  ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
-                  : 'border-white/10 bg-white/[0.06] text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Globe className="h-3.5 w-3.5" />
-            </button>
-          )}
           {streaming ? (
             <button
               type="button"
@@ -480,8 +417,7 @@ export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
           {!maskOutput && responseText && (
             <div className="flex items-center justify-between pt-1 border-t border-white/10 text-[10px] text-zinc-400">
               <span className="truncate">
-                {isOfflineFallback ? 'Auto-Offline · ' : ''}
-                {usedModel || aiStatus?.activeModel || ''}
+                {usedModel || 'Instant Translate'}
               </span>
               <div className="flex items-center gap-1.5">
                 <button

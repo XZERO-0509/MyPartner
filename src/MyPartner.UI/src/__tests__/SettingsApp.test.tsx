@@ -113,7 +113,7 @@ describe('SettingsApp & 5 Settings Sections', () => {
     expect(screen.getByRole('button', { name: /appearance/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /behavior & monitors/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /modules/i })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /ai partner & offline/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /mp workspace & weather/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /privacy & security/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /data & backup/i })).toBeTruthy();
 

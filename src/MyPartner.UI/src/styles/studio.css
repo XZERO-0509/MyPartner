@@ -233,3 +233,126 @@ body,
 .studio-scroll::-webkit-scrollbar-thumb:hover {
   background: var(--studio-scroll-thumb-hover);
 }
+
+/* ============================================================================
+   GPU-Composited Live Weather Animations (zero backdrop-filter, pure transform/opacity)
+   ============================================================================ */
+@keyframes mp-rain-fall {
+  0% {
+    transform: translate3d(0, -18vh, 0) rotate(12deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.72;
+  }
+  85% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(-44px, 110vh, 0) rotate(12deg);
+    opacity: 0;
+  }
+}
+
+@keyframes mp-snow-fall {
+  0% {
+    transform: translate3d(0, -12vh, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(18px, 50vh, 0);
+  }
+  100% {
+    transform: translate3d(-12px, 108vh, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes mp-cloud-drift {
+  0% {
+    transform: translate3d(-14%, 0, 0);
+  }
+  50% {
+    transform: translate3d(12%, 4px, 0);
+  }
+  100% {
+    transform: translate3d(-14%, 0, 0);
+  }
+}
+
+@keyframes mp-sun-pulse {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.08) rotate(180deg);
+    opacity: 0.96;
+  }
+}
+
+@keyframes mp-star-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.2);
+  }
+}
+
+@keyframes mp-lightning-flash {
+  0%,
+  91%,
+  95%,
+  100% {
+    opacity: 0;
+  }
+  92% {
+    opacity: 0.34;
+  }
+  93.5% {
+    opacity: 0.08;
+  }
+  94.5% {
+    opacity: 0.44;
+  }
+}
+
+.mp-rain-drop {
+  animation-name: mp-rain-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.mp-snow-flake {
+  animation-name: mp-snow-fall;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.mp-cloud-layer {
+  animation-name: mp-cloud-drift;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.mp-sun-orb {
+  animation: mp-sun-pulse 18s ease-in-out infinite;
+}
+
+.mp-star-dot {
+  animation-name: mp-star-twinkle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.mp-lightning-overlay {
+  animation: mp-lightning-flash 7.5s ease-in-out infinite;
+}

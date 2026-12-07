@@ -14,7 +14,7 @@ import { createIslandStore } from '../state/islandStore';
 import { parseSafeMarkdown } from '../utils/safeMarkdown';
 
 describe('bridge contract & hostBridge', () => {
-  it('defines the exact 46 allowlisted commands from BridgeSecurityGuard', () => {
+  it('defines the exact 63 allowlisted commands from BridgeSecurityGuard', () => {
     const expected = [
       'island:setHitRects',
       'island:requestFocus',
@@ -62,8 +62,25 @@ describe('bridge contract & hostBridge', () => {
       'ai:deleteProviderSecret',
       'ai:testProviderConnection',
       'studio:windowControl',
+      'weather:get',
+      'weather:searchCities',
+      'weather:setLocation',
+      'notebook:list',
+      'notebook:get',
+      'notebook:create',
+      'notebook:update',
+      'notebook:delete',
+      'notebook:pickFiles',
+      'notebook:addNote',
+      'notebook:updateNote',
+      'notebook:addLink',
+      'notebook:deleteSource',
+      'notebook:openSource',
+      'notebook:revealSource',
+      'notebook:pickCover',
+      'notebook:readPreview',
     ];
-    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(46);
+    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(63);
     expect([...ALLOWED_BRIDGE_COMMANDS].sort()).toEqual([...expected].sort());
   });
 

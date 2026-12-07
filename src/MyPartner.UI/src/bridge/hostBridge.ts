@@ -55,6 +55,8 @@ const INTERACTIVE_PICKER_COMMANDS: ReadonlySet<BridgeCommandType> = new Set([
   'shelf:pickFiles',
   'app:exportBackup',
   'app:importBackup',
+  'notebook:pickFiles',
+  'notebook:pickCover',
 ]);
 
 function resolveDefaultWebView(): WebView2HostChannel | null {

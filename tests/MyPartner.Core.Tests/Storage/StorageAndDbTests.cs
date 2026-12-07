@@ -118,6 +118,8 @@ public sealed class StorageAndDbTests : IDisposable
                 "checklist_items",
                 "clipboard_history",
                 "file_shelf_items",
+                "notebook_sources",
+                "notebooks",
                 "pomodoro_sessions",
                 "scratchpad_notes",
                 "settings",
@@ -145,7 +147,7 @@ public sealed class StorageAndDbTests : IDisposable
         await using SqliteConnection upgraded = await MyPartnerDatabase.InitializeAsync(paths.DbPath);
         await using SqliteCommand verCmd = upgraded.CreateCommand();
         verCmd.CommandText = "PRAGMA user_version;";
-        Assert.Equal(2L, Convert.ToInt64(await verCmd.ExecuteScalarAsync()));
+        Assert.Equal(3L, Convert.ToInt64(await verCmd.ExecuteScalarAsync()));
 
         await using SqliteCommand readCmd = upgraded.CreateCommand();
         readCmd.CommandText = "SELECT value_json FROM settings WHERE key = 'language';";
@@ -155,6 +157,8 @@ public sealed class StorageAndDbTests : IDisposable
         Assert.Contains("ai_sessions", tables);
         Assert.Contains("ai_messages", tables);
         Assert.Contains("ai_provider_secrets", tables);
+        Assert.Contains("notebooks", tables);
+        Assert.Contains("notebook_sources", tables);
     }
 
     [Fact]

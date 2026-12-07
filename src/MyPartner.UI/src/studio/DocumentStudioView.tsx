@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   FileSpreadsheet,
   FileText,
-  Sparkles,
+  LayoutTemplate,
   Table2,
   X,
 } from 'lucide-react';
@@ -19,6 +19,21 @@ export interface DocumentStudioViewProps {
   initialCitations: AiCitation[];
 }
 
+const TEMPLATES: Record<'meeting' | 'studyGuide' | 'excelTable', { title: string; body: string }> = {
+  meeting: {
+    title: 'Ringkasan Rapat / Kuliah',
+    body: `# Ringkasan Topik\n\n## Poin Utama\n- Poin 1\n- Poin 2\n- Poin 3\n\n## Tindak Lanjut\n| Tugas | Penanggung Jawab | Tenggat |\n| --- | --- | --- |\n| Review catatan | Saya | Besok |\n`,
+  },
+  studyGuide: {
+    title: 'Panduan Belajar Ujian',
+    body: `# Panduan Belajar\n\n## Konsep Inti\nJelaskan definisi dan rumus penting di sini.\n\n## Istilah & Kosakata\n| Istilah | Penjelasan | Contoh |\n| --- | --- | --- |\n| Konsep A | Deskripsi singkat | Contoh penerapan |\n`,
+  },
+  excelTable: {
+    title: 'Tabel Data Ekspor Excel',
+    body: `| Topik | Kategori | Status | Catatan |\n| --- | --- | --- | --- |\n| Item 1 | Materi | Selesai | Siap dibaca |\n| Item 2 | Tugas | Berjalan | Perlu revisi |\n`,
+  },
+};
+
 export function DocumentStudioView({
   surfaceTheme,
   initialTitle,
@@ -30,10 +45,8 @@ export function DocumentStudioView({
   const [content, setContent] = useState(initialContent);
   const [citations, setCitations] = useState<AiCitation[]>(initialCitations);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<string | null>(null);
-  const [aiFormattingReqId, setAiFormattingReqId] = useState<string | null>(null);
-  const activeReqIdRef = useRef<string | null>(null);
-  const [aiError, setAiError] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialContent) {
@@ -43,66 +56,18 @@ export function DocumentStudioView({
     }
   }, [initialTitle, initialContent, initialCitations]);
 
-  useEffect(() => {
-    const unsub = hostBridge.subscribe((msg) => {
-      if (msg.type !== 'ai:streamDelta') {
-        return;
-      }
-      const d = msg.payload;
-      if (!activeReqIdRef.current || d.requestId !== activeReqIdRef.current) {
-        return;
-      }
-      if (d.deltaText) {
-        setContent((prev) => prev + d.deltaText);
-      }
-      if (d.done) {
-        activeReqIdRef.current = null;
-        setAiFormattingReqId(null);
-        if ((d.errorCode || d.errorMessage) && d.errorCode !== 'cancelled') {
-          setAiError(d.errorMessage || 'Gagal memproses dokumen AI.');
-        }
-      }
-    });
-    return () => unsub();
-  }, []);
-
-  const handleAiFormat = async (preset: 'executive' | 'studyGuide' | 'excelTable') => {
-    if (!content.trim()) {
-      return;
+  const handleApplyTemplate = (preset: 'meeting' | 'studyGuide' | 'excelTable') => {
+    const tpl = TEMPLATES[preset];
+    if (!title.trim() || title === 'Study & Work Summary') {
+      setTitle(tpl.title);
     }
-
-    const reqId = `doc-${Date.now()}`;
-    const sourceSnapshot = content;
-    activeReqIdRef.current = reqId;
-    setAiFormattingReqId(reqId);
-    setAiError(null);
-    setContent('');
-
-    try {
-      const res = await hostBridge.send('ai:sendPrompt', {
-        requestId: reqId,
-        mode: 'document',
-        formatPreset: preset,
-        prompt: `Transform this source material into a polished document titled "${title}":\n\n${sourceSnapshot}`,
-        callerWindow: 'aiStudio',
-      });
-      if (!res.ok) {
-        activeReqIdRef.current = null;
-        setAiFormattingReqId(null);
-        setContent(sourceSnapshot);
-        setAiError(res.errorMessage || 'Gagal memproses dokumen AI.');
-      }
-    } catch (err) {
-      activeReqIdRef.current = null;
-      setAiFormattingReqId(null);
-      setContent(sourceSnapshot);
-      setAiError(err instanceof Error ? err.message : 'Koneksi ke Host AI gagal.');
-    }
+    setContent((prev) => (prev.trim() ? `${prev.trim()}\n\n${tpl.body}` : tpl.body));
   };
 
   const handleExport = async (format: 'pdf' | 'docx' | 'xlsx') => {
     setExportingFormat(format);
     setExportStatus(null);
+    setExportError(null);
     try {
       const res = await hostBridge.send('ai:exportDocument', {
         format,
@@ -113,10 +78,10 @@ export function DocumentStudioView({
       if (res.ok && res.data && !res.data.cancelled && res.data.savedPath) {
         setExportStatus(`Exported ${format.toUpperCase()} to ${res.data.savedPath}`);
       } else if (!res.ok) {
-        setExportStatus(res.errorMessage ?? `Failed to export ${format.toUpperCase()}.`);
+        setExportError(res.errorMessage ?? `Failed to export ${format.toUpperCase()}.`);
       }
     } catch (err) {
-      setExportStatus(err instanceof Error ? err.message : `Export failed.`);
+      setExportError(err instanceof Error ? err.message : 'Export failed.');
     } finally {
       setExportingFormat(null);
     }
@@ -143,7 +108,7 @@ export function DocumentStudioView({
           <div className="flex items-center gap-1">
             {(
               [
-                { id: 'executive', label: 'Summary' },
+                { id: 'meeting', label: 'Summary' },
                 { id: 'studyGuide', label: 'Study Guide' },
                 { id: 'excelTable', label: 'Excel Table' },
               ] as const
@@ -151,15 +116,14 @@ export function DocumentStudioView({
               <button
                 key={preset.id}
                 type="button"
-                disabled={Boolean(aiFormattingReqId)}
-                onClick={() => void handleAiFormat(preset.id)}
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] disabled:opacity-50 ${
+                onClick={() => handleApplyTemplate(preset.id)}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] ${
                   isLight
                     ? 'border-black/10 bg-white/70 text-zinc-800 hover:bg-white'
                     : 'border-white/10 bg-white/[0.06] text-zinc-200 hover:bg-white/10'
                 }`}
               >
-                <Sparkles className="h-3 w-3 text-sky-500" />
+                <LayoutTemplate className="h-3 w-3 text-sky-500" />
                 <span>{preset.label}</span>
               </button>
             ))}
@@ -209,7 +173,7 @@ export function DocumentStudioView({
         </div>
       </div>
 
-      {aiError && (
+      {exportError && (
         <div
           role="alert"
           className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
@@ -220,12 +184,12 @@ export function DocumentStudioView({
         >
           <div className="flex items-start gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500 mt-0.5" />
-            <span className="whitespace-pre-wrap">{aiError}</span>
+            <span className="whitespace-pre-wrap">{exportError}</span>
           </div>
           <button
             type="button"
             aria-label="Tutup error dokumen"
-            onClick={() => setAiError(null)}
+            onClick={() => setExportError(null)}
             className="rounded-full p-0.5 opacity-70 hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
@@ -278,7 +242,7 @@ export function DocumentStudioView({
               <SafeMarkdownView surfaceTheme={surfaceTheme} content={content} citations={citations} />
             ) : (
               <p className="text-xs text-zinc-500">
-                Type or send AI answers here to format and export natively to PDF, Word, or Excel.
+                Type or send notes here to format and export natively to PDF, Word, or Excel.
               </p>
             )}
           </div>

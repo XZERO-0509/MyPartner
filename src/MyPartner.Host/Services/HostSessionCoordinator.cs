@@ -39,6 +39,7 @@ internal sealed class HostSessionCoordinator
     private readonly Func<SystemAudioBrightnessPayload?>? _getAudioBrightnessState;
     private readonly Func<CancellationToken, Task<object?>>? _getAiStatusSnapshotAsync;
     private readonly Func<CancellationToken, Task<object?>>? _listAiSessionsAsync;
+    private readonly Func<object?>? _getWeatherSnapshot;
     private readonly CancellationToken _shutdownToken;
     private readonly ConcurrentDictionary<int, Task> _inFlightOperations = new();
     private int _nextOpId;
@@ -62,7 +63,8 @@ internal sealed class HostSessionCoordinator
         CancellationToken shutdownToken = default,
         Action<string, object>? pushToAiStudio = null,
         Func<CancellationToken, Task<object?>>? getAiStatusSnapshotAsync = null,
-        Func<CancellationToken, Task<object?>>? listAiSessionsAsync = null)
+        Func<CancellationToken, Task<object?>>? listAiSessionsAsync = null,
+        Func<object?>? getWeatherSnapshot = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _settingsRepository = settingsRepository ?? throw new ArgumentNullException(nameof(settingsRepository));
@@ -81,6 +83,7 @@ internal sealed class HostSessionCoordinator
         _getAudioBrightnessState = getAudioBrightnessState;
         _getAiStatusSnapshotAsync = getAiStatusSnapshotAsync;
         _listAiSessionsAsync = listAiSessionsAsync;
+        _getWeatherSnapshot = getWeatherSnapshot;
         _shutdownToken = shutdownToken;
     }
 
@@ -137,11 +140,14 @@ internal sealed class HostSessionCoordinator
                 ? await _listAiSessionsAsync(ct).ConfigureAwait(false)
                 : Array.Empty<object>();
 
+            object? weather = _getWeatherSnapshot?.Invoke();
+
             return (object)new
             {
                 settings,
                 aiStatus,
                 sessions,
+                weather,
                 initialView,
                 initialSessionId,
                 initialText,
@@ -181,7 +187,11 @@ internal sealed class HostSessionCoordinator
                 "ai:promoteToStudio" or
                 "ai:cancelRequest" or
                 "ai:captureSnip" or
-                "ai:getProviderStatus",
+                "ai:getProviderStatus" or
+                "weather:get" or
+                "weather:searchCities" or
+                "weather:setLocation" or
+                "notebook:list",
             HostOriginWindow.Settings => commandType is
                 "data:crud" or
                 "app:setStartup" or
@@ -198,11 +208,16 @@ internal sealed class HostSessionCoordinator
                 "ai:listProviderModels" or
                 "ai:saveProviderSecret" or
                 "ai:deleteProviderSecret" or
-                "ai:testProviderConnection",
+                "ai:testProviderConnection" or
+                "weather:get" or
+                "weather:searchCities" or
+                "weather:setLocation",
             HostOriginWindow.AiStudio => commandType is
                 "data:crud" or
                 "app:openExternalLink" or
                 "app:openSettingsWindow" or
+                "calendar:importIcs" or
+                "calendar:scanDocument" or
                 "ai:sendPrompt" or
                 "ai:translate" or
                 "ai:cancelRequest" or
@@ -215,7 +230,24 @@ internal sealed class HostSessionCoordinator
                 "ai:getProviderStatus" or
                 "ai:listOllamaModels" or
                 "ai:listProviderModels" or
-                "studio:windowControl",
+                "studio:windowControl" or
+                "weather:get" or
+                "weather:searchCities" or
+                "weather:setLocation" or
+                "notebook:list" or
+                "notebook:get" or
+                "notebook:create" or
+                "notebook:update" or
+                "notebook:delete" or
+                "notebook:pickFiles" or
+                "notebook:addNote" or
+                "notebook:updateNote" or
+                "notebook:addLink" or
+                "notebook:deleteSource" or
+                "notebook:openSource" or
+                "notebook:revealSource" or
+                "notebook:pickCover" or
+                "notebook:readPreview",
             _ => false,
         };
 
@@ -430,6 +462,7 @@ internal sealed class HostSessionCoordinator
             ? hostActs
             : Array.Empty<object>();
         SystemAudioBrightnessPayload? audioBrightness = _getAudioBrightnessState?.Invoke();
+        object? weather = _getWeatherSnapshot?.Invoke();
 
         return new
         {
@@ -440,6 +473,7 @@ internal sealed class HostSessionCoordinator
             clipboardEntries,
             timersAlarms,
             audioBrightness,
+            weather,
         };
     }
 
