@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hostBridge } from '../bridge/hostBridge';
 import type { HostPushMessage, NotebookSummary, WeatherSnapshot } from '../bridge/types';
@@ -9,6 +9,7 @@ import { AiQuickOverlay } from '../components/AiQuickOverlay';
 import { SafeMarkdownView } from '../components/ai/SafeMarkdownView';
 import { WorldLanguagePicker } from '../components/ai/WorldLanguagePicker';
 import { ExpandedCard } from '../components/ExpandedCard';
+import { IslandShell } from '../components/IslandShell';
 import { islandStore } from '../state/islandStore';
 import { AiStudioApp } from '../studio/AiStudioApp';
 
@@ -276,7 +277,7 @@ describe('MP Workspace, Animated Weather, Keyless Translator & Topic Notebooks U
     });
   });
 
-  it('renders MP Workspace with animated Weather, Topic Notebooks, Agenda, Keyless Translate & Documents without backdrop-filter', async () => {
+  it('renders MP Workspace following parent language across Weather, Topic Notebooks, Agenda, Keyless Translate & Documents without backdrop-filter', async () => {
     const currentDir = dirname(fileURLToPath(import.meta.url));
     const studioCss = readFileSync(resolve(currentDir, '../styles/studio.css'), 'utf8');
     const withoutComments = studioCss.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -285,20 +286,31 @@ describe('MP Workspace, Animated Weather, Keyless Translator & Topic Notebooks U
     render(<AiStudioApp />);
     expect(screen.getByText('MP Workspace')).toBeTruthy();
 
-    // Wait for animated Weather dashboard & live rain animation
+    // Wait for animated Weather dashboard & live rain animation (default 'en')
     const canvas = await screen.findByTestId('weather-animation-canvas');
     await waitFor(() => {
       expect(canvas.getAttribute('data-weather-condition')).toBe('rain');
     });
     expect(screen.getByText('Jakarta')).toBeTruthy();
 
-    // Preview animation switching (Cerah / Mendung)
-    fireEvent.click(screen.getByRole('button', { name: 'Cerah' }));
+    // Preview animation switching (Clear / Rain) in default 'en'
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(canvas.getAttribute('data-weather-condition')).toBe('clear');
 
-    // Switch to Topic Notebooks ("Notebook saya")
-    fireEvent.click(screen.getByRole('button', { name: 'Notebooks' }));
+    // Push parent language change -> 'id'
+    act(() => {
+      for (const sub of subscribers) {
+        sub({ type: 'app:bootstrap', payload: { settings: { language: 'id' } } });
+      }
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Cerah' })).toBeTruthy();
+    });
+
+    // Switch to Topic Notebooks ("Notebook saya" in 'id')
+    fireEvent.click(screen.getByRole('button', { name: 'Notebook' }));
     expect(await screen.findByText('JAVA : semester 2')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Notebook saya/i })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /\+ Notebook baru/i }));
     const titleInput = screen.getByLabelText('Nama notebook baru');
@@ -312,21 +324,66 @@ describe('MP Workspace, Animated Weather, Keyless Translator & Topic Notebooks U
       );
     });
 
-    // Switch to Agenda
+    // Switch to Agenda in 'id', then push 'ja'
     fireEvent.click(screen.getByRole('button', { name: 'Agenda' }));
     expect(await screen.findByText(/Agenda & Daftar Tugas/i)).toBeTruthy();
 
-    // Switch to Keyless Translate
-    fireEvent.click(screen.getByRole('button', { name: 'Translate' }));
+    act(() => {
+      for (const sub of subscribers) {
+        sub({ type: 'app:bootstrap', payload: { settings: { language: 'ja' } } });
+      }
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/予定とタスクリスト/i)).toBeTruthy();
+    });
+    expect(screen.getByRole('button', { name: '天気' })).toBeTruthy();
+
+    // Switch back to 'en' and verify Translate & Documents
+    act(() => {
+      for (const sub of subscribers) {
+        sub({ type: 'app:bootstrap', payload: { settings: { language: 'en' } } });
+      }
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Translate' }));
     const sourceBox = screen.getByPlaceholderText(/Paste Japanese, English/i);
     fireEvent.change(sourceBox, { target: { value: 'Selamat pagi' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Translate' })[0]!);
-    expect(screen.getByText('Menerjemahkan...')).toBeTruthy();
+    expect(screen.getByText('Translating...')).toBeTruthy();
 
     // Switch to Documents
     fireEvent.click(screen.getByRole('button', { name: 'Documents' }));
     expect(screen.getByRole('button', { name: /Export \.pdf/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Export \.docx/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Export \.xlsx/i })).toBeTruthy();
+  });
+
+  it('displays weather icon and temperature inside idle IslandShell only when idleShowWeather is enabled', () => {
+    islandStore.setState({
+      mode: 'idle',
+      primaryActivity: null,
+      secondaryActivity: null,
+      transient: null,
+      weather: MOCK_WEATHER,
+    });
+    islandStore.getState().updateSettings({
+      idleDisplay: 'minimal',
+      idleShowWeather: false,
+      weatherUnit: 'C',
+    });
+
+    render(<IslandShell />);
+    expect(screen.queryByTestId('idle-weather-pill')).toBeNull();
+
+    act(() => {
+      islandStore.getState().updateSettings({ idleShowWeather: true });
+    });
+    const pillC = screen.getByTestId('idle-weather-pill');
+    expect(pillC.textContent).toContain('27°C');
+
+    act(() => {
+      islandStore.getState().updateSettings({ weatherUnit: 'F' });
+    });
+    expect(screen.getByTestId('idle-weather-pill').textContent).toContain('81°F');
   });
 });

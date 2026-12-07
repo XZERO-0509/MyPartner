@@ -9,39 +9,27 @@ import {
   X,
 } from 'lucide-react';
 import { hostBridge } from '../bridge/hostBridge';
-import type { AiCitation, AiStudioTheme } from '../bridge/types';
+import type { AiCitation, AiStudioTheme, AppLanguage } from '../bridge/types';
 import { SafeMarkdownView } from '../components/ai/SafeMarkdownView';
+import { wt } from '../i18n/workspaceTranslations';
 
 export interface DocumentStudioViewProps {
+  language?: AppLanguage;
   surfaceTheme: AiStudioTheme;
   initialTitle: string;
   initialContent: string;
   initialCitations: AiCitation[];
 }
 
-const TEMPLATES: Record<'meeting' | 'studyGuide' | 'excelTable', { title: string; body: string }> = {
-  meeting: {
-    title: 'Ringkasan Rapat / Kuliah',
-    body: `# Ringkasan Topik\n\n## Poin Utama\n- Poin 1\n- Poin 2\n- Poin 3\n\n## Tindak Lanjut\n| Tugas | Penanggung Jawab | Tenggat |\n| --- | --- | --- |\n| Review catatan | Saya | Besok |\n`,
-  },
-  studyGuide: {
-    title: 'Panduan Belajar Ujian',
-    body: `# Panduan Belajar\n\n## Konsep Inti\nJelaskan definisi dan rumus penting di sini.\n\n## Istilah & Kosakata\n| Istilah | Penjelasan | Contoh |\n| --- | --- | --- |\n| Konsep A | Deskripsi singkat | Contoh penerapan |\n`,
-  },
-  excelTable: {
-    title: 'Tabel Data Ekspor Excel',
-    body: `| Topik | Kategori | Status | Catatan |\n| --- | --- | --- | --- |\n| Item 1 | Materi | Selesai | Siap dibaca |\n| Item 2 | Tugas | Berjalan | Perlu revisi |\n`,
-  },
-};
-
 export function DocumentStudioView({
+  language = 'en',
   surfaceTheme,
   initialTitle,
   initialContent,
   initialCitations,
 }: DocumentStudioViewProps) {
   const isLight = surfaceTheme === 'light';
-  const [title, setTitle] = useState(initialTitle || 'Study & Work Report');
+  const [title, setTitle] = useState(initialTitle || wt(language, 'ws.doc.defaultTitle'));
   const [content, setContent] = useState(initialContent);
   const [citations, setCitations] = useState<AiCitation[]>(initialCitations);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
@@ -50,18 +38,29 @@ export function DocumentStudioView({
 
   useEffect(() => {
     if (initialContent) {
-      setTitle(initialTitle || 'Study & Work Report');
+      setTitle(initialTitle || wt(language, 'ws.doc.defaultTitle'));
       setContent(initialContent);
       setCitations(initialCitations);
     }
-  }, [initialTitle, initialContent, initialCitations]);
+  }, [initialTitle, initialContent, initialCitations, language]);
 
   const handleApplyTemplate = (preset: 'meeting' | 'studyGuide' | 'excelTable') => {
-    const tpl = TEMPLATES[preset];
-    if (!title.trim() || title === 'Study & Work Summary') {
-      setTitle(tpl.title);
+    const templateTitle =
+      preset === 'meeting'
+        ? wt(language, 'ws.doc.tplSummaryTitle')
+        : preset === 'studyGuide'
+          ? wt(language, 'ws.doc.tplStudyTitle')
+          : wt(language, 'ws.doc.tplExcelTitle');
+    const templateBody =
+      preset === 'meeting'
+        ? wt(language, 'ws.doc.tplSummaryBody')
+        : preset === 'studyGuide'
+          ? wt(language, 'ws.doc.tplStudyBody')
+          : wt(language, 'ws.doc.tplExcelBody');
+    if (!title.trim() || title === wt(language, 'ws.doc.defaultTitle')) {
+      setTitle(templateTitle);
     }
-    setContent((prev) => (prev.trim() ? `${prev.trim()}\n\n${tpl.body}` : tpl.body));
+    setContent((prev) => (prev.trim() ? `${prev.trim()}\n\n${templateBody}` : templateBody));
   };
 
   const handleExport = async (format: 'pdf' | 'docx' | 'xlsx') => {
@@ -76,12 +75,17 @@ export function DocumentStudioView({
         citations,
       });
       if (res.ok && res.data && !res.data.cancelled && res.data.savedPath) {
-        setExportStatus(`Exported ${format.toUpperCase()} to ${res.data.savedPath}`);
+        setExportStatus(
+          wt(language, 'ws.doc.exportedStatus', {
+            format: format.toUpperCase(),
+            path: res.data.savedPath,
+          }),
+        );
       } else if (!res.ok) {
-        setExportError(res.errorMessage ?? `Failed to export ${format.toUpperCase()}.`);
+        setExportError(res.errorMessage ?? wt(language, 'ws.doc.exportFailed', { format: format.toUpperCase() }));
       }
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : 'Export failed.');
+      setExportError(err instanceof Error ? err.message : wt(language, 'ws.doc.exportFailed', { format: format.toUpperCase() }));
     } finally {
       setExportingFormat(null);
     }
@@ -96,8 +100,8 @@ export function DocumentStudioView({
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            aria-label="Document title"
-            placeholder="Document title..."
+            aria-label={wt(language, 'ws.doc.titleAria')}
+            placeholder={wt(language, 'ws.doc.titlePlaceholder')}
             className={`w-full max-w-xs rounded-full border px-3 py-1.5 text-xs font-medium focus:border-sky-400/60 focus:outline-none ${
               isLight
                 ? 'border-black/10 bg-white/75 text-zinc-900'
@@ -108,9 +112,9 @@ export function DocumentStudioView({
           <div className="flex items-center gap-1">
             {(
               [
-                { id: 'meeting', label: 'Summary' },
-                { id: 'studyGuide', label: 'Study Guide' },
-                { id: 'excelTable', label: 'Excel Table' },
+                { id: 'meeting', label: wt(language, 'ws.doc.tplSummaryLabel') },
+                { id: 'studyGuide', label: wt(language, 'ws.doc.tplStudyLabel') },
+                { id: 'excelTable', label: wt(language, 'ws.doc.tplExcelLabel') },
               ] as const
             ).map((preset) => (
               <button
@@ -142,7 +146,7 @@ export function DocumentStudioView({
             }`}
           >
             <FileText className="h-3.5 w-3.5" />
-            <span>{exportingFormat === 'pdf' ? 'Exporting...' : 'Export .pdf'}</span>
+            <span>{exportingFormat === 'pdf' ? wt(language, 'ws.doc.exporting') : wt(language, 'ws.doc.exportPdf')}</span>
           </button>
           <button
             type="button"
@@ -155,7 +159,7 @@ export function DocumentStudioView({
             }`}
           >
             <Table2 className="h-3.5 w-3.5" />
-            <span>{exportingFormat === 'docx' ? 'Exporting...' : 'Export .docx'}</span>
+            <span>{exportingFormat === 'docx' ? wt(language, 'ws.doc.exporting') : wt(language, 'ws.doc.exportDocx')}</span>
           </button>
           <button
             type="button"
@@ -168,7 +172,7 @@ export function DocumentStudioView({
             }`}
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
-            <span>{exportingFormat === 'xlsx' ? 'Exporting...' : 'Export .xlsx'}</span>
+            <span>{exportingFormat === 'xlsx' ? wt(language, 'ws.doc.exporting') : wt(language, 'ws.doc.exportXlsx')}</span>
           </button>
         </div>
       </div>
@@ -215,7 +219,7 @@ export function DocumentStudioView({
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-3">
         <div className="studio-card rounded-[20px] p-3 flex flex-col min-h-0">
           <div className={`text-[11px] pb-2 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
-            Structured Markdown Editor (Japanese Kanji, Tables &amp; Notes)
+            {wt(language, 'ws.doc.editorHeading')}
           </div>
           <textarea
             value={content}
@@ -231,7 +235,7 @@ export function DocumentStudioView({
 
         <div className="studio-card rounded-[20px] p-3 flex flex-col min-h-0">
           <div className={`text-[11px] pb-2 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
-            Live Print Preview
+            {wt(language, 'ws.doc.previewHeading')}
           </div>
           <div
             className={`flex-1 min-h-0 overflow-y-auto studio-scroll rounded-xl border p-3 ${
@@ -242,7 +246,7 @@ export function DocumentStudioView({
               <SafeMarkdownView surfaceTheme={surfaceTheme} content={content} citations={citations} />
             ) : (
               <p className="text-xs text-zinc-500">
-                Type or send notes here to format and export natively to PDF, Word, or Excel.
+                {wt(language, 'ws.doc.previewEmpty')}
               </p>
             )}
           </div>

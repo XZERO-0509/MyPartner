@@ -388,18 +388,22 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
         {
             if (request.Mode == "translate" && _translator is not null)
             {
-                string sourceText = request.Prompt ?? string.Empty;
+                string sourceText = (request.Prompt ?? string.Empty).Trim();
+                string? extractedOcr = null;
                 if (snipPng is { Length: > 0 })
                 {
-                    string ocrText = await OfflineOcrHelper.ExtractTextFromPngAsync(snipPng, ct).ConfigureAwait(false);
-                    if (!string.IsNullOrWhiteSpace(ocrText))
+                    extractedOcr = await OfflineOcrHelper
+                        .ExtractTextFromPngAsync(snipPng, request.SourceLanguage, ct)
+                        .ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(extractedOcr))
                     {
                         bool isPlaceholder =
                             sourceText.StartsWith("Transcribe all text", StringComparison.OrdinalIgnoreCase) ||
-                            sourceText.StartsWith("Translate all visible text", StringComparison.OrdinalIgnoreCase);
+                            sourceText.StartsWith("Translate all visible text", StringComparison.OrdinalIgnoreCase) ||
+                            sourceText.StartsWith("Transkripsikan semua teks", StringComparison.OrdinalIgnoreCase);
                         sourceText = isPlaceholder || string.IsNullOrWhiteSpace(sourceText)
-                            ? ocrText
-                            : $"{sourceText}\n\n{ocrText}";
+                            ? extractedOcr
+                            : $"{sourceText}\n\n{extractedOcr}";
                     }
                     else if (string.IsNullOrWhiteSpace(sourceText))
                     {
@@ -417,6 +421,14 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
                 if (string.IsNullOrWhiteSpace(translated))
                 {
                     throw new InvalidOperationException("Terjemahan kosong. Coba lagi.");
+                }
+
+                if (!string.IsNullOrWhiteSpace(extractedOcr))
+                {
+                    string previewOcr = extractedOcr.Length > 280
+                        ? $"{extractedOcr[..280]}..."
+                        : extractedOcr;
+                    translated = $"{translated}\n\n> **OCR:** {previewOcr.Replace("\r\n", " ", StringComparison.Ordinal).Replace('\n', ' ')}";
                 }
 
                 usedProvider = "keylessTranslate";

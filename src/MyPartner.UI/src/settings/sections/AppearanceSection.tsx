@@ -7,6 +7,7 @@ import type {
   SettingsSnapshot,
 } from '../../bridge/types';
 import { APP_LANGUAGES, t } from '../../i18n/translations';
+import { WeatherConditionIcon } from '../../studio/WeatherWorkspaceView';
 import {
   SectionHeader,
   SegmentedGroup,
@@ -45,10 +46,10 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
         className="relative flex h-24 items-start justify-center overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-zinc-900 to-zinc-950"
       >
         <div
-          className="flex items-center justify-center bg-black text-[11px] font-medium text-zinc-200 transition-all duration-200"
+          className="flex items-center justify-center gap-2 px-3 bg-black text-[11px] font-medium text-zinc-200 transition-all duration-200"
           style={{
             marginTop: isNotch ? 0 : `${Math.min(20, settings.topMarginPx)}px`,
-            width: `${Math.round(132 * (settings.scalePercent / 100))}px`,
+            width: `${Math.round((settings.idleShowWeather ? 156 : 132) * (settings.scalePercent / 100))}px`,
             height: `${Math.round(30 * (settings.scalePercent / 100))}px`,
             borderRadius: isNotch ? '0 0 14px 14px' : '9999px',
             borderWidth: '1px',
@@ -61,7 +62,7 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
               : '0 6px 18px rgba(0, 0, 0, 0.65)',
           }}
         >
-          {settings.idleDisplay === 'minimal' && (
+          {settings.idleDisplay === 'minimal' && !settings.idleShowWeather && (
             <span className="text-[10px] text-zinc-500">Idle</span>
           )}
           {settings.idleDisplay === 'clock' && (
@@ -71,6 +72,12 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
             <span className="inline-flex items-center gap-1.5 tabular-nums text-[11px]">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               09:41
+            </span>
+          )}
+          {settings.idleShowWeather && (
+            <span className="inline-flex items-center gap-1 tabular-nums text-[11px] text-sky-200">
+              <WeatherConditionIcon kind="partlyCloudy" isDay className="h-3.5 w-3.5" />
+              <span>{settings.weatherUnit === 'F' ? '81°F' : '27°C'}</span>
             </span>
           )}
         </div>
@@ -206,6 +213,14 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
             { value: 'clockPulse', label: t(lang, 'appearance.idleClockPulse'), hint: t(lang, 'appearance.idleClockPulseHint') },
           ]}
           onChange={(val) => onUpdate('idleDisplay', val)}
+        />
+
+        <ToggleRow
+          id="setting-idle-show-weather"
+          label={t(lang, 'appearance.idleShowWeather')}
+          description={t(lang, 'appearance.idleShowWeatherDesc')}
+          checked={settings.idleShowWeather}
+          onChange={(val) => onUpdate('idleShowWeather', val)}
         />
       </SettingCard>
 

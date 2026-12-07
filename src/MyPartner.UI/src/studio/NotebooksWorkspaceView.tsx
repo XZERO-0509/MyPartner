@@ -24,6 +24,7 @@ import {
 import { hostBridge } from '../bridge/hostBridge';
 import type {
   AiStudioTheme,
+  AppLanguage,
   NotebookDetail,
   NotebookFilePreview,
   NotebookSourceRecord,
@@ -31,8 +32,11 @@ import type {
   ScratchpadNote,
 } from '../bridge/types';
 import { SafeMarkdownView } from '../components/ai/SafeMarkdownView';
+import { getLocaleForLanguage } from '../i18n/translations';
+import { wt } from '../i18n/workspaceTranslations';
 
 export interface NotebooksWorkspaceViewProps {
+  language?: AppLanguage;
   surfaceTheme: AiStudioTheme;
   externalSearchQuery?: string;
   onSendToDocument: (title: string, content: string) => void;
@@ -40,12 +44,12 @@ export interface NotebooksWorkspaceViewProps {
 
 const TOPIC_EMOJIS = ['📘', '💡', '💻', '🏫', '🌐', '🛡️', '🎨', '☕', '📊', '📝', '🔬', '🎯'] as const;
 
-function formatIndoDate(iso: string): string {
+function formatNotebookDate(iso: string, language: AppLanguage): string {
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) {
     return iso;
   }
-  return dt.toLocaleDateString('id-ID', {
+  return dt.toLocaleDateString(getLocaleForLanguage(language), {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -66,6 +70,7 @@ function formatFileSize(bytes: number): string {
 }
 
 export function NotebooksWorkspaceView({
+  language = 'en',
   surfaceTheme,
   externalSearchQuery,
   onSendToDocument,
@@ -161,7 +166,7 @@ export function NotebooksWorkspaceView({
   }, [loadNotebooks, loadQuickNotes]);
 
   const handleCreateNotebook = async () => {
-    const title = newTitle.trim() || 'Notebook baru';
+    const title = newTitle.trim() || wt(language, 'ws.nb.defaultTitle');
     const res = await hostBridge.send('notebook:create', { title, emoji: newEmoji });
     setCreateOpen(false);
     setNewTitle('');
@@ -216,7 +221,7 @@ export function NotebooksWorkspaceView({
     }
     const res = await hostBridge.send('notebook:pickFiles', { notebookId: activeDetail.notebook.id });
     if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
-      setStatusBanner(`${res.data.length} file berhasil ditambahkan ke topik.`);
+      setStatusBanner(wt(language, 'ws.nb.filesAdded', { count: res.data.length }));
       await loadNotebookDetail(activeDetail.notebook.id);
       await loadNotebooks();
     }
@@ -228,8 +233,8 @@ export function NotebooksWorkspaceView({
     }
     const res = await hostBridge.send('notebook:addNote', {
       notebookId: activeDetail.notebook.id,
-      title: 'Catatan Topik Baru',
-      content: `# Catatan Topik\n\nRingkas ide, rumus, atau poin penting topik **${activeDetail.notebook.title}** di sini.`,
+      title: wt(language, 'ws.nb.defaultNoteTitle'),
+      content: wt(language, 'ws.nb.defaultNoteBody', { title: activeDetail.notebook.title }),
     });
     if (res.ok && res.data) {
       await loadNotebookDetail(activeDetail.notebook.id);
@@ -244,11 +249,11 @@ export function NotebooksWorkspaceView({
     }
     const res = await hostBridge.send('notebook:updateNote', {
       sourceId: selectedSourceId,
-      title: noteTitleDraft.trim() || 'Catatan Topik',
+      title: noteTitleDraft.trim() || wt(language, 'ws.nb.defaultNoteTitle'),
       content: noteContentDraft,
     });
     if (res.ok) {
-      setStatusBanner('Catatan tersimpan & terenkripsi DPAPI.');
+      setStatusBanner(wt(language, 'ws.nb.noteSaved'));
       await loadNotebookDetail(activeDetail.notebook.id);
       await loadNotebooks();
     }
@@ -270,7 +275,7 @@ export function NotebooksWorkspaceView({
       await loadNotebookDetail(activeDetail.notebook.id);
       await loadNotebooks();
     } else {
-      setStatusBanner(res.errorMessage ?? 'URL harus menggunakan http:// atau https://.');
+      setStatusBanner(res.errorMessage ?? wt(language, 'ws.nb.linkUrlError'));
     }
   };
 
@@ -314,10 +319,10 @@ export function NotebooksWorkspaceView({
   const handlePromoteQuickNote = async (note: ScratchpadNote, targetNotebookId: string) => {
     await hostBridge.send('notebook:addNote', {
       notebookId: targetNotebookId,
-      title: note.title || 'Catatan Island',
+      title: note.title || wt(language, 'ws.nb.quickTitleDefault'),
       content: note.content,
     });
-    setStatusBanner(`Catatan "${note.title || 'Untitled'}" ditambahkan ke notebook.`);
+    setStatusBanner(wt(language, 'ws.nb.quickPromoted', { title: note.title || wt(language, 'ws.nb.quickTitleDefault') }));
     await loadNotebooks();
   };
 
@@ -328,7 +333,7 @@ export function NotebooksWorkspaceView({
     await hostBridge.send('data:crud', {
       entity: 'scratchpad',
       action: 'create',
-      title: newQuickTitle.trim() || 'Catatan Cepat',
+      title: newQuickTitle.trim() || wt(language, 'ws.nb.quickTitleDefault'),
       content: newQuickContent.trim(),
       pinned: false,
     });
@@ -372,7 +377,7 @@ export function NotebooksWorkspaceView({
               }`}
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Semua Notebook</span>
+              <span>{wt(language, 'ws.nb.backAll')}</span>
             </button>
 
             <span className="text-lg">{activeDetail.notebook.emoji}</span>
@@ -380,7 +385,7 @@ export function NotebooksWorkspaceView({
               {activeDetail.notebook.title}
             </h2>
             <span className={`text-[11px] ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
-              · {activeDetail.sources.length} sumber
+              · {activeDetail.sources.length} {wt(language, 'ws.nb.sourcesCount')}
             </span>
           </div>
 
@@ -391,7 +396,7 @@ export function NotebooksWorkspaceView({
               className="inline-flex items-center gap-1 rounded-full bg-[#0A84FF] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1b8eff]"
             >
               <FilePlus2 className="h-3.5 w-3.5" />
-              <span>+ Tambah File</span>
+              <span>{wt(language, 'ws.nb.addFiles')}</span>
             </button>
             <button
               type="button"
@@ -403,7 +408,7 @@ export function NotebooksWorkspaceView({
               }`}
             >
               <StickyNote className="h-3.5 w-3.5 text-amber-400" />
-              <span>+ Catatan</span>
+              <span>{wt(language, 'ws.nb.addNote')}</span>
             </button>
             <button
               type="button"
@@ -415,7 +420,7 @@ export function NotebooksWorkspaceView({
               }`}
             >
               <Link2 className="h-3.5 w-3.5 text-sky-400" />
-              <span>+ Tautan</span>
+              <span>{wt(language, 'ws.nb.addLink')}</span>
             </button>
             <button
               type="button"
@@ -427,7 +432,7 @@ export function NotebooksWorkspaceView({
               }`}
             >
               <FileOutput className="h-3.5 w-3.5" />
-              <span>Ke Documents</span>
+              <span>{wt(language, 'ws.nb.toDocuments')}</span>
             </button>
           </div>
         </div>
@@ -438,7 +443,7 @@ export function NotebooksWorkspaceView({
               type="text"
               value={linkTitleDraft}
               onChange={(e) => setLinkTitleDraft(e.target.value)}
-              placeholder="Judul referensi (opsional)"
+              placeholder={wt(language, 'ws.nb.linkTitlePlaceholder')}
               className={`w-48 rounded-xl border px-2.5 py-1.5 text-xs ${
                 isLight ? 'border-black/10 bg-white/75 text-zinc-900' : 'border-white/15 bg-black/30 text-white'
               }`}
@@ -457,7 +462,7 @@ export function NotebooksWorkspaceView({
               onClick={() => void handleAddLink()}
               className="rounded-xl bg-[#0A84FF] px-3 py-1.5 text-xs font-medium text-white"
             >
-              Simpan Tautan
+              {wt(language, 'ws.nb.linkSave')}
             </button>
           </div>
         )}
@@ -476,14 +481,14 @@ export function NotebooksWorkspaceView({
           {/* Sources Column */}
           <aside className="studio-card md:col-span-5 rounded-[20px] p-3 flex flex-col min-h-0 gap-2">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-xs font-semibold">Sumber Topik</span>
+              <span className="text-xs font-semibold">{wt(language, 'ws.nb.sourcesTitle')}</span>
               <div className="flex items-center gap-1">
                 {(
                   [
-                    { id: 'all', label: 'Semua' },
-                    { id: 'file', label: 'File' },
-                    { id: 'note', label: 'Catatan' },
-                    { id: 'link', label: 'Tautan' },
+                    { id: 'all', label: wt(language, 'ws.nb.filterAll') },
+                    { id: 'file', label: wt(language, 'ws.nb.filterFile') },
+                    { id: 'note', label: wt(language, 'ws.nb.filterNote') },
+                    { id: 'link', label: wt(language, 'ws.nb.filterLink') },
                   ] as const
                 ).map((f) => (
                   <button
@@ -503,10 +508,9 @@ export function NotebooksWorkspaceView({
             <div className="flex-1 min-h-0 overflow-y-auto studio-scroll space-y-1.5 pr-0.5">
               {filteredSources.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-white/15 p-4 text-center text-xs opacity-70 space-y-1.5">
-                  <p>Belum ada sumber untuk topik ini.</p>
+                  <p>{wt(language, 'ws.nb.sourcesEmptyTitle')}</p>
                   <p className="text-[11px]">
-                    Klik <strong>+ Tambah File</strong> untuk mengumpulkan PDF, Word, Excel, gambar, atau catatan ke topik{' '}
-                    <strong>{activeDetail.notebook.title}</strong>.
+                    {wt(language, 'ws.nb.sourcesEmptyHint', { title: activeDetail.notebook.title })}
                   </p>
                 </div>
               ) : (
@@ -539,13 +543,13 @@ export function NotebooksWorkspaceView({
                               ? `${formatFileSize(src.fileSize)} · ${src.filePath ?? ''}`
                               : src.kind === 'link'
                                 ? src.url
-                                : (src.noteContent ?? '').slice(0, 60) || 'Catatan kosong'}
+                                : (src.noteContent ?? '').slice(0, 60) || wt(language, 'ws.nb.emptyNotePreview')}
                           </div>
                         </div>
 
                         <button
                           type="button"
-                          aria-label={`Hapus sumber ${src.title}`}
+                          aria-label={`${wt(language, 'ws.nb.delete')} ${src.title}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             void handleDeleteSource(src.id);
@@ -567,14 +571,14 @@ export function NotebooksWorkspaceView({
             {!selectedSource ? (
               <div className="flex-1 flex flex-col items-center justify-center text-center opacity-70 text-xs gap-2 p-6">
                 <BookOpen className="h-8 w-8 text-sky-400 opacity-80" />
-                <p>Pilih file, catatan, atau tautan di panel Sumber untuk melihat atau mengedit isinya.</p>
+                <p>{wt(language, 'ws.nb.selectSourcePrompt')}</p>
               </div>
             ) : selectedSource.kind === 'note' ? (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <input
                     type="text"
-                    aria-label="Judul catatan topik"
+                    aria-label={wt(language, 'ws.nb.noteTitleAria')}
                     value={noteTitleDraft}
                     onChange={(e) => setNoteTitleDraft(e.target.value)}
                     className={`flex-1 min-w-[180px] rounded-xl border px-2.5 py-1.5 text-xs font-semibold ${
@@ -589,14 +593,14 @@ export function NotebooksWorkspaceView({
                         isLight ? 'border-black/10 bg-white/70 text-zinc-800' : 'border-white/15 bg-white/[0.06] text-zinc-200'
                       }`}
                     >
-                      {notePreviewMode ? 'Edit' : 'Preview'}
+                      {notePreviewMode ? wt(language, 'ws.nb.editBtn') : wt(language, 'ws.nb.previewBtn')}
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleSaveSelectedNote()}
                       className="rounded-full bg-[#0A84FF] px-3 py-1 text-[11px] font-medium text-white hover:bg-[#1b8eff]"
                     >
-                      Simpan Catatan
+                      {wt(language, 'ws.nb.saveNoteBtn')}
                     </button>
                   </div>
                 </div>
@@ -608,7 +612,7 @@ export function NotebooksWorkspaceView({
                   <textarea
                     value={noteContentDraft}
                     onChange={(e) => setNoteContentDraft(e.target.value)}
-                    placeholder="Tulis catatan Markdown topik ini..."
+                    placeholder={wt(language, 'ws.nb.notePlaceholder')}
                     className={`flex-1 resize-none rounded-xl border p-3 font-mono text-xs leading-relaxed focus:outline-none studio-scroll ${
                       isLight
                         ? 'border-black/10 bg-white/60 text-zinc-900'
@@ -633,7 +637,7 @@ export function NotebooksWorkspaceView({
                       className="inline-flex items-center gap-1 rounded-full bg-[#0A84FF] px-3 py-1 text-[11px] font-medium text-white hover:bg-[#1b8eff]"
                     >
                       <ExternalLink className="h-3 w-3" />
-                      <span>{selectedSource.kind === 'link' ? 'Buka Tautan' : 'Buka File'}</span>
+                      <span>{selectedSource.kind === 'link' ? wt(language, 'ws.nb.openLinkBtn') : wt(language, 'ws.nb.openFileBtn')}</span>
                     </button>
                     {selectedSource.kind === 'file' && (
                       <button
@@ -644,7 +648,7 @@ export function NotebooksWorkspaceView({
                         }`}
                       >
                         <FolderOpen className="h-3 w-3" />
-                        <span>Folder</span>
+                        <span>{wt(language, 'ws.nb.folderBtn')}</span>
                       </button>
                     )}
                   </div>
@@ -661,8 +665,8 @@ export function NotebooksWorkspaceView({
                       <p>
                         {filePreview?.message ||
                           (selectedSource.kind === 'link'
-                            ? 'Klik "Buka Tautan" untuk membuka referensi web ini di browser default Windows.'
-                            : 'Klik "Buka File" untuk membuka file langsung di aplikasi default Windows.')}
+                            ? wt(language, 'ws.nb.openLinkHint')
+                            : wt(language, 'ws.nb.openFileHint'))}
                       </p>
                     </div>
                   )}
@@ -688,7 +692,7 @@ export function NotebooksWorkspaceView({
                 subTab === 'notebooks' ? 'studio-active-pill' : 'opacity-75 hover:opacity-100'
               }`}
             >
-              Notebook saya ({notebooks.length})
+              {wt(language, 'ws.nb.myNotebooks')} ({notebooks.length})
             </button>
             <button
               type="button"
@@ -697,7 +701,7 @@ export function NotebooksWorkspaceView({
                 subTab === 'quickNotes' ? 'studio-active-pill' : 'opacity-75 hover:opacity-100'
               }`}
             >
-              Catatan Cepat ({quickNotes.length})
+              {wt(language, 'ws.nb.quickNotes')} ({quickNotes.length})
             </button>
           </div>
         </div>
@@ -708,10 +712,10 @@ export function NotebooksWorkspaceView({
               <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 opacity-60" />
               <input
                 type="text"
-                aria-label="Telusuri notebook"
+                aria-label={wt(language, 'ws.nb.searchAria')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Telusuri notebook..."
+                placeholder={wt(language, 'ws.nb.searchPlaceholder')}
                 className={`w-48 rounded-full border pl-8 pr-3 py-1.5 text-xs focus:border-sky-400/60 focus:outline-none ${
                   isLight
                     ? 'border-black/10 bg-white/70 text-zinc-900 placeholder:text-zinc-500'
@@ -723,7 +727,7 @@ export function NotebooksWorkspaceView({
             <div className="inline-flex rounded-full border border-white/15 p-0.5">
               <button
                 type="button"
-                aria-label="Tampilan Grid"
+                aria-label={wt(language, 'ws.nb.gridAria')}
                 onClick={() => setViewMode('grid')}
                 className={`rounded-full p-1 ${viewMode === 'grid' ? 'studio-active-pill' : 'opacity-70'}`}
               >
@@ -731,7 +735,7 @@ export function NotebooksWorkspaceView({
               </button>
               <button
                 type="button"
-                aria-label="Tampilan Daftar"
+                aria-label={wt(language, 'ws.nb.listAria')}
                 onClick={() => setViewMode('list')}
                 className={`rounded-full p-1 ${viewMode === 'list' ? 'studio-active-pill' : 'opacity-70'}`}
               >
@@ -740,15 +744,15 @@ export function NotebooksWorkspaceView({
             </div>
 
             <select
-              aria-label="Urutkan notebook"
+              aria-label={wt(language, 'ws.nb.sortAria')}
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'recent' | 'alpha')}
               className={`rounded-full border px-2.5 py-1 text-xs ${
                 isLight ? 'border-black/10 bg-white/80 text-zinc-900' : 'border-white/15 bg-zinc-900 text-zinc-100'
               }`}
             >
-              <option value="recent">Terbaru</option>
-              <option value="alpha">A - Z</option>
+              <option value="recent">{wt(language, 'ws.nb.sortRecent')}</option>
+              <option value="alpha">{wt(language, 'ws.nb.sortAlpha')}</option>
             </select>
 
             <button
@@ -757,7 +761,7 @@ export function NotebooksWorkspaceView({
               className="inline-flex items-center gap-1 rounded-full bg-[#0A84FF] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1b8eff]"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>+ Notebook baru</span>
+              <span>{wt(language, 'ws.nb.newBtn')}</span>
             </button>
           </div>
         )}
@@ -765,11 +769,11 @@ export function NotebooksWorkspaceView({
 
       {createOpen && (
         <div className="studio-card rounded-2xl p-3 space-y-2.5">
-          <div className="text-xs font-semibold">Buat Notebook Topik Baru</div>
+          <div className="text-xs font-semibold">{wt(language, 'ws.nb.createTitle')}</div>
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="text"
-              aria-label="Nama notebook baru"
+              aria-label={wt(language, 'ws.nb.nameAria')}
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
               onKeyDown={(e) => {
@@ -778,7 +782,7 @@ export function NotebooksWorkspaceView({
                   void handleCreateNotebook();
                 }
               }}
-              placeholder="Contoh: DATABASE(SEM2), JAVA : semester 2, Skripsi..."
+              placeholder={wt(language, 'ws.nb.namePlaceholder')}
               className={`flex-1 min-w-[220px] rounded-xl border px-3 py-1.5 text-xs ${
                 isLight ? 'border-black/10 bg-white/80 text-zinc-900' : 'border-white/15 bg-black/30 text-white'
               }`}
@@ -788,7 +792,7 @@ export function NotebooksWorkspaceView({
               onClick={() => void handleCreateNotebook()}
               className="rounded-xl bg-[#0A84FF] px-3.5 py-1.5 text-xs font-medium text-white"
             >
-              Buat Notebook
+              {wt(language, 'ws.nb.createSubmit')}
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-1">
@@ -820,9 +824,9 @@ export function NotebooksWorkspaceView({
           {filteredNotebooks.length === 0 ? (
             <div className="studio-card rounded-[24px] p-8 text-center space-y-2.5">
               <BookOpen className="h-9 w-9 text-sky-400 mx-auto" />
-              <h3 className="text-sm font-semibold">Belum ada Notebook Topik</h3>
+              <h3 className="text-sm font-semibold">{wt(language, 'ws.nb.emptyTitle')}</h3>
               <p className="text-xs opacity-75 max-w-md mx-auto">
-                Kelompokkan PDF kuliah, tugas, kode, tautan web, dan catatan penting berdasarkan topiknya — mirip Google NotebookLM.
+                {wt(language, 'ws.nb.emptyDesc')}
               </p>
               <button
                 type="button"
@@ -830,7 +834,7 @@ export function NotebooksWorkspaceView({
                 className="inline-flex items-center gap-1 rounded-full bg-[#0A84FF] px-4 py-1.5 text-xs font-medium text-white"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Buat Notebook Pertama</span>
+                <span>{wt(language, 'ws.nb.createFirst')}</span>
               </button>
             </div>
           ) : viewMode === 'grid' ? (
@@ -884,7 +888,7 @@ export function NotebooksWorkspaceView({
                         className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10 flex items-center gap-2"
                       >
                         <Edit2 className="h-3.5 w-3.5" />
-                        <span>Ganti Nama</span>
+                        <span>{wt(language, 'ws.nb.rename')}</span>
                       </button>
                       <button
                         type="button"
@@ -896,7 +900,7 @@ export function NotebooksWorkspaceView({
                         className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10 flex items-center gap-2"
                       >
                         <ImageIcon className="h-3.5 w-3.5" />
-                        <span>Pasang Cover</span>
+                        <span>{wt(language, 'ws.nb.setCover')}</span>
                       </button>
                       {nb.coverImageDataUrl && (
                         <button
@@ -909,7 +913,7 @@ export function NotebooksWorkspaceView({
                           className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10 flex items-center gap-2"
                         >
                           <ImageIcon className="h-3.5 w-3.5 opacity-60" />
-                          <span>Hapus Cover</span>
+                          <span>{wt(language, 'ws.nb.removeCover')}</span>
                         </button>
                       )}
                       <button
@@ -922,7 +926,7 @@ export function NotebooksWorkspaceView({
                         className="w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10 flex items-center gap-2"
                       >
                         {nb.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
-                        <span>{nb.pinned ? 'Lepas Pin' : 'Pin di Atas'}</span>
+                        <span>{nb.pinned ? wt(language, 'ws.nb.unpin') : wt(language, 'ws.nb.pinTop')}</span>
                       </button>
                       <button
                         type="button"
@@ -930,7 +934,7 @@ export function NotebooksWorkspaceView({
                         className="w-full rounded-lg px-2.5 py-1.5 text-left text-rose-300 hover:bg-rose-500/20 flex items-center gap-2"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        <span>Hapus</span>
+                        <span>{wt(language, 'ws.nb.delete')}</span>
                       </button>
                     </div>
                   )}
@@ -955,7 +959,7 @@ export function NotebooksWorkspaceView({
                       <div className="text-[13px] font-semibold line-clamp-2 leading-snug">{nb.title}</div>
                     )}
                     <div className="text-[10.5px] opacity-75">
-                      {formatIndoDate(nb.updatedAt)} · {nb.sourceCount} sumber
+                      {formatNotebookDate(nb.updatedAt, language)} · {nb.sourceCount} {wt(language, 'ws.nb.sourcesCount')}
                     </div>
                   </div>
                 </div>
@@ -976,7 +980,7 @@ export function NotebooksWorkspaceView({
                     {nb.pinned && <Pin className="h-3 w-3 text-amber-400 shrink-0" />}
                   </div>
                   <div className="text-[11px] opacity-70 shrink-0">
-                    {formatIndoDate(nb.updatedAt)} · {nb.sourceCount} sumber
+                    {formatNotebookDate(nb.updatedAt, language)} · {nb.sourceCount} {wt(language, 'ws.nb.sourcesCount')}
                   </div>
                 </button>
               ))}
@@ -987,12 +991,12 @@ export function NotebooksWorkspaceView({
         /* Quick Scratchpad Notes synced with Dynamic Island */
         <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 gap-3">
           <div className="studio-card md:col-span-4 rounded-[20px] p-3 space-y-2">
-            <div className="text-xs font-semibold">Tambah Catatan Cepat (Island)</div>
+            <div className="text-xs font-semibold">{wt(language, 'ws.nb.quickAddHeader')}</div>
             <input
               type="text"
               value={newQuickTitle}
               onChange={(e) => setNewQuickTitle(e.target.value)}
-              placeholder="Judul catatan..."
+              placeholder={wt(language, 'ws.nb.quickTitlePlaceholder')}
               className={`w-full rounded-xl border px-2.5 py-1.5 text-xs ${
                 isLight ? 'border-black/10 bg-white/75 text-zinc-900' : 'border-white/15 bg-black/25 text-white'
               }`}
@@ -1001,7 +1005,7 @@ export function NotebooksWorkspaceView({
               rows={5}
               value={newQuickContent}
               onChange={(e) => setNewQuickContent(e.target.value)}
-              placeholder="Tulis catatan cepat..."
+              placeholder={wt(language, 'ws.nb.quickContentPlaceholder')}
               className={`w-full resize-none rounded-xl border p-2.5 text-xs ${
                 isLight ? 'border-black/10 bg-white/75 text-zinc-900' : 'border-white/15 bg-black/25 text-white'
               }`}
@@ -1011,22 +1015,22 @@ export function NotebooksWorkspaceView({
               onClick={() => void handleCreateQuickNote()}
               className="w-full rounded-xl bg-[#0A84FF] py-1.5 text-xs font-medium text-white"
             >
-              Simpan Catatan Cepat
+              {wt(language, 'ws.nb.quickSaveBtn')}
             </button>
           </div>
 
           <div className="studio-card md:col-span-8 rounded-[20px] p-3 overflow-y-auto studio-scroll space-y-2">
             {quickNotes.length === 0 ? (
-              <p className="text-xs opacity-65">Belum ada catatan cepat di Dynamic Island.</p>
+              <p className="text-xs opacity-65">{wt(language, 'ws.nb.quickEmpty')}</p>
             ) : (
               quickNotes.map((qn) => (
                 <div key={qn.id} className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold">{qn.title || 'Catatan Cepat'}</span>
+                    <span className="text-xs font-semibold">{qn.title || wt(language, 'ws.nb.quickTitleDefault')}</span>
                     <div className="flex items-center gap-1.5">
                       {notebooks.length > 0 && (
                         <select
-                          aria-label={`Masukkan ${qn.title} ke notebook`}
+                          aria-label={`${qn.title} notebook target`}
                           defaultValue=""
                           onChange={(e) => {
                             const nbId = e.target.value;
@@ -1040,7 +1044,7 @@ export function NotebooksWorkspaceView({
                           }`}
                         >
                           <option value="" disabled>
-                            + Ke Notebook...
+                            {wt(language, 'ws.nb.quickAddToNb')}
                           </option>
                           {notebooks.map((nb) => (
                             <option key={nb.id} value={nb.id}>
@@ -1051,11 +1055,11 @@ export function NotebooksWorkspaceView({
                       )}
                       <button
                         type="button"
-                        onClick={() => onSendToDocument(qn.title || 'Catatan Cepat', qn.content)}
+                        onClick={() => onSendToDocument(qn.title || wt(language, 'ws.nb.quickTitleDefault'), qn.content)}
                         className="inline-flex items-center gap-1 rounded-lg bg-sky-500/20 px-2 py-0.5 text-[10.5px] text-sky-400"
                       >
                         <ArrowUpRight className="h-3 w-3" />
-                        <span>Documents</span>
+                        <span>{wt(language, 'ws.nb.documentsBtn')}</span>
                       </button>
                     </div>
                   </div>

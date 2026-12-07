@@ -14,6 +14,7 @@ internal sealed record HostSettingsSnapshot
     public int RimIntensity { get; init; } = 12;
     public bool AmbientGlow { get; init; } = true;
     public string IdleDisplay { get; init; } = "minimal";
+    public bool IdleShowWeather { get; init; }
     public int ActiveOpacityPercent { get; init; } = 100;
     public bool IdleFadeEnabled { get; init; } = true;
     public int IdleOpacityPercent { get; init; } = 18;
@@ -113,6 +114,7 @@ internal sealed record HostSettingsSnapshot
             RimIntensity = ReadClampedInt(raw, "rimIntensity", d.RimIntensity, 0, 40),
             AmbientGlow = ReadBool(raw, "ambientGlow", d.AmbientGlow),
             IdleDisplay = ReadEnumString(raw, "idleDisplay", d.IdleDisplay, "minimal", "clock", "clockPulse"),
+            IdleShowWeather = ReadBool(raw, "idleShowWeather", d.IdleShowWeather),
             ActiveOpacityPercent = ReadClampedInt(raw, "activeOpacityPercent", d.ActiveOpacityPercent, 20, 100),
             IdleFadeEnabled = ReadBool(raw, "idleFadeEnabled", d.IdleFadeEnabled),
             IdleOpacityPercent = ReadClampedInt(raw, "idleOpacityPercent", d.IdleOpacityPercent, 5, 100),

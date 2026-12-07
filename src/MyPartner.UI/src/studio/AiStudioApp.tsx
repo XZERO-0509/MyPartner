@@ -34,6 +34,7 @@ import { GlassAppearancePopover } from './GlassAppearancePopover';
 import { NotebooksWorkspaceView } from './NotebooksWorkspaceView';
 import { TranslatorStudioView } from './TranslatorStudioView';
 import { WeatherConditionIcon, WeatherWorkspaceView } from './WeatherWorkspaceView';
+import { wt } from '../i18n/workspaceTranslations';
 
 type WorkspaceTabId = 'weather' | 'notebooks' | 'agenda' | 'translate' | 'document';
 
@@ -70,9 +71,13 @@ export function AiStudioApp() {
   } | null>(null);
 
   const [translatePrefill, setTranslatePrefill] = useState('');
-  const [docTitle, setDocTitle] = useState('Study & Work Summary');
+  const [docTitle, setDocTitle] = useState('');
   const [docContent, setDocContent] = useState('');
   const [docCitations, setDocCitations] = useState<AiCitation[]>([]);
+
+  useEffect(() => {
+    document.documentElement.lang = settings.language || 'en';
+  }, [settings.language]);
 
   useEffect(() => {
     const unsub = hostBridge.subscribe((msg) => {
@@ -237,11 +242,11 @@ export function AiStudioApp() {
     label: string;
     Icon: typeof CloudSun;
   }> = [
-    { id: 'weather', label: 'Weather', Icon: CloudSun },
-    { id: 'notebooks', label: 'Notebooks', Icon: BookOpen },
-    { id: 'agenda', label: 'Agenda', Icon: CalendarDays },
-    { id: 'translate', label: 'Translate', Icon: Languages },
-    { id: 'document', label: 'Documents', Icon: FileText },
+    { id: 'weather', label: wt(settings.language, 'ws.tab.weather'), Icon: CloudSun },
+    { id: 'notebooks', label: wt(settings.language, 'ws.tab.notebooks'), Icon: BookOpen },
+    { id: 'agenda', label: wt(settings.language, 'ws.tab.agenda'), Icon: CalendarDays },
+    { id: 'translate', label: wt(settings.language, 'ws.tab.translate'), Icon: Languages },
+    { id: 'document', label: wt(settings.language, 'ws.tab.documents'), Icon: FileText },
   ];
 
   return (
@@ -298,7 +303,7 @@ export function AiStudioApp() {
               className="h-3.5 w-3.5 shrink-0"
             />
             <span className="truncate">
-              {tempDisplay} · {weather ? `${weather.location.city}` : 'Cuaca Live'}
+              {tempDisplay} · {weather ? `${weather.location.city}` : wt(settings.language, 'ws.weather.liveChip')}
             </span>
           </button>
         </div>
@@ -314,7 +319,7 @@ export function AiStudioApp() {
           <Search className="h-3.5 w-3.5 shrink-0 opacity-60" />
           <input
             type="text"
-            aria-label="Telusuri notebook di MP Workspace"
+            aria-label={wt(settings.language, 'ws.searchAria')}
             value={quickSearchDraft}
             onChange={(e) => {
               setQuickSearchDraft(e.target.value);
@@ -326,7 +331,7 @@ export function AiStudioApp() {
                 handleQuickBarSubmit();
               }
             }}
-            placeholder="Cari notebook atau topik..."
+            placeholder={wt(settings.language, 'ws.searchPlaceholder')}
             className={`w-full bg-transparent text-[11.5px] focus:outline-none ${
               isLight ? 'text-zinc-900 placeholder:text-zinc-500' : 'text-zinc-100 placeholder:text-zinc-400'
             }`}
@@ -354,7 +359,7 @@ export function AiStudioApp() {
               }`}
             >
               <Sun className="h-3 w-3" />
-              <span>Light</span>
+              <span>{wt(settings.language, 'ws.theme.light')}</span>
             </button>
             <button
               type="button"
@@ -368,7 +373,7 @@ export function AiStudioApp() {
               }`}
             >
               <Moon className="h-3 w-3" />
-              <span>Dark</span>
+              <span>{wt(settings.language, 'ws.theme.dark')}</span>
             </button>
           </div>
 
@@ -377,7 +382,7 @@ export function AiStudioApp() {
             data-testid="stealth-mode-toggle"
             aria-label="Toggle stealth opacity mode"
             aria-pressed={settings.aiStudioStealthMode}
-            title="Stealth Mode (quick ultra-transparent blend)"
+            title={wt(settings.language, 'ws.stealthTooltip')}
             onClick={handleToggleStealthMode}
             className={`rounded-full p-1.5 transition-colors ${
               settings.aiStudioStealthMode
@@ -395,7 +400,7 @@ export function AiStudioApp() {
             data-testid="glass-opacity-trigger"
             aria-label="Glass & Opacity settings"
             aria-expanded={glassPopoverOpen}
-            title="Window opacity, text opacity & glass material"
+            title={wt(settings.language, 'ws.glassTooltip')}
             onClick={() => setGlassPopoverOpen((v) => !v)}
             className={`rounded-full p-1.5 transition-colors ${
               glassPopoverOpen
@@ -415,7 +420,7 @@ export function AiStudioApp() {
           >
             <button
               type="button"
-              aria-label="Minimize"
+              aria-label={wt(settings.language, 'ws.minimize')}
               onClick={() => void hostBridge.send('studio:windowControl', { action: 'minimize' }).catch(() => {})}
               className={`rounded-full p-1.5 transition-colors ${
                 isLight ? 'text-zinc-700 hover:bg-black/10' : 'text-zinc-300 hover:bg-white/10'
@@ -425,7 +430,7 @@ export function AiStudioApp() {
             </button>
             <button
               type="button"
-              aria-label="Maximize or Restore"
+              aria-label={wt(settings.language, 'ws.maximize')}
               onClick={() => void hostBridge.send('studio:windowControl', { action: 'toggleMaximize' }).catch(() => {})}
               className={`rounded-full p-1.5 transition-colors ${
                 isLight ? 'text-zinc-700 hover:bg-black/10' : 'text-zinc-300 hover:bg-white/10'
@@ -435,7 +440,7 @@ export function AiStudioApp() {
             </button>
             <button
               type="button"
-              aria-label="Close MP Workspace"
+              aria-label={wt(settings.language, 'ws.close')}
               onClick={() => void hostBridge.send('studio:windowControl', { action: 'close' }).catch(() => {})}
               className={`rounded-full p-1.5 transition-colors ${
                 isLight
@@ -452,6 +457,7 @@ export function AiStudioApp() {
       {/* Floating Glass & Opacity Popover */}
       {glassPopoverOpen && (
         <GlassAppearancePopover
+          language={settings.language}
           theme={settings.aiStudioTheme}
           windowOpacityPercent={settings.aiStudioOpacityPercent}
           textOpacityPercent={settings.aiStudioTextOpacityPercent}
@@ -499,8 +505,8 @@ export function AiStudioApp() {
           <div className="flex flex-col items-center gap-1.5">
             <button
               type="button"
-              aria-label={topmost ? 'Unpin always on top' : 'Pin always on top'}
-              title="Pin Always on Top"
+              aria-label={topmost ? wt(settings.language, 'ws.unpinAria') : wt(settings.language, 'ws.pinAria')}
+              title={wt(settings.language, 'ws.pinTooltip')}
               onClick={handleToggleTopmost}
               className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors ${
                 topmost
@@ -515,8 +521,8 @@ export function AiStudioApp() {
 
             <button
               type="button"
-              aria-label="Open Settings"
-              title="Settings"
+              aria-label={wt(settings.language, 'ws.settingsTitle')}
+              title={wt(settings.language, 'ws.settingsTitle')}
               onClick={() => void hostBridge.send('app:openSettingsWindow', {}).catch(() => {})}
               className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors ${
                 isLight ? 'text-zinc-700 hover:bg-black/10' : 'text-zinc-300 hover:bg-white/10'
@@ -531,6 +537,7 @@ export function AiStudioApp() {
         <main className="studio-canvas flex-1 min-w-0 rounded-[28px] p-3 flex flex-col min-h-0 overflow-hidden">
           {activeView === 'weather' && (
             <WeatherWorkspaceView
+              language={settings.language}
               surfaceTheme={settings.aiStudioTheme}
               weather={weather}
               weatherUnit={settings.weatherUnit}
@@ -541,6 +548,7 @@ export function AiStudioApp() {
 
           {activeView === 'notebooks' && (
             <NotebooksWorkspaceView
+              language={settings.language}
               surfaceTheme={settings.aiStudioTheme}
               externalSearchQuery={notebookSearchFilter}
               onSendToDocument={(t, c) => handleSendToDocument(t, c)}
@@ -548,11 +556,15 @@ export function AiStudioApp() {
           )}
 
           {activeView === 'agenda' && (
-            <AgendaWorkspaceView surfaceTheme={settings.aiStudioTheme} />
+            <AgendaWorkspaceView
+              language={settings.language}
+              surfaceTheme={settings.aiStudioTheme}
+            />
           )}
 
           {activeView === 'translate' && (
             <TranslatorStudioView
+              language={settings.language}
               surfaceTheme={settings.aiStudioTheme}
               defaultTargetLanguage={settings.aiDefaultTargetLanguage}
               defaultTone={settings.aiDefaultTone}
@@ -563,8 +575,9 @@ export function AiStudioApp() {
 
           {activeView === 'document' && (
             <DocumentStudioView
+              language={settings.language}
               surfaceTheme={settings.aiStudioTheme}
-              initialTitle={docTitle}
+              initialTitle={docTitle || wt(settings.language, 'ws.doc.defaultTitle')}
               initialContent={docContent}
               initialCitations={docCitations}
             />

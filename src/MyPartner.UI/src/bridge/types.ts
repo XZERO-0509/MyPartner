@@ -560,6 +560,7 @@ export interface SettingsSnapshot {
   rimIntensity: number;
   ambientGlow: boolean;
   idleDisplay: IdleDisplayMode;
+  idleShowWeather: boolean;
   activeOpacityPercent: number;
   idleFadeEnabled: boolean;
   idleOpacityPercent: number;
@@ -649,6 +650,7 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   rimIntensity: 12,
   ambientGlow: true,
   idleDisplay: 'minimal',
+  idleShowWeather: false,
   activeOpacityPercent: 100,
   idleFadeEnabled: true,
   idleOpacityPercent: 18,

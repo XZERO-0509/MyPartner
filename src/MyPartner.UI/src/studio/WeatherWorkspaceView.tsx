@@ -22,13 +22,17 @@ import {
 import { hostBridge } from '../bridge/hostBridge';
 import type {
   AiStudioTheme,
+  AppLanguage,
   WeatherConditionKind,
   WeatherLocation,
   WeatherSnapshot,
 } from '../bridge/types';
+import { getLocaleForLanguage } from '../i18n/translations';
+import { formatWindDirection, translateWeatherCondition, wt } from '../i18n/workspaceTranslations';
 import { WeatherAnimationCanvas } from './WeatherAnimationCanvas';
 
 export interface WeatherWorkspaceViewProps {
+  language?: AppLanguage;
   surfaceTheme: AiStudioTheme;
   weather: WeatherSnapshot | null;
   weatherUnit: 'C' | 'F';
@@ -52,37 +56,35 @@ function formatHourLabel(timeIso: string): string {
   return timeIso;
 }
 
-function formatDayLabel(dateIso: string, idx: number): string {
+function formatDayLabel(dateIso: string, idx: number, language: AppLanguage): string {
   if (idx === 0) {
-    return 'Hari ini';
+    return wt(language, 'ws.weather.today');
   }
   const parsed = new Date(`${dateIso}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) {
     return dateIso;
   }
-  return parsed.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' });
+  return parsed.toLocaleDateString(getLocaleForLanguage(language), {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
 }
 
-function formatWindDirection(deg: number): string {
-  const dirs = ['U', 'TL', 'T', 'TG', 'S', 'BD', 'B', 'BL'];
-  const idx = Math.round(((deg % 360) + 360) % 360 / 45) % 8;
-  return dirs[idx] ?? 'U';
-}
-
-function describeAqi(aqi: number | null | undefined): { label: string; colorClass: string } {
+function describeAqi(aqi: number | null | undefined, language: AppLanguage): { label: string; colorClass: string } {
   if (aqi === null || aqi === undefined) {
-    return { label: 'Belum tersedia', colorClass: 'text-zinc-400' };
+    return { label: wt(language, 'ws.weather.unavailable'), colorClass: 'text-zinc-400' };
   }
   if (aqi <= 50) {
-    return { label: 'Baik', colorClass: 'text-emerald-400' };
+    return { label: wt(language, 'ws.weather.aqiGood'), colorClass: 'text-emerald-400' };
   }
   if (aqi <= 100) {
-    return { label: 'Sedang', colorClass: 'text-amber-400' };
+    return { label: wt(language, 'ws.weather.aqiModerate'), colorClass: 'text-amber-400' };
   }
   if (aqi <= 150) {
-    return { label: 'Sensitif', colorClass: 'text-orange-400' };
+    return { label: wt(language, 'ws.weather.aqiSensitive'), colorClass: 'text-orange-400' };
   }
-  return { label: 'Tidak Sehat', colorClass: 'text-rose-400' };
+  return { label: wt(language, 'ws.weather.aqiUnhealthy'), colorClass: 'text-rose-400' };
 }
 
 export function WeatherConditionIcon({
@@ -121,6 +123,7 @@ export function WeatherConditionIcon({
 }
 
 export function WeatherWorkspaceView({
+  language = 'en',
   surfaceTheme,
   weather,
   weatherUnit,
@@ -194,7 +197,7 @@ export function WeatherWorkspaceView({
     }
   };
 
-  const aqiMeta = describeAqi(weather?.usAqi);
+  const aqiMeta = describeAqi(weather?.usAqi, language);
   const dailyMinAll =
     weather && weather.daily.length > 0
       ? Math.min(...weather.daily.map((d) => d.tempMinC))
@@ -220,10 +223,10 @@ export function WeatherWorkspaceView({
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 opacity-60" />
             <input
               type="text"
-              aria-label="Cari kota cuaca"
+              aria-label={wt(language, 'ws.weather.searchAria')}
               value={cityQuery}
               onChange={(e) => void handleSearchCities(e.target.value)}
-              placeholder="Cari kota (mis. Jakarta, Tokyo, Bandung)..."
+              placeholder={wt(language, 'ws.weather.searchPlaceholder')}
               className={`w-full rounded-full border pl-8 pr-3 py-1.5 text-xs focus:border-sky-400/60 focus:outline-none ${
                 isLight
                   ? 'border-black/10 bg-white/70 text-zinc-900 placeholder:text-zinc-500'
@@ -234,7 +237,7 @@ export function WeatherWorkspaceView({
             {cityResults.length > 0 && (
               <div
                 role="listbox"
-                aria-label="Hasil pencarian kota"
+                aria-label={wt(language, 'ws.weather.resultsAria')}
                 className="studio-popover absolute left-0 right-0 top-9 z-30 max-h-56 overflow-y-auto studio-scroll p-1.5 space-y-0.5"
               >
                 {cityResults.map((city, idx) => (
@@ -259,7 +262,7 @@ export function WeatherWorkspaceView({
             <button
               type="button"
               onClick={() => void handleSelectLocation(null)}
-              title="Deteksi lokasi otomatis berdasarkan IP"
+              title={wt(language, 'ws.weather.autoLocationTitle')}
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                 weather?.location.isAutoDetected
                   ? 'border-sky-400/50 bg-sky-500/20 text-sky-400'
@@ -269,12 +272,12 @@ export function WeatherWorkspaceView({
               }`}
             >
               <LocateFixed className="h-3 w-3" />
-              <span>Auto Lokasi</span>
+              <span>{wt(language, 'ws.weather.autoLocation')}</span>
             </button>
 
             <div
               role="group"
-              aria-label="Satuan suhu"
+              aria-label={wt(language, 'ws.settings.tempUnit')}
               className={`inline-flex rounded-full border p-0.5 ${
                 isLight ? 'border-black/10 bg-white/60' : 'border-white/12 bg-white/[0.06]'
               }`}
@@ -295,7 +298,7 @@ export function WeatherWorkspaceView({
 
             <button
               type="button"
-              aria-label="Refresh cuaca"
+              aria-label={wt(language, 'ws.weather.refreshAria')}
               onClick={() => void handleRefresh()}
               disabled={refreshing || searching}
               className={`rounded-full border p-1.5 transition-colors disabled:opacity-50 ${
@@ -311,14 +314,14 @@ export function WeatherWorkspaceView({
 
         {/* Optional Live Animation Preview Strip */}
         <div className="flex flex-wrap items-center gap-1 text-[10.5px]">
-          <span className="opacity-65 mr-1">Efek Latar:</span>
+          <span className="opacity-65 mr-1">{wt(language, 'ws.weather.bgEffect')}</span>
           {(
             [
-              { id: null, label: 'Live' },
-              { id: 'clear', label: 'Cerah' },
-              { id: 'cloudy', label: 'Mendung' },
-              { id: 'rain', label: 'Hujan' },
-              { id: 'thunderstorm', label: 'Badai' },
+              { id: null, label: wt(language, 'ws.weather.effectLive') },
+              { id: 'clear', label: wt(language, 'ws.weather.effectClear') },
+              { id: 'cloudy', label: wt(language, 'ws.weather.effectCloudy') },
+              { id: 'rain', label: wt(language, 'ws.weather.effectRain') },
+              { id: 'thunderstorm', label: wt(language, 'ws.weather.effectStorm') },
             ] as const
           ).map((item) => {
             const active = previewCondition === item.id;
@@ -354,7 +357,7 @@ export function WeatherWorkspaceView({
               <WeatherConditionIcon kind={activeCondition} isDay={isDay} className="h-6 w-6" />
               <div>
                 <h2 className="text-base font-semibold leading-tight">
-                  {weather?.location.city || 'Memuat kota...'}
+                  {weather?.location.city || wt(language, 'ws.weather.loadingCity')}
                 </h2>
                 <p className={`text-[11px] ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
                   {[weather?.location.region, weather?.location.country].filter(Boolean).join(', ') ||
@@ -363,11 +366,15 @@ export function WeatherWorkspaceView({
               </div>
             </div>
             <div className="pt-1 flex flex-wrap items-center gap-3 text-xs">
-              <span className="font-medium">{weather?.conditionLabel ?? 'Memuat kondisi...'}</span>
+              <span className="font-medium">
+                {weather
+                  ? translateWeatherCondition(language, weather.conditionKind, weather.isDay, weather.conditionLabel)
+                  : wt(language, 'ws.weather.loadingCondition')}
+              </span>
               {weather && (
                 <span className={isLight ? 'text-zinc-600' : 'text-zinc-300'}>
-                  Terasa seperti {formatTemp(weather.apparentTemperatureC, weatherUnit)} · Min{' '}
-                  {formatTemp(weather.tempMinC, weatherUnit)} / Maks{' '}
+                  {wt(language, 'ws.weather.feelsLike')} {formatTemp(weather.apparentTemperatureC, weatherUnit)} · {wt(language, 'ws.weather.min')}{' '}
+                  {formatTemp(weather.tempMinC, weatherUnit)} / {wt(language, 'ws.weather.max')}{' '}
                   {formatTemp(weather.tempMaxC, weatherUnit)}
                 </span>
               )}
@@ -380,7 +387,7 @@ export function WeatherWorkspaceView({
             </div>
             {weather && (
               <div className={`text-[10.5px] ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
-                Awan {weather.cloudCoverPercent}% · Hujan {weather.rainMm} mm
+                {wt(language, 'ws.weather.clouds')} {weather.cloudCoverPercent}% · {wt(language, 'ws.weather.rain')} {weather.rainMm} mm
               </div>
             )}
           </div>
@@ -389,7 +396,7 @@ export function WeatherWorkspaceView({
         {/* Hourly 24h Strip */}
         {weather && weather.hourly.length > 0 && (
           <section className="studio-card rounded-[20px] p-3 space-y-2">
-            <div className="text-[11px] font-semibold opacity-80">Prakiraan Per Jam (24 Jam)</div>
+            <div className="text-[11px] font-semibold opacity-80">{wt(language, 'ws.weather.hourlyTitle')}</div>
             <div className="flex items-center gap-2 overflow-x-auto studio-scroll pb-1">
               {weather.hourly.map((pt, idx) => (
                 <div
@@ -399,7 +406,7 @@ export function WeatherWorkspaceView({
                   }`}
                 >
                   <span className="text-[10px] opacity-75">
-                    {idx === 0 ? 'Skrg' : formatHourLabel(pt.timeIso)}
+                    {idx === 0 ? wt(language, 'ws.weather.now') : formatHourLabel(pt.timeIso)}
                   </span>
                   <WeatherConditionIcon kind={pt.conditionKind} isDay={pt.isDay} className="h-4 w-4" />
                   <span className="text-xs font-semibold tabular-nums">
@@ -416,7 +423,7 @@ export function WeatherWorkspaceView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
           {/* 7-Day Forecast */}
           <section className="studio-card rounded-[20px] p-3 lg:col-span-5 space-y-2">
-            <div className="text-[11px] font-semibold opacity-80">Prakiraan 7 Hari</div>
+            <div className="text-[11px] font-semibold opacity-80">{wt(language, 'ws.weather.dailyTitle')}</div>
             {weather && weather.daily.length > 0 ? (
               <div className="space-y-1.5">
                 {weather.daily.map((day, idx) => {
@@ -427,7 +434,7 @@ export function WeatherWorkspaceView({
                       key={day.dateIso}
                       className="flex items-center gap-2 text-xs py-1 border-b border-white/5 last:border-b-0"
                     >
-                      <span className="w-24 truncate font-medium">{formatDayLabel(day.dateIso, idx)}</span>
+                      <span className="w-24 truncate font-medium">{formatDayLabel(day.dateIso, idx, language)}</span>
                       <WeatherConditionIcon kind={day.conditionKind} className="h-4 w-4 shrink-0" />
                       <span className="w-8 text-[10.5px] text-sky-400 text-right tabular-nums">
                         {day.precipitationProbabilityMax}%
@@ -449,7 +456,7 @@ export function WeatherWorkspaceView({
                 })}
               </div>
             ) : (
-              <p className="text-xs opacity-65">Memuat prakiraan mingguan...</p>
+              <p className="text-xs opacity-65">{wt(language, 'ws.weather.loadingWeekly')}</p>
             )}
           </section>
 
@@ -458,7 +465,7 @@ export function WeatherWorkspaceView({
             <div className="studio-card rounded-[18px] p-3 space-y-1">
               <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
                 <Wind className="h-3.5 w-3.5 text-sky-400" />
-                <span>Kualitas Udara</span>
+                <span>{wt(language, 'ws.weather.airQuality')}</span>
               </div>
               <div className="text-lg font-bold tabular-nums">
                 {weather?.usAqi !== null && weather?.usAqi !== undefined ? `AQI ${weather.usAqi}` : '—'}
@@ -472,84 +479,84 @@ export function WeatherWorkspaceView({
             <div className="studio-card rounded-[18px] p-3 space-y-1">
               <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
                 <Wind className="h-3.5 w-3.5 text-cyan-400" />
-                <span>Angin</span>
+                <span>{wt(language, 'ws.weather.wind')}</span>
               </div>
               <div className="text-lg font-bold tabular-nums">
-                {weather ? `${weather.windSpeedKmh} km/j` : '—'}
+                {weather ? `${weather.windSpeedKmh} ${wt(language, 'ws.weather.windUnit')}` : '—'}
               </div>
               <div className="text-[11px] opacity-80">
-                Arah {weather ? formatWindDirection(weather.windDirectionDeg) : '—'} (
+                {wt(language, 'ws.weather.direction')} {weather ? formatWindDirection(language, weather.windDirectionDeg) : '—'} (
                 {weather?.windDirectionDeg ?? 0}°)
               </div>
               <div className="text-[10px] opacity-65">
-                Hembusan: {weather ? `${weather.windGustsKmh} km/j` : '—'}
+                {wt(language, 'ws.weather.gusts')} {weather ? `${weather.windGustsKmh} ${wt(language, 'ws.weather.windUnit')}` : '—'}
               </div>
             </div>
 
             <div className="studio-card rounded-[18px] p-3 space-y-1">
               <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
                 <Droplets className="h-3.5 w-3.5 text-blue-400" />
-                <span>Kelembapan</span>
+                <span>{wt(language, 'ws.weather.humidity')}</span>
               </div>
               <div className="text-lg font-bold tabular-nums">
                 {weather ? `${weather.humidityPercent}%` : '—'}
               </div>
               <div className="text-[11px] opacity-80">
-                Presipitasi: {weather ? `${weather.precipitationMm} mm` : '—'}
+                {wt(language, 'ws.weather.precipitation')} {weather ? `${weather.precipitationMm} mm` : '—'}
               </div>
               <div className="text-[10px] opacity-65">
-                Tutupan Awan: {weather ? `${weather.cloudCoverPercent}%` : '—'}
+                {wt(language, 'ws.weather.cloudCover')} {weather ? `${weather.cloudCoverPercent}%` : '—'}
               </div>
             </div>
 
             <div className="studio-card rounded-[18px] p-3 space-y-1">
               <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
                 <Sun className="h-3.5 w-3.5 text-amber-400" />
-                <span>Indeks UV</span>
+                <span>{wt(language, 'ws.weather.uvIndex')}</span>
               </div>
               <div className="text-lg font-bold tabular-nums">{weather ? weather.uvIndex : '—'}</div>
               <div className="text-[11px] opacity-80">
                 {(weather?.uvIndex ?? 0) >= 8
-                  ? 'Sangat Tinggi'
+                  ? wt(language, 'ws.weather.uvVeryHigh')
                   : (weather?.uvIndex ?? 0) >= 6
-                    ? 'Tinggi'
+                    ? wt(language, 'ws.weather.uvHigh')
                     : (weather?.uvIndex ?? 0) >= 3
-                      ? 'Sedang'
-                      : 'Rendah'}
+                      ? wt(language, 'ws.weather.uvModerate')
+                      : wt(language, 'ws.weather.uvLow')}
               </div>
-              <div className="text-[10px] opacity-65">Gunakan tabir surya jika ≥3</div>
+              <div className="text-[10px] opacity-65">{wt(language, 'ws.weather.uvHint')}</div>
             </div>
 
             <div className="studio-card rounded-[18px] p-3 space-y-1">
               <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
                 <Gauge className="h-3.5 w-3.5 text-indigo-400" />
-                <span>Tekanan &amp; Jarak</span>
+                <span>{wt(language, 'ws.weather.pressureVis')}</span>
               </div>
               <div className="text-lg font-bold tabular-nums">
                 {weather ? `${weather.pressureHpa} hPa` : '—'}
               </div>
               <div className="text-[11px] opacity-80 flex items-center gap-1">
                 <Eye className="h-3 w-3 opacity-70" />
-                <span>Jarak pandang {weather ? `${weather.visibilityKm} km` : '—'}</span>
+                <span>{wt(language, 'ws.weather.visibility')} {weather ? `${weather.visibilityKm} km` : '—'}</span>
               </div>
             </div>
 
             <div className="studio-card rounded-[18px] p-3 space-y-1">
               <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
                 <Sunrise className="h-3.5 w-3.5 text-orange-400" />
-                <span>Matahari</span>
+                <span>{wt(language, 'ws.weather.sun')}</span>
               </div>
               <div className="text-xs font-semibold flex items-center justify-between pt-0.5">
                 <span className="inline-flex items-center gap-1">
                   <Sunrise className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Terbit</span>
+                  <span>{wt(language, 'ws.weather.sunrise')}</span>
                 </span>
                 <span className="tabular-nums">{formatHourLabel(weather?.sunriseIso ?? '')}</span>
               </div>
               <div className="text-xs font-semibold flex items-center justify-between">
                 <span className="inline-flex items-center gap-1">
                   <Sunset className="h-3.5 w-3.5 text-rose-400" />
-                  <span>Terbenam</span>
+                  <span>{wt(language, 'ws.weather.sunset')}</span>
                 </span>
                 <span className="tabular-nums">{formatHourLabel(weather?.sunsetIso ?? '')}</span>
               </div>

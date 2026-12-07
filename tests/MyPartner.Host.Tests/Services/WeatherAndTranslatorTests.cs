@@ -2,11 +2,13 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using MyPartner.Core.Repositories;
 using MyPartner.Core.Storage;
 using MyPartner.Core.Weather;
 using MyPartner.Host.Services;
+using MyPartner.Host.Services.Ai;
 using Xunit;
 
 namespace MyPartner.Host.Tests.Services;
@@ -153,41 +155,110 @@ public sealed class WeatherAndTranslatorTests
     [Fact]
     public async Task KeylessTranslator_ParsesGoogleGtxWithNuanceAndFallsBackToMyMemory()
     {
-        using var googleHandler = new StubHttpHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        Assert.Equal("ja", KeylessTranslatorService.ResolveLanguageCode("Japanese Keigo (敬語)", "id"));
+        Assert.Equal("ja", KeylessTranslatorService.ResolveLanguageCode("Casual Japanese", "id"));
+        Assert.Equal("en", KeylessTranslatorService.ResolveLanguageCode("Academic English", "id"));
+        Assert.Equal("id", KeylessTranslatorService.ResolveLanguageCode("Formal Indonesian", "en"));
+        Assert.Equal("tl", KeylessTranslatorService.ResolveLanguageCode("Tagalog / Filipino", "id"));
+        Assert.Equal("la", KeylessTranslatorService.ResolveLanguageCode("Latin", "id"));
+        Assert.Equal("cs", KeylessTranslatorService.ResolveLanguageCode("Czech", "id"));
+        Assert.Equal("zh-TW", KeylessTranslatorService.ResolveLanguageCode("Chinese (Traditional)", "id"));
+        Assert.Equal("今日はいい天気です", OfflineOcrHelper.CleanupCjkOcrText("今 日 は い い 天 気 で す"));
+        Assert.Equal("Hello world", OfflineOcrHelper.CleanupCjkOcrText("Hello world"));
+
+        HttpMethod? seenMethod = null;
+        string? seenBody = null;
+        using var googleHandler = new StubHttpHandler(async (req, _) =>
         {
-            Content = new StringContent(
-                """[[["Apa kabar?","お元気ですか",null,"Ogenki desu ka"]],[["phrase",["How are you?","Halo"]]], "ja"]""",
-                Encoding.UTF8,
-                "application/json"),
-        }));
+            seenMethod = req.Method;
+            seenBody = req.Content is not null ? await req.Content.ReadAsStringAsync() : null;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """[[["Apa kabar?","お元気ですか",null,"Ogenki desu ka"]],[["phrase",["How are you?","Halo"]]], "ja"]""",
+                    Encoding.UTF8,
+                    "application/json"),
+            };
+        });
         using var translator = new KeylessTranslatorService(googleHandler);
 
         string withNuance = await translator.TranslateAsync("お元気ですか", "Japanese", "Indonesian", includeNuance: true);
+        Assert.Equal(HttpMethod.Post, seenMethod);
+        Assert.Contains("q=", seenBody);
         Assert.Contains("Apa kabar?", withNuance);
         Assert.Contains("Nuance & Vocabulary Breakdown", withNuance);
         Assert.Contains("Ogenki desu ka", withNuance);
 
-        // Verify automatic fallback to MyMemory when Google endpoint returns HTTP 503
+        // Verify secondary Google clients5 neural fallback when gtx returns HTTP 503
+        using var clients5Handler = new StubHttpHandler((req, _) =>
+        {
+            string url = req.RequestUri?.AbsoluteUri ?? string.Empty;
+            if (url.Contains("clients5.google.com", StringComparison.Ordinal))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""[["Halo dunia yang indah","en"]]""", Encoding.UTF8, "application/json"),
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        });
+        using var clients5Translator = new KeylessTranslatorService(clients5Handler);
+        string clients5Result = await clients5Translator.TranslateAsync("Beautiful world", "Auto-Detect", "Indonesian");
+        Assert.Equal("Halo dunia yang indah", clients5Result);
+
+        // Verify MyMemory fallback with Unicode script detection when both Google endpoints return 503
+        string? myMemoryUri = null;
         using var fallbackHandler = new StubHttpHandler((req, _) =>
         {
             string url = req.RequestUri?.AbsoluteUri ?? string.Empty;
-            if (url.Contains("translate.googleapis.com", StringComparison.Ordinal))
+            if (url.Contains("translate.googleapis.com", StringComparison.Ordinal) ||
+                url.Contains("clients5.google.com", StringComparison.Ordinal))
             {
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
             }
 
+            myMemoryUri = url;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
-                    """{"responseData":{"translatedText":"Hello world"}}""",
+                    """{"responseData":{"translatedText":"Selamat pagi"}}""",
                     Encoding.UTF8,
                     "application/json"),
             });
         });
         using var fallbackTranslator = new KeylessTranslatorService(fallbackHandler);
 
-        string fallbackResult = await fallbackTranslator.TranslateAsync("Halo dunia", "Indonesian", "English");
-        Assert.Equal("Hello world", fallbackResult);
+        string fallbackResult = await fallbackTranslator.TranslateAsync("おはようございます", "Auto-Detect", "Indonesian");
+        Assert.Equal("Selamat pagi", fallbackResult);
+        Assert.Contains("langpair=ja%7Cid", myMemoryUri, StringComparison.OrdinalIgnoreCase);
+
+        // Reject explicit MYMEMORY WARNING payloads rather than returning error text as a translation
+        using var warningHandler = new StubHttpHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                """{"responseData":{"translatedText":"MYMEMORY WARNING: INVALID LANGUAGE PAIR"}}""",
+                Encoding.UTF8,
+                "application/json"),
+        }));
+        using var warningTranslator = new KeylessTranslatorService(warningHandler);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            warningTranslator.TranslateAsync("Test", "English", "Indonesian"));
+    }
+
+    [Fact]
+    public void HostSettingsSnapshot_ParsesIdleShowWeatherToggle()
+    {
+        Assert.False(HostSettingsSnapshot.Default.IdleShowWeather);
+
+        using var doc = JsonDocument.Parse("true");
+        var raw = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+        {
+            ["idleShowWeather"] = doc.RootElement.Clone(),
+        };
+
+        HostSettingsSnapshot parsed = HostSettingsSnapshot.FromDictionary(raw);
+        Assert.True(parsed.IdleShowWeather);
     }
 
     private sealed class StubHttpHandler(

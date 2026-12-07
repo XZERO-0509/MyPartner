@@ -2,6 +2,15 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.2.1.0] - 2026-12-07
+### Added & Changed
+- **MP Workspace Full Parent-Language Sync (`workspaceTranslations.ts`, `translations.ts`, `AiStudioApp.tsx`, `WeatherWorkspaceView.tsx`, `NotebooksWorkspaceView.tsx`, `AgendaWorkspaceView.tsx`, `TranslatorStudioView.tsx`, `DocumentStudioView.tsx`, `GlassAppearancePopover.tsx`, `LiveTab.tsx`, `AiSettingsSection.tsx`):**
+  - Localized all 5 MP Workspace views, Glass Popover, Island weather mini-card, and Weather/Workspace Settings sections to dynamically follow `settings.language` across all 9 supported languages (`en`, `id`, `ja`, `ko`, `zh`, `vi`, `es`, `fr`, `de`).
+- **Idle Dynamic Island Weather & Temperature Display (`HostSettingsSnapshot.cs`, `types.ts`, `IslandShell.tsx`, `AppearanceSection.tsx`, `AiSettingsSection.tsx`):**
+  - Added the `idleShowWeather` setting (available under both **Appearance** and **MP Workspace & Weather** settings) and miniature pill preview so users can display the live weather icon and current temperature (`°C` / `°F`) inside the collapsed Dynamic Island pill when idle.
+- **Translation & Snip OCR Accuracy Fix (`KeylessTranslatorService.cs`, `OfflineOcrHelper.cs`, `AiOrchestratorService.cs`, `TranslatorStudioView.tsx`, `AiQuickOverlay.tsx`):**
+  - Switched Google `gtx` requests to HTTP `POST` (`application/x-www-form-urlencoded; charset=utf-8`), added complete mapping for all 79+ supported languages including style presets (`Japanese Keigo`, `Formal Indonesian`, `Academic English`), guarded raw ISO validation against English words (`Latin`, `Czech`, `Welsh`), preserved paragraph/sentence boundaries during chunking, added `clients5` Google neural fallback + script-aware MyMemory sub-chunking with warning rejection, and improved Windows Snip OCR with small-crop Fant upscaling, source-language engine prioritization, CJK inter-glyph space cleanup, and clean `> **OCR:**` preview output.
+
 ## [2.2.0.0] - 2026-12-07
 ### Added & Changed
 - **Rebranded *AI Studio* → `MP Workspace` (`AiStudioWindow.xaml`, `studio.html`, `AiStudioApp.tsx`, `TrayIconManager.cs`, `AiSettingsSection.tsx`):**

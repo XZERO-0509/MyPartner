@@ -1,58 +1,141 @@
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace MyPartner.Host.Services;
 
 /// <summary>
-/// Free keyless translation engine using Google Translate public web endpoint (<c>client=gtx</c>)
-/// with automatic chunking, optional pronunciation/dictionary breakdown, and MyMemory fallback.
+/// Free keyless translation engine using Google Translate public web endpoints
+/// (<c>client=gtx</c> via HTTP POST, <c>clients5</c> neural fallback) with script-aware
+/// sentence/paragraph chunking, optional pronunciation breakdown, and MyMemory last-resort fallback.
 /// </summary>
-internal sealed class KeylessTranslatorService : IDisposable
+internal sealed partial class KeylessTranslatorService : IDisposable
 {
     private static readonly Dictionary<string, string> LanguageCodeMap = new(StringComparer.OrdinalIgnoreCase)
     {
         ["auto-detect"] = "auto",
         ["auto"] = "auto",
-        ["indonesian"] = "id",
-        ["indonesia"] = "id",
-        ["english"] = "en",
-        ["japanese"] = "ja",
-        ["korean"] = "ko",
+        ["afrikaans"] = "af",
+        ["albanian"] = "sq",
+        ["shqip"] = "sq",
+        ["amharic"] = "am",
+        ["arabic"] = "ar",
+        ["armenian"] = "hy",
+        ["azerbaijani"] = "az",
+        ["basque"] = "eu",
+        ["bengali"] = "bn",
+        ["bosnian"] = "bs",
+        ["bulgarian"] = "bg",
+        ["burmese"] = "my",
+        ["myanmar"] = "my",
+        ["catalan"] = "ca",
+        ["cebuano"] = "ceb",
         ["chinese (simplified)"] = "zh-CN",
         ["chinese simplified"] = "zh-CN",
+        ["simplified chinese"] = "zh-CN",
         ["chinese"] = "zh-CN",
         ["chinese (traditional)"] = "zh-TW",
         ["chinese traditional"] = "zh-TW",
-        ["vietnamese"] = "vi",
-        ["thai"] = "th",
-        ["malay"] = "ms",
-        ["arabic"] = "ar",
-        ["spanish"] = "es",
-        ["french"] = "fr",
-        ["german"] = "de",
-        ["italian"] = "it",
-        ["portuguese"] = "pt",
-        ["russian"] = "ru",
+        ["traditional chinese"] = "zh-TW",
+        ["croatian"] = "hr",
+        ["czech"] = "cs",
+        ["danish"] = "da",
         ["dutch"] = "nl",
-        ["hindi"] = "hi",
-        ["turkish"] = "tr",
-        ["polish"] = "pl",
-        ["ukrainian"] = "uk",
+        ["english"] = "en",
+        ["academic english"] = "en",
+        ["estonian"] = "et",
         ["filipino"] = "tl",
         ["tagalog"] = "tl",
-        ["javanese"] = "jw",
-        ["sundanese"] = "su",
-        ["swedish"] = "sv",
-        ["norwegian"] = "no",
-        ["danish"] = "da",
+        ["tagalog / filipino"] = "tl",
         ["finnish"] = "fi",
+        ["french"] = "fr",
+        ["galician"] = "gl",
+        ["georgian"] = "ka",
+        ["german"] = "de",
         ["greek"] = "el",
+        ["gujarati"] = "gu",
         ["hebrew"] = "iw",
+        ["hindi"] = "hi",
+        ["hungarian"] = "hu",
+        ["icelandic"] = "is",
+        ["indonesian"] = "id",
+        ["indonesia"] = "id",
+        ["bahasa indonesia"] = "id",
+        ["formal indonesian"] = "id",
+        ["bahasa indonesia baku"] = "id",
+        ["irish"] = "ga",
+        ["italian"] = "it",
+        ["japanese"] = "ja",
+        ["japanese keigo (敬語)"] = "ja",
+        ["japanese keigo"] = "ja",
+        ["casual japanese"] = "ja",
+        ["javanese"] = "jv",
+        ["basa jawa"] = "jv",
+        ["kannada"] = "kn",
+        ["kazakh"] = "kk",
+        ["khmer"] = "km",
+        ["korean"] = "ko",
+        ["lao"] = "lo",
+        ["latin"] = "la",
+        ["latvian"] = "lv",
+        ["lithuanian"] = "lt",
+        ["malay"] = "ms",
+        ["bahasa melayu"] = "ms",
+        ["malayalam"] = "ml",
+        ["marathi"] = "mr",
+        ["mongolian"] = "mn",
+        ["nepali"] = "ne",
+        ["norwegian"] = "no",
         ["persian"] = "fa",
-        ["urdu"] = "ur",
-        ["bengali"] = "bn",
+        ["polish"] = "pl",
+        ["portuguese"] = "pt",
+        ["punjabi"] = "pa",
+        ["romanian"] = "ro",
+        ["russian"] = "ru",
+        ["serbian"] = "sr",
+        ["sinhala"] = "si",
+        ["slovak"] = "sk",
+        ["slovenian"] = "sl",
+        ["spanish"] = "es",
+        ["sundanese"] = "su",
+        ["basa sunda"] = "su",
+        ["swahili"] = "sw",
+        ["swedish"] = "sv",
         ["tamil"] = "ta",
+        ["telugu"] = "te",
+        ["thai"] = "th",
+        ["turkish"] = "tr",
+        ["ukrainian"] = "uk",
+        ["urdu"] = "ur",
+        ["uzbek"] = "uz",
+        ["vietnamese"] = "vi",
+        ["welsh"] = "cy",
+    };
+
+    private static readonly Dictionary<string, string> StyleCodeAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ja-keigo"] = "ja",
+        ["ja-casual"] = "ja",
+        ["id-formal"] = "id",
+        ["en-acad"] = "en",
+        ["he"] = "iw",
+        ["jw"] = "jv",
+        ["fil"] = "tl",
+        ["zh"] = "zh-CN",
+        ["zh-hans"] = "zh-CN",
+        ["zh-hant"] = "zh-TW",
+    };
+
+    private static readonly HashSet<string> ValidIsoCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "auto", "af", "sq", "am", "ar", "hy", "az", "eu", "bn", "bs", "bg", "my",
+        "ca", "ceb", "zh-CN", "zh-TW", "hr", "cs", "da", "nl", "en", "et", "fi",
+        "fr", "gl", "ka", "de", "el", "gu", "iw", "he", "hi", "hu", "is", "id",
+        "ga", "it", "ja", "jv", "jw", "kn", "kk", "km", "ko", "lo", "la", "lv",
+        "lt", "ms", "ml", "mr", "mn", "ne", "no", "fa", "pl", "pt", "pa", "ro",
+        "ru", "sr", "si", "sk", "sl", "es", "su", "sw", "sv", "tl", "ta", "te",
+        "th", "tr", "uk", "ur", "uz", "vi", "cy",
     };
 
     private readonly HttpClient _http;
@@ -68,7 +151,7 @@ internal sealed class KeylessTranslatorService : IDisposable
         };
         _http = new HttpClient(effective, disposeHandler: handler is null)
         {
-            Timeout = TimeSpan.FromSeconds(20),
+            Timeout = TimeSpan.FromSeconds(25),
         };
         _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0");
     }
@@ -80,7 +163,7 @@ internal sealed class KeylessTranslatorService : IDisposable
         bool includeNuance = false,
         CancellationToken cancellationToken = default)
     {
-        string trimmed = (text ?? string.Empty).Trim();
+        string trimmed = (text ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal).Trim();
         if (string.IsNullOrEmpty(trimmed))
         {
             return string.Empty;
@@ -93,7 +176,7 @@ internal sealed class KeylessTranslatorService : IDisposable
             tl = "id";
         }
 
-        IReadOnlyList<string> chunks = SplitIntoChunks(trimmed, maxChunkLength: 1450);
+        IReadOnlyList<string> chunks = SplitIntoChunks(trimmed, maxChunkLength: 3200);
         var translatedBuilder = new StringBuilder();
         var romanizationBuilder = new StringBuilder();
         List<string> vocabRows = [];
@@ -107,18 +190,23 @@ internal sealed class KeylessTranslatorService : IDisposable
 
             if (translatedBuilder.Length > 0)
             {
-                translatedBuilder.AppendLine();
+                translatedBuilder.Append("\n\n");
             }
 
             translatedBuilder.Append(translated);
             if (!string.IsNullOrWhiteSpace(romanization))
             {
-                if (romanizationBuilder.Length > 0)
+                string cleanRm = romanization.Trim();
+                if (!string.Equals(cleanRm, translated, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(cleanRm, chunk.Trim(), StringComparison.OrdinalIgnoreCase))
                 {
-                    romanizationBuilder.Append(' ');
-                }
+                    if (romanizationBuilder.Length > 0)
+                    {
+                        romanizationBuilder.Append(' ');
+                    }
 
-                romanizationBuilder.Append(romanization.Trim());
+                    romanizationBuilder.Append(cleanRm);
+                }
             }
 
             if (vocab.Count > 0 && vocabRows.Count == 0)
@@ -127,12 +215,13 @@ internal sealed class KeylessTranslatorService : IDisposable
             }
         }
 
+        string finalTranslation = translatedBuilder.ToString().Trim();
         if (!includeNuance)
         {
-            return translatedBuilder.ToString().Trim();
+            return finalTranslation;
         }
 
-        var full = new StringBuilder(translatedBuilder.ToString().Trim());
+        var full = new StringBuilder(finalTranslation);
         if (romanizationBuilder.Length > 0 || vocabRows.Count > 0)
         {
             full.AppendLine();
@@ -165,10 +254,9 @@ internal sealed class KeylessTranslatorService : IDisposable
             return mapped;
         }
 
-        // Accept standard ISO codes directly (e.g. "id", "en", "zh-CN")
-        if (clean.Length is >= 2 and <= 6 && !clean.Contains(' ', StringComparison.Ordinal))
+        if (StyleCodeAliases.TryGetValue(clean, out string? styleAlias))
         {
-            return clean;
+            return styleAlias;
         }
 
         // Handle names with native script suffix e.g. "Japanese (日本語)"
@@ -182,7 +270,112 @@ internal sealed class KeylessTranslatorService : IDisposable
             }
         }
 
+        // Handle slash-separated aliases e.g. "Tagalog / Filipino"
+        int slashIdx = clean.IndexOf('/', StringComparison.Ordinal);
+        if (slashIdx > 0)
+        {
+            string beforeSlash = clean[..slashIdx].Trim();
+            if (LanguageCodeMap.TryGetValue(beforeSlash, out string? slashMapped))
+            {
+                return slashMapped;
+            }
+        }
+
+        // Accept valid lowercase ISO codes only (never accept English words like "Latin" or "Czech")
+        if (IsoCodeRegex().IsMatch(clean) && ValidIsoCodes.Contains(clean))
+        {
+            if (StyleCodeAliases.TryGetValue(clean, out string? normalizedIso))
+            {
+                return normalizedIso;
+            }
+
+            return clean.Contains('-', StringComparison.Ordinal) ? clean : clean.ToLowerInvariant();
+        }
+
         return defaultCode;
+    }
+
+    internal static string DetectLikelySourceLanguage(string text, string targetCode)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            int cjkCount = 0;
+            int kanaCount = 0;
+            int hangulCount = 0;
+            int cyrillicCount = 0;
+            int arabicCount = 0;
+            int thaiCount = 0;
+            int devanagariCount = 0;
+
+            foreach (char ch in text)
+            {
+                if ((ch >= '\u3040' && ch <= '\u309F') || (ch >= '\u30A0' && ch <= '\u30FF') || (ch >= '\uFF66' && ch <= '\uFF9F'))
+                {
+                    kanaCount++;
+                }
+                else if (ch >= '\uAC00' && ch <= '\uD7AF')
+                {
+                    hangulCount++;
+                }
+                else if ((ch >= '\u4E00' && ch <= '\u9FFF') || (ch >= '\u3400' && ch <= '\u4DBF'))
+                {
+                    cjkCount++;
+                }
+                else if (ch >= '\u0400' && ch <= '\u04FF')
+                {
+                    cyrillicCount++;
+                }
+                else if (ch >= '\u0600' && ch <= '\u06FF')
+                {
+                    arabicCount++;
+                }
+                else if (ch >= '\u0E00' && ch <= '\u0E7F')
+                {
+                    thaiCount++;
+                }
+                else if (ch >= '\u0900' && ch <= '\u097F')
+                {
+                    devanagariCount++;
+                }
+            }
+
+            if (kanaCount > 0)
+            {
+                return "ja";
+            }
+
+            if (hangulCount > 0)
+            {
+                return "ko";
+            }
+
+            if (cjkCount > 0)
+            {
+                return "zh-CN";
+            }
+
+            if (cyrillicCount > 0)
+            {
+                return "ru";
+            }
+
+            if (arabicCount > 0)
+            {
+                return "ar";
+            }
+
+            if (thaiCount > 0)
+            {
+                return "th";
+            }
+
+            if (devanagariCount > 0)
+            {
+                return "hi";
+            }
+        }
+
+        return string.Equals(targetCode, "en", StringComparison.OrdinalIgnoreCase) ? "id" : "en";
     }
 
     private async Task<(string Translated, string? Romanization, IReadOnlyList<string> Vocab)> TranslateChunkWithFallbackAsync(
@@ -198,8 +391,16 @@ internal sealed class KeylessTranslatorService : IDisposable
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException)
         {
-            string myMemoryText = await TranslateViaMyMemoryAsync(chunk, sl, tl, ct).ConfigureAwait(false);
-            return (myMemoryText, null, []);
+            try
+            {
+                string clients5Text = await TranslateViaGoogleClients5Async(chunk, sl, tl, ct).ConfigureAwait(false);
+                return (clients5Text, null, []);
+            }
+            catch (Exception fallbackEx) when (fallbackEx is HttpRequestException or JsonException or InvalidOperationException)
+            {
+                string myMemoryText = await TranslateViaMyMemoryAsync(chunk, sl, tl, ct).ConfigureAwait(false);
+                return (myMemoryText, null, []);
+            }
         }
     }
 
@@ -211,9 +412,10 @@ internal sealed class KeylessTranslatorService : IDisposable
         CancellationToken ct)
     {
         string url =
-            $"https://translate.googleapis.com/translate_a/single?client=gtx&sl={Uri.EscapeDataString(sl)}&tl={Uri.EscapeDataString(tl)}&dt=t&dt=rm&dt=bd&q={Uri.EscapeDataString(chunk)}";
+            $"https://translate.googleapis.com/translate_a/single?client=gtx&sl={Uri.EscapeDataString(sl)}&tl={Uri.EscapeDataString(tl)}&dt=t&dt=rm&dt=bd";
 
-        using HttpResponseMessage res = await _http.GetAsync(url, ct).ConfigureAwait(false);
+        using var form = new FormUrlEncodedContent([new KeyValuePair<string, string>("q", chunk)]);
+        using HttpResponseMessage res = await _http.PostAsync(url, form, ct).ConfigureAwait(false);
         res.EnsureSuccessStatusCode();
 
         string json = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -225,7 +427,7 @@ internal sealed class KeylessTranslatorService : IDisposable
         }
 
         var textSb = new StringBuilder();
-        var romajiSb = new StringBuilder();
+        var romajiParts = new List<string>();
         foreach (JsonElement segment in root[0].EnumerateArray())
         {
             if (segment.ValueKind != JsonValueKind.Array)
@@ -251,7 +453,11 @@ internal sealed class KeylessTranslatorService : IDisposable
 
             if (!string.IsNullOrWhiteSpace(rm))
             {
-                romajiSb.Append(rm).Append(' ');
+                string cleanRm = rm.Trim();
+                if (!romajiParts.Contains(cleanRm, StringComparer.Ordinal))
+                {
+                    romajiParts.Add(cleanRm);
+                }
             }
         }
 
@@ -292,37 +498,104 @@ internal sealed class KeylessTranslatorService : IDisposable
             }
         }
 
-        string? romaji = romajiSb.Length > 0 ? romajiSb.ToString().Trim() : null;
+        string? romaji = romajiParts.Count > 0 ? string.Join(" ", romajiParts) : null;
         return (translated, romaji, vocab);
     }
 
-    private async Task<string> TranslateViaMyMemoryAsync(string chunk, string sl, string tl, CancellationToken ct)
+    private async Task<string> TranslateViaGoogleClients5Async(string chunk, string sl, string tl, CancellationToken ct)
     {
-        string effectiveSl = sl == "auto" ? (tl == "en" ? "id" : "en") : sl;
-        string capped = chunk.Length > 480 ? chunk[..480] : chunk;
         string url =
-            $"https://api.mymemory.translated.net/get?q={Uri.EscapeDataString(capped)}&langpair={Uri.EscapeDataString(effectiveSl)}|{Uri.EscapeDataString(tl)}";
+            $"https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl={Uri.EscapeDataString(sl)}&tl={Uri.EscapeDataString(tl)}";
 
-        using HttpResponseMessage res = await _http.GetAsync(url, ct).ConfigureAwait(false);
+        using var form = new FormUrlEncodedContent([new KeyValuePair<string, string>("q", chunk)]);
+        using HttpResponseMessage res = await _http.PostAsync(url, form, ct).ConfigureAwait(false);
         res.EnsureSuccessStatusCode();
 
         string json = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         using JsonDocument doc = JsonDocument.Parse(json);
-        if (doc.RootElement.TryGetProperty("responseData", out JsonElement rd) &&
-            rd.TryGetProperty("translatedText", out JsonElement tt) &&
-            tt.ValueKind == JsonValueKind.String)
+        JsonElement root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() == 0)
         {
-            string? translated = tt.GetString();
-            if (!string.IsNullOrWhiteSpace(translated))
+            throw new InvalidOperationException("Unexpected clients5 response format.");
+        }
+
+        var sb = new StringBuilder();
+        foreach (JsonElement item in root.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String)
             {
-                return translated.Trim();
+                sb.Append(item.GetString());
+            }
+            else if (item.ValueKind == JsonValueKind.Array && item.GetArrayLength() > 0 && item[0].ValueKind == JsonValueKind.String)
+            {
+                sb.Append(item[0].GetString());
             }
         }
 
-        throw new InvalidOperationException("Gagal menerjemahkan teks. Periksa koneksi internet.");
+        string result = sb.ToString().Trim();
+        if (string.IsNullOrEmpty(result))
+        {
+            throw new InvalidOperationException("Empty clients5 translation returned.");
+        }
+
+        return result;
     }
 
-    private static IReadOnlyList<string> SplitIntoChunks(string text, int maxChunkLength)
+    private async Task<string> TranslateViaMyMemoryAsync(string chunk, string sl, string tl, CancellationToken ct)
+    {
+        string effectiveSl = sl == "auto" ? DetectLikelySourceLanguage(chunk, tl) : sl;
+        if (string.Equals(effectiveSl, tl, StringComparison.OrdinalIgnoreCase))
+        {
+            effectiveSl = string.Equals(tl, "en", StringComparison.OrdinalIgnoreCase) ? "id" : "en";
+        }
+
+        IReadOnlyList<string> subChunks = SplitIntoChunks(chunk, maxChunkLength: 450);
+        var combined = new StringBuilder();
+
+        foreach (string sub in subChunks)
+        {
+            ct.ThrowIfCancellationRequested();
+            string url =
+                $"https://api.mymemory.translated.net/get?q={Uri.EscapeDataString(sub)}&langpair={Uri.EscapeDataString(effectiveSl)}|{Uri.EscapeDataString(tl)}";
+
+            using HttpResponseMessage res = await _http.GetAsync(url, ct).ConfigureAwait(false);
+            res.EnsureSuccessStatusCode();
+
+            string json = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using JsonDocument doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("responseData", out JsonElement rd) ||
+                !rd.TryGetProperty("translatedText", out JsonElement tt) ||
+                tt.ValueKind != JsonValueKind.String)
+            {
+                throw new InvalidOperationException("Gagal menerjemahkan teks. Periksa koneksi internet.");
+            }
+
+            string? translated = tt.GetString()?.Trim();
+            if (string.IsNullOrWhiteSpace(translated) ||
+                translated.Contains("MYMEMORY WARNING", StringComparison.OrdinalIgnoreCase) ||
+                translated.Contains("PLEASE SELECT TWO DISTINCT LANGUAGES", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("Gagal menerjemahkan teks via layanan cadangan.");
+            }
+
+            if (combined.Length > 0)
+            {
+                combined.Append(' ');
+            }
+
+            combined.Append(translated);
+        }
+
+        string result = combined.ToString().Trim();
+        if (string.IsNullOrEmpty(result))
+        {
+            throw new InvalidOperationException("Gagal menerjemahkan teks. Periksa koneksi internet.");
+        }
+
+        return result;
+    }
+
+    internal static IReadOnlyList<string> SplitIntoChunks(string text, int maxChunkLength)
     {
         if (text.Length <= maxChunkLength)
         {
@@ -331,36 +604,117 @@ internal sealed class KeylessTranslatorService : IDisposable
 
         List<string> chunks = [];
         var current = new StringBuilder();
-        string[] lines = text.Split('\n');
-        foreach (string line in lines)
+        string[] paragraphs = text.Split(["\n\n"], StringSplitOptions.None);
+
+        foreach (string paragraph in paragraphs)
         {
-            if (current.Length + line.Length + 1 > maxChunkLength && current.Length > 0)
+            string trimmedPara = paragraph.Trim();
+            if (trimmedPara.Length == 0)
             {
-                chunks.Add(current.ToString().TrimEnd());
+                continue;
+            }
+
+            if (current.Length > 0 && current.Length + trimmedPara.Length + 2 <= maxChunkLength)
+            {
+                current.Append("\n\n").Append(trimmedPara);
+                continue;
+            }
+
+            if (current.Length > 0)
+            {
+                chunks.Add(current.ToString());
                 current.Clear();
             }
 
-            if (line.Length > maxChunkLength)
+            if (trimmedPara.Length <= maxChunkLength)
             {
-                for (int i = 0; i < line.Length; i += maxChunkLength)
-                {
-                    int len = Math.Min(maxChunkLength, line.Length - i);
-                    chunks.Add(line.Substring(i, len));
-                }
+                current.Append(trimmedPara);
+                continue;
             }
-            else
+
+            foreach (string slice in SplitParagraphCleanly(trimmedPara, maxChunkLength))
             {
-                current.AppendLine(line);
+                chunks.Add(slice);
             }
         }
 
         if (current.Length > 0)
         {
-            chunks.Add(current.ToString().TrimEnd());
+            chunks.Add(current.ToString());
         }
 
         return chunks;
     }
+
+    private static IEnumerable<string> SplitParagraphCleanly(string paragraph, int maxChunkLength)
+    {
+        int start = 0;
+        while (start < paragraph.Length)
+        {
+            int remaining = paragraph.Length - start;
+            if (remaining <= maxChunkLength)
+            {
+                yield return paragraph[start..].Trim();
+                yield break;
+            }
+
+            int end = start + maxChunkLength;
+            int splitAt = -1;
+
+            // Prefer newline boundary, then sentence punctuation, then space
+            int minPreferred = start + (maxChunkLength / 2);
+            int nl = paragraph.LastIndexOf('\n', end - 1, end - minPreferred);
+            if (nl >= minPreferred)
+            {
+                splitAt = nl + 1;
+            }
+            else
+            {
+                for (int i = end - 1; i >= minPreferred; i--)
+                {
+                    char c = paragraph[i];
+                    if (c is '。' or '！' or '？' or '.' or '!' or '?')
+                    {
+                        if (c is '.' or '!' or '?' && i + 1 < paragraph.Length && !char.IsWhiteSpace(paragraph[i + 1]))
+                        {
+                            continue;
+                        }
+
+                        splitAt = i + 1;
+                        break;
+                    }
+                }
+            }
+
+            if (splitAt < 0)
+            {
+                int sp = paragraph.LastIndexOf(' ', end - 1, end - start);
+                if (sp > start)
+                {
+                    splitAt = sp + 1;
+                }
+                else
+                {
+                    splitAt = end;
+                }
+            }
+
+            string piece = paragraph[start..splitAt].Trim();
+            if (!string.IsNullOrEmpty(piece))
+            {
+                yield return piece;
+            }
+
+            start = splitAt;
+            while (start < paragraph.Length && char.IsWhiteSpace(paragraph[start]))
+            {
+                start++;
+            }
+        }
+    }
+
+    [GeneratedRegex(@"^(?:auto|[a-z]{2}(?:-[A-Za-z]{2,6})?|[a-z]{3})$")]
+    private static partial Regex IsoCodeRegex();
 
     public void Dispose()
     {

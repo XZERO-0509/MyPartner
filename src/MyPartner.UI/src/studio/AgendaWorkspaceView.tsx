@@ -10,13 +10,16 @@ import {
   Trash2,
 } from 'lucide-react';
 import { hostBridge } from '../bridge/hostBridge';
-import type { AiStudioTheme, CalendarEvent, ChecklistItem } from '../bridge/types';
+import type { AiStudioTheme, AppLanguage, CalendarEvent, ChecklistItem } from '../bridge/types';
+import { getLocaleForLanguage } from '../i18n/translations';
+import { wt } from '../i18n/workspaceTranslations';
 
 export interface AgendaWorkspaceViewProps {
+  language?: AppLanguage;
   surfaceTheme: AiStudioTheme;
 }
 
-export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) {
+export function AgendaWorkspaceView({ language = 'en', surfaceTheme }: AgendaWorkspaceViewProps) {
   const isLight = surfaceTheme === 'light';
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [tasks, setTasks] = useState<ChecklistItem[]>([]);
@@ -64,7 +67,7 @@ export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) 
     });
     if (res.ok) {
       setTitle('');
-      setStatusMsg(`Agenda "${clean}" ditambahkan.`);
+      setStatusMsg(wt(language, 'ws.agenda.eventAdded', { title: clean }));
       await loadData();
     }
   };
@@ -77,7 +80,7 @@ export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) 
   const handleImportIcs = async () => {
     const res = await hostBridge.send('calendar:importIcs', {});
     if (res.ok && res.data && !res.data.cancelled) {
-      setStatusMsg(`${res.data.importedCount} agenda berhasil diimpor dari file .ics.`);
+      setStatusMsg(wt(language, 'ws.agenda.icsImported', { count: res.data.importedCount }));
       await loadData();
     }
   };
@@ -97,7 +100,7 @@ export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) 
           recurrence: cand.recurrence,
         });
       }
-      setStatusMsg(`${candidates.length} jadwal terdeteksi & ditambahkan dari dokumen.`);
+      setStatusMsg(wt(language, 'ws.agenda.docScanned', { count: candidates.length }));
       await loadData();
     }
   };
@@ -135,7 +138,7 @@ export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) 
       <div className="studio-card rounded-[20px] p-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Calendar className="h-4 w-4 text-sky-400" />
-          <span className="text-xs font-semibold">Agenda &amp; Daftar Tugas</span>
+          <span className="text-xs font-semibold">{wt(language, 'ws.agenda.title')}</span>
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -147,7 +150,7 @@ export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) 
             }`}
           >
             <FileUp className="h-3.5 w-3.5 text-sky-400" />
-            <span>Import .ics</span>
+            <span>{wt(language, 'ws.agenda.importIcs')}</span>
           </button>
           <button
             type="button"
@@ -157,7 +160,7 @@ export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) 
             }`}
           >
             <ScanText className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Scan Jadwal</span>
+            <span>{wt(language, 'ws.agenda.scanDoc')}</span>
           </button>
         </div>
       </div>
@@ -175,17 +178,17 @@ export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) 
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="text"
-              aria-label="Judul agenda baru"
+              aria-label={wt(language, 'ws.agenda.eventTitleAria')}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Tambah agenda atau kelas baru..."
+              placeholder={wt(language, 'ws.agenda.eventPlaceholder')}
               className={`flex-1 min-w-[160px] rounded-xl border px-3 py-1.5 text-xs ${
                 isLight ? 'border-black/10 bg-white/75 text-zinc-900' : 'border-white/15 bg-black/25 text-white'
               }`}
             />
             <input
               type="datetime-local"
-              aria-label="Waktu mulai agenda"
+              aria-label={wt(language, 'ws.agenda.startTimeAria')}
               value={startAt}
               onChange={(e) => setStartAt(e.target.value)}
               className={`rounded-xl border px-2.5 py-1.5 text-xs ${
@@ -198,13 +201,13 @@ export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) 
               className="inline-flex items-center gap-1 rounded-xl bg-[#0A84FF] px-3 py-1.5 text-xs font-medium text-white"
             >
               <CalendarPlus className="h-3.5 w-3.5" />
-              <span>Tambah</span>
+              <span>{wt(language, 'ws.agenda.addBtn')}</span>
             </button>
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto studio-scroll space-y-1.5 pr-1">
             {events.length === 0 ? (
-              <p className="text-xs opacity-65 p-3">Belum ada agenda tersimpan.</p>
+              <p className="text-xs opacity-65 p-3">{wt(language, 'ws.agenda.eventsEmpty')}</p>
             ) : (
               events.map((ev) => (
                 <div
@@ -214,7 +217,7 @@ export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) 
                   <div className="min-w-0">
                     <div className="text-xs font-semibold truncate">{ev.title}</div>
                     <div className="text-[10.5px] opacity-70">
-                      {new Date(ev.startAt).toLocaleString('id-ID', {
+                      {new Date(ev.startAt).toLocaleString(getLocaleForLanguage(language), {
                         weekday: 'short',
                         day: 'numeric',
                         month: 'short',
@@ -226,7 +229,7 @@ export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) 
                   </div>
                   <button
                     type="button"
-                    aria-label={`Hapus agenda ${ev.title}`}
+                    aria-label={`${wt(language, 'ws.agenda.deleteEventAria')} ${ev.title}`}
                     onClick={() => void handleDeleteEvent(ev.id)}
                     className="rounded-full p-1 opacity-65 hover:opacity-100 hover:text-rose-400"
                   >
@@ -242,13 +245,13 @@ export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) 
         <section className="studio-card md:col-span-5 rounded-[20px] p-3 flex flex-col min-h-0 gap-2.5">
           <div className="flex items-center gap-1.5 text-xs font-semibold">
             <ListChecks className="h-4 w-4 text-emerald-400" />
-            <span>Checklist Tugas ({tasks.length})</span>
+            <span>{wt(language, 'ws.agenda.checklistTitle', { count: tasks.length })}</span>
           </div>
 
           <div className="flex items-center gap-1.5">
             <input
               type="text"
-              aria-label="Tambah tugas baru"
+              aria-label={wt(language, 'ws.agenda.taskAria')}
               value={taskInput}
               onChange={(e) => setTaskInput(e.target.value)}
               onKeyDown={(e) => {
@@ -256,7 +259,7 @@ export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) 
                   void handleAddTask();
                 }
               }}
-              placeholder="Tambah tugas..."
+              placeholder={wt(language, 'ws.agenda.taskPlaceholder')}
               className={`flex-1 rounded-xl border px-3 py-1.5 text-xs ${
                 isLight ? 'border-black/10 bg-white/75 text-zinc-900' : 'border-white/15 bg-black/25 text-white'
               }`}
@@ -272,7 +275,7 @@ export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) 
 
           <div className="flex-1 min-h-0 overflow-y-auto studio-scroll space-y-1.5 pr-1">
             {tasks.length === 0 ? (
-              <p className="text-xs opacity-65 p-2">Belum ada tugas di checklist.</p>
+              <p className="text-xs opacity-65 p-2">{wt(language, 'ws.agenda.tasksEmpty')}</p>
             ) : (
               tasks.map((task) => (
                 <div
@@ -295,7 +298,7 @@ export function AgendaWorkspaceView({ surfaceTheme }: AgendaWorkspaceViewProps) 
                   </button>
                   <button
                     type="button"
-                    aria-label={`Hapus tugas ${task.text}`}
+                    aria-label={`${wt(language, 'ws.agenda.deleteTaskAria')} ${task.text}`}
                     onClick={() => void handleDeleteTask(task.id)}
                     className="rounded-full p-1 opacity-60 hover:opacity-100 hover:text-rose-400"
                   >

@@ -12,12 +12,14 @@ import {
   X,
 } from 'lucide-react';
 import { hostBridge } from '../bridge/hostBridge';
-import type { AiSnipCaptureResult, AiStudioTheme, AiTranslateTone } from '../bridge/types';
+import type { AiSnipCaptureResult, AiStudioTheme, AiTranslateTone, AppLanguage } from '../bridge/types';
 import { SafeMarkdownView } from '../components/ai/SafeMarkdownView';
 import { WorldLanguagePicker } from '../components/ai/WorldLanguagePicker';
 import { TRANSLATE_TONES } from '../i18n/aiLanguages';
+import { wt } from '../i18n/workspaceTranslations';
 
 export interface TranslatorStudioViewProps {
+  language?: AppLanguage;
   surfaceTheme: AiStudioTheme;
   defaultTargetLanguage: string;
   defaultTone: AiTranslateTone;
@@ -26,6 +28,7 @@ export interface TranslatorStudioViewProps {
 }
 
 export function TranslatorStudioView({
+  language = 'en',
   surfaceTheme,
   defaultTargetLanguage,
   defaultTone,
@@ -68,12 +71,12 @@ export function TranslatorStudioView({
         activeReqIdRef.current = null;
         setStreamingReqId(null);
         if ((d.errorCode || d.errorMessage) && d.errorCode !== 'cancelled') {
-          setTranslateError(d.errorMessage || 'Gagal menerjemahkan.');
+          setTranslateError(d.errorMessage || wt(language, 'ws.tr.failedError'));
         }
       }
     });
     return () => unsub();
-  }, []);
+  }, [language]);
 
   const handleSwap = () => {
     if (sourceLang === 'Auto-Detect') {
@@ -105,7 +108,7 @@ export function TranslatorStudioView({
     try {
       const res = await hostBridge.send('ai:translate', {
         requestId: reqId,
-        text: text || 'Transcribe all text from this screenshot and translate cleanly.',
+        text: text || '',
         snipId: snip?.snipId ?? null,
         sourceLanguage: sourceLang,
         targetLanguage: targetLang,
@@ -116,12 +119,12 @@ export function TranslatorStudioView({
       if (!res.ok) {
         activeReqIdRef.current = null;
         setStreamingReqId(null);
-        setTranslateError(res.errorMessage || 'Gagal menerjemahkan.');
+        setTranslateError(res.errorMessage || wt(language, 'ws.tr.failedError'));
       }
     } catch (err) {
       activeReqIdRef.current = null;
       setStreamingReqId(null);
-      setTranslateError(err instanceof Error ? err.message : 'Koneksi ke Host AI gagal.');
+      setTranslateError(err instanceof Error ? err.message : wt(language, 'ws.tr.hostError'));
     }
   };
 
@@ -181,7 +184,7 @@ export function TranslatorStudioView({
                 : 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200'
             }`}
           >
-            Instant · Tanpa API Key
+            {wt(language, 'ws.tr.instantBadge')}
           </span>
 
           <select
@@ -216,7 +219,7 @@ export function TranslatorStudioView({
             }`}
           >
             <BookOpen className="h-3.5 w-3.5" />
-            <span>Nuance &amp; Vocab</span>
+            <span>{wt(language, 'ws.tr.nuanceVocab')}</span>
           </button>
 
           <button
@@ -229,7 +232,7 @@ export function TranslatorStudioView({
             }`}
           >
             <Camera className="h-3.5 w-3.5 text-sky-500" />
-            <span>Snip Text</span>
+            <span>{wt(language, 'ws.tr.snipText')}</span>
           </button>
 
           {streamingReqId ? (
@@ -243,7 +246,7 @@ export function TranslatorStudioView({
               className="inline-flex items-center gap-1 rounded-full bg-rose-500/25 px-3 py-1.5 text-xs font-medium text-rose-500"
             >
               <Square className="h-3.5 w-3.5" />
-              <span>Stop</span>
+              <span>{wt(language, 'ws.tr.stop')}</span>
             </button>
           ) : (
             <button
@@ -252,7 +255,7 @@ export function TranslatorStudioView({
               className="inline-flex items-center gap-1 rounded-full bg-[#0A84FF] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1b8eff]"
             >
               <Languages className="h-3.5 w-3.5" />
-              <span>Translate</span>
+              <span>{wt(language, 'ws.tr.translate')}</span>
             </button>
           )}
         </div>
@@ -262,8 +265,8 @@ export function TranslatorStudioView({
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-3">
         <div className="studio-card rounded-[20px] p-3 flex flex-col min-h-0">
           <div className={`flex items-center justify-between text-[11px] pb-2 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
-            <span>Source ({sourceLang})</span>
-            <span>{sourceText.length} chars</span>
+            <span>{wt(language, 'ws.tr.sourceLabel', { lang: sourceLang })}</span>
+            <span>{wt(language, 'ws.tr.charsCount', { count: sourceText.length })}</span>
           </div>
           {snip?.previewDataUrl && (
             <div className={`mb-2 flex items-center justify-between rounded-lg border p-1.5 ${isLight ? 'border-black/10 bg-white/50' : 'border-white/10 bg-white/[0.04]'}`}>
@@ -277,7 +280,7 @@ export function TranslatorStudioView({
                 onClick={() => setSnip(null)}
                 className="text-[11px] opacity-70 hover:opacity-100 px-2"
               >
-                Clear image
+                {wt(language, 'ws.tr.clearImage')}
               </button>
             </div>
           )}
@@ -290,7 +293,7 @@ export function TranslatorStudioView({
                 void handleTranslate();
               }
             }}
-            placeholder="Paste Japanese, English, Indonesian, or any world language..."
+            placeholder={wt(language, 'ws.tr.sourcePlaceholder')}
             className={`flex-1 resize-none rounded-xl border p-3 text-xs leading-relaxed focus:border-sky-400/60 focus:outline-none studio-scroll ${
               isLight
                 ? 'border-black/10 bg-white/55 text-zinc-900 placeholder:text-zinc-500'
@@ -301,7 +304,7 @@ export function TranslatorStudioView({
 
         <div className="studio-card rounded-[20px] p-3 flex flex-col min-h-0">
           <div className={`flex items-center justify-between text-[11px] pb-2 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
-            <span>Target ({targetLang})</span>
+            <span>{wt(language, 'ws.tr.targetLabel', { lang: targetLang })}</span>
             <div className="flex items-center gap-2">
               {translatedText.trim() && (
                 <>
@@ -311,15 +314,15 @@ export function TranslatorStudioView({
                     className="inline-flex items-center gap-1 hover:opacity-100"
                   >
                     {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-                    <span>{copied ? 'Copied' : 'Copy'}</span>
+                    <span>{copied ? wt(language, 'ws.tr.copied') : wt(language, 'ws.tr.copy')}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => onSendToDocument(`Translation (${targetLang})`, translatedText)}
+                    onClick={() => onSendToDocument(wt(language, 'ws.tr.docTitle', { lang: targetLang }), translatedText)}
                     className={`inline-flex items-center gap-1 ${isLight ? 'text-sky-700 hover:text-sky-900' : 'text-sky-300 hover:text-sky-200'}`}
                   >
                     <FileOutput className="h-3 w-3" />
-                    <span>To Document Studio</span>
+                    <span>{wt(language, 'ws.tr.toDocuments')}</span>
                   </button>
                 </>
               )}
@@ -360,11 +363,11 @@ export function TranslatorStudioView({
               <SafeMarkdownView surfaceTheme={surfaceTheme} content={translatedText} />
             ) : streamingReqId ? (
               <p className={`text-xs animate-pulse ${isLight ? 'text-sky-700' : 'text-sky-300'}`}>
-                Menerjemahkan...
+                {wt(language, 'ws.tr.translating')}
               </p>
             ) : (
               <p className={`text-xs ${isLight ? 'text-zinc-500' : 'text-zinc-500'}`}>
-                Translated output and optional vocabulary/kanji breakdown appear here.
+                {wt(language, 'ws.tr.targetPlaceholder')}
               </p>
             )}
           </div>

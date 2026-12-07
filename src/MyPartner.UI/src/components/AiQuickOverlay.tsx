@@ -125,9 +125,7 @@ export function AiQuickOverlay({ onClose }: AiQuickOverlayProps) {
       try {
         const res = await hostBridge.send('ai:translate', {
           requestId: reqId,
-          text:
-            effectivePrompt ||
-            'Translate all visible text in this captured image cleanly.',
+          text: effectivePrompt || '',
           snipId: effectiveSnipId,
           sourceLanguage: sourceLang,
           targetLanguage: targetLang,

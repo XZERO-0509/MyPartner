@@ -1,7 +1,9 @@
 import { Moon, SlidersHorizontal, Sun, X } from 'lucide-react';
-import type { AiStudioBackdrop, AiStudioTheme } from '../bridge/types';
+import type { AiStudioBackdrop, AiStudioTheme, AppLanguage } from '../bridge/types';
+import { wt } from '../i18n/workspaceTranslations';
 
 export interface GlassAppearancePopoverProps {
+  language?: AppLanguage;
   theme: AiStudioTheme;
   windowOpacityPercent: number;
   textOpacityPercent: number;
@@ -22,6 +24,7 @@ export interface GlassAppearancePopoverProps {
 }
 
 export function GlassAppearancePopover({
+  language = 'en',
   theme,
   windowOpacityPercent,
   textOpacityPercent,
@@ -43,11 +46,11 @@ export function GlassAppearancePopover({
       <div className="flex items-center justify-between">
         <div className="inline-flex items-center gap-1.5 font-semibold text-white">
           <SlidersHorizontal className="h-3.5 w-3.5 text-sky-400" />
-          <span>Glass &amp; Opacity</span>
+          <span>{wt(language, 'ws.glass.title')}</span>
         </div>
         <button
           type="button"
-          aria-label="Close glass settings"
+          aria-label={wt(language, 'ws.glass.closeAria')}
           onClick={onClose}
           className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
         >
@@ -67,7 +70,7 @@ export function GlassAppearancePopover({
           }`}
         >
           <Sun className="h-3.5 w-3.5" />
-          <span>Light Glass</span>
+          <span>{wt(language, 'ws.glass.lightGlass')}</span>
         </button>
         <button
           type="button"
@@ -79,14 +82,14 @@ export function GlassAppearancePopover({
           }`}
         >
           <Moon className="h-3.5 w-3.5" />
-          <span>Dark Glass</span>
+          <span>{wt(language, 'ws.glass.darkGlass')}</span>
         </button>
       </div>
 
       {/* Window Background Opacity (0..100%) */}
       <div className="space-y-1">
         <div className="flex items-center justify-between text-[11px] text-zinc-300">
-          <span>Window Background</span>
+          <span>{wt(language, 'ws.glass.windowBg')}</span>
           <span className="tabular-nums text-sky-300">{windowOpacityPercent}%</span>
         </div>
         <input
@@ -104,7 +107,7 @@ export function GlassAppearancePopover({
       {/* Text & Content Opacity (15..100%) */}
       <div className="space-y-1">
         <div className="flex items-center justify-between text-[11px] text-zinc-300">
-          <span>Text &amp; UI Opacity</span>
+          <span>{wt(language, 'ws.glass.textOpacity')}</span>
           <span className="tabular-nums text-sky-300">{textOpacityPercent}%</span>
         </div>
         <input
@@ -121,14 +124,14 @@ export function GlassAppearancePopover({
 
       {/* Glass Material / Texture */}
       <div className="space-y-1.5 pt-1 border-t border-white/10">
-        <div className="text-[11px] text-zinc-400">Glass Material &amp; Texture</div>
+        <div className="text-[11px] text-zinc-400">{wt(language, 'ws.glass.materialHeading')}</div>
         <div className="grid grid-cols-2 gap-1">
           {(
             [
-              { id: 'clear', label: 'Clear' },
-              { id: 'bubble', label: 'Bubble' },
-              { id: 'acrylic', label: 'Acrylic' },
-              { id: 'mica', label: 'Mica' },
+              { id: 'clear', label: wt(language, 'ws.glass.clear') },
+              { id: 'bubble', label: wt(language, 'ws.glass.bubble') },
+              { id: 'acrylic', label: wt(language, 'ws.glass.acrylic') },
+              { id: 'mica', label: wt(language, 'ws.glass.mica') },
             ] as const
           ).map((mat) => (
             <button
@@ -149,7 +152,7 @@ export function GlassAppearancePopover({
 
       {/* Quick Presets */}
       <div className="space-y-1.5 pt-1 border-t border-white/10">
-        <div className="text-[11px] text-zinc-400">Quick Presets</div>
+        <div className="text-[11px] text-zinc-400">{wt(language, 'ws.glass.presetsHeading')}</div>
         <div className="grid grid-cols-2 gap-1">
           <button
             type="button"
@@ -160,7 +163,7 @@ export function GlassAppearancePopover({
                 : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10'
             }`}
           >
-            Bubble Glass
+            {wt(language, 'ws.glass.presetBubble')}
           </button>
           <button
             type="button"
@@ -171,21 +174,21 @@ export function GlassAppearancePopover({
                 : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10'
             }`}
           >
-            Stealth
+            {wt(language, 'ws.glass.presetStealth')}
           </button>
           <button
             type="button"
             onClick={() => onApplyPreset(34, 96, 'clear', false, 'light')}
             className="rounded-lg border border-white/10 bg-white/[0.04] px-1.5 py-1.5 text-[10.5px] font-medium text-zinc-300 hover:bg-white/10"
           >
-            Vision Clear
+            {wt(language, 'ws.glass.presetVision')}
           </button>
           <button
             type="button"
             onClick={() => onApplyPreset(26, 92, 'clear', false, 'dark')}
             className="rounded-lg border border-white/10 bg-white/[0.04] px-1.5 py-1.5 text-[10.5px] font-medium text-zinc-300 hover:bg-white/10"
           >
-            Smoked Dark
+            {wt(language, 'ws.glass.presetSmoked')}
           </button>
         </div>
       </div>

@@ -15,6 +15,7 @@ import {
 import { WeatherConditionIcon } from '../../studio/WeatherWorkspaceView';
 import { hostBridge } from '../../bridge/hostBridge';
 import { useI18n } from '../../i18n/translations';
+import { translateWeatherCondition, wt } from '../../i18n/workspaceTranslations';
 import { islandStore, useIslandStore } from '../../state/islandStore';
 import { hexToRgba } from '../../utils/colorExtract';
 import { formatClockSeconds, formatCountdownShort } from '../../utils/formatters';
@@ -44,6 +45,7 @@ export function LiveTab() {
   const lyricsEnabled = useIslandStore((s) => s.settings.lyricsEnabled);
   const weather = useIslandStore((s) => s.weather);
   const weatherUnit = useIslandStore((s) => s.settings.weatherUnit);
+  const language = useIslandStore((s) => s.settings.language);
   const setActiveTab = useIslandStore((s) => s.setActiveTab);
 
   const [showLyrics, setShowLyrics] = useState(false);
@@ -334,11 +336,11 @@ export function LiveTab() {
           <div className="min-w-0">
             <div className="text-[12px] font-semibold text-white truncate tabular-nums">
               {weather
-                ? `${Math.round(weatherUnit === 'F' ? weather.temperatureC * 1.8 + 32 : weather.temperatureC)}°${weatherUnit} · ${weather.conditionLabel}`
-                : 'Cuaca Live'}
+                ? `${Math.round(weatherUnit === 'F' ? weather.temperatureC * 1.8 + 32 : weather.temperatureC)}°${weatherUnit} · ${translateWeatherCondition(language, weather.conditionKind, weather.isDay, weather.conditionLabel)}`
+                : wt(language, 'ws.weather.liveChip')}
             </div>
             <div className="text-[10px] text-white/55 truncate">
-              {weather?.location.city ?? 'Klik untuk buka dashboard cuaca'}
+              {weather?.location.city ?? wt(language, 'ws.weather.openDashboardHint')}
             </div>
           </div>
         </button>

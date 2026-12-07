@@ -20,6 +20,7 @@ import type {
 import { WorldLanguagePicker } from '../../components/ai/WorldLanguagePicker';
 import { TRANSLATE_TONES } from '../../i18n/aiLanguages';
 import { t } from '../../i18n/translations';
+import { wt } from '../../i18n/workspaceTranslations';
 import { SectionHeader, SettingCard, SliderRow, ToggleRow } from '../components/SettingControls';
 
 export interface AiSettingsSectionProps {
@@ -74,8 +75,8 @@ export function AiSettingsSection({
       if (res.ok && res.data) {
         setStatusBanner(
           loc
-            ? `Lokasi cuaca diatur ke ${res.data.location.city}.`
-            : `Lokasi cuaca otomatis terdeteksi: ${res.data.location.city}.`,
+            ? wt(settings.language, 'ws.settings.locCustomSet', { city: res.data.location.city })
+            : wt(settings.language, 'ws.settings.locAutoSet', { city: res.data.location.city }),
         );
       }
     } catch {
@@ -112,20 +113,20 @@ export function AiSettingsSection({
 
       {/* Weather & Location Settings */}
       <SettingCard
-        title="Cuaca & Lokasi (Gratis Tanpa API Key)"
-        description="Data prakiraan per jam, 7 hari, kualitas udara AQI, UV, angin, dan animasi cuaca via Open-Meteo."
+        title={wt(settings.language, 'ws.settings.weatherCardTitle')}
+        description={wt(settings.language, 'ws.settings.weatherCardDesc')}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-sm font-medium text-zinc-100 flex items-center gap-1.5">
               <CloudSun className="h-4 w-4 text-sky-400" />
-              <span>Satuan Suhu</span>
+              <span>{wt(settings.language, 'ws.settings.tempUnit')}</span>
             </div>
             <div className="text-xs text-zinc-400">
-              Lokasi saat ini:{' '}
+              {wt(settings.language, 'ws.settings.currentLocLabel')}{' '}
               {settings.weatherLocationMode === 'custom' && settings.weatherCustomCity
-                ? `${settings.weatherCustomCity} (Manual)`
-                : 'Deteksi Otomatis'}
+                ? `${settings.weatherCustomCity} (${wt(settings.language, 'ws.settings.manualTag')})`
+                : wt(settings.language, 'ws.settings.autoDetected')}
             </div>
           </div>
           <div className="flex items-center gap-1.5">
@@ -149,20 +150,28 @@ export function AiSettingsSection({
               className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/10"
             >
               <LocateFixed className="h-3.5 w-3.5 text-sky-400" />
-              <span>Auto Lokasi</span>
+              <span>{wt(settings.language, 'ws.settings.autoLocationBtn')}</span>
             </button>
           </div>
         </div>
+
+        <ToggleRow
+          id="setting-weather-idle-pill"
+          label={t(settings.language, 'appearance.idleShowWeather')}
+          description={t(settings.language, 'appearance.idleShowWeatherDesc')}
+          checked={settings.idleShowWeather}
+          onChange={(val) => onUpdate('idleShowWeather', val)}
+        />
 
         <div className="relative pt-2 border-t border-white/10">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500" />
             <input
               type="text"
-              aria-label="Cari kota cuaca di Settings"
+              aria-label={wt(settings.language, 'ws.settings.searchCityAria')}
               value={cityQuery}
               onChange={(e) => void handleSearchCity(e.target.value)}
-              placeholder="Ganti kota cuaca secara manual..."
+              placeholder={wt(settings.language, 'ws.settings.searchCityPlaceholder')}
               className="w-full rounded-xl border border-white/10 bg-zinc-950 pl-8 pr-3 py-1.5 text-xs text-zinc-100 focus:border-sky-400 focus:outline-none"
             />
           </div>
@@ -188,12 +197,14 @@ export function AiSettingsSection({
       </SettingCard>
 
       {/* Instant Keyless Translator & Glass Appearance */}
-      <SettingCard title="Instant Translator & MP Workspace Glass">
+      <SettingCard title={wt(settings.language, 'ws.settings.translatorGlassTitle')}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="text-sm font-medium text-zinc-100">Default Target Language &amp; Tone</div>
+            <div className="text-sm font-medium text-zinc-100">
+              {wt(settings.language, 'ws.settings.defaultLangTone')}
+            </div>
             <div className="text-xs text-zinc-400">
-              Terjemahan gratis tanpa API key · Select-to-Translate ({settings.hotkeySelectTranslate}).
+              {wt(settings.language, 'ws.settings.defaultLangToneDesc', { hotkey: settings.hotkeySelectTranslate })}
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -219,14 +230,18 @@ export function AiSettingsSection({
 
         <div className="flex items-center justify-between pt-2 border-t border-white/10">
           <div>
-            <div className="text-sm font-medium text-zinc-100">MP Workspace Glass Surface Theme</div>
-            <div className="text-xs text-zinc-400">Luminous VisionOS bright glass (Light) or sleek dark glass (Dark).</div>
+            <div className="text-sm font-medium text-zinc-100">
+              {wt(settings.language, 'ws.settings.surfaceTheme')}
+            </div>
+            <div className="text-xs text-zinc-400">
+              {wt(settings.language, 'ws.settings.surfaceThemeDesc')}
+            </div>
           </div>
           <div className="flex gap-1.5">
             {(
               [
-                { id: 'light', label: 'Light', Icon: Sun },
-                { id: 'dark', label: 'Dark', Icon: Moon },
+                { id: 'light', label: wt(settings.language, 'ws.theme.light'), Icon: Sun },
+                { id: 'dark', label: wt(settings.language, 'ws.theme.dark'), Icon: Moon },
               ] as const
             ).map(({ id, label, Icon }) => (
               <button
@@ -248,8 +263,12 @@ export function AiSettingsSection({
 
         <div className="flex items-center justify-between pt-2 border-t border-white/10">
           <div>
-            <div className="text-sm font-medium text-zinc-100">MP Workspace Glass Texture</div>
-            <div className="text-xs text-zinc-400">Floating clear glass, frosted liquid Bubble texture, Acrylic, or Mica.</div>
+            <div className="text-sm font-medium text-zinc-100">
+              {wt(settings.language, 'ws.settings.glassTexture')}
+            </div>
+            <div className="text-xs text-zinc-400">
+              {wt(settings.language, 'ws.settings.glassTextureDesc')}
+            </div>
           </div>
           <div className="flex gap-1.5">
             {(['clear', 'bubble', 'acrylic', 'mica'] as const).map((mat) => (
@@ -263,7 +282,7 @@ export function AiSettingsSection({
                     : 'border-white/10 bg-zinc-950 text-zinc-300'
                 }`}
               >
-                {mat}
+                {wt(settings.language, `ws.glass.${mat}`)}
               </button>
             ))}
           </div>
@@ -271,7 +290,7 @@ export function AiSettingsSection({
 
         <SliderRow
           id="ai-studio-opacity"
-          label="MP Workspace Window Background Opacity"
+          label={wt(settings.language, 'ws.settings.windowOpacity')}
           value={settings.aiStudioOpacityPercent}
           min={0}
           max={100}
@@ -282,7 +301,7 @@ export function AiSettingsSection({
 
         <SliderRow
           id="ai-studio-text-opacity"
-          label="MP Workspace Text / Content Opacity"
+          label={wt(settings.language, 'ws.settings.textOpacity')}
           value={settings.aiStudioTextOpacityPercent}
           min={15}
           max={100}
@@ -293,8 +312,8 @@ export function AiSettingsSection({
 
         <ToggleRow
           id="ai-studio-stealth"
-          label="Start MP Workspace in Stealth Mode"
-          description="Ultra-low glass & soft text opacity for subtle background reading."
+          label={wt(settings.language, 'ws.settings.startStealth')}
+          description={wt(settings.language, 'ws.settings.startStealthDesc')}
           checked={settings.aiStudioStealthMode}
           onChange={(val) => onUpdate('aiStudioStealthMode', val)}
         />

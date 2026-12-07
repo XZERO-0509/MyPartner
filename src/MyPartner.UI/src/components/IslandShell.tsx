@@ -14,6 +14,8 @@ import {
 } from './shared/IslandPrimitives';
 import { SplitBubble } from './SplitBubble';
 import { TransientToast } from './TransientToast';
+import { WeatherConditionIcon } from '../studio/WeatherWorkspaceView';
+import { translateWeatherCondition } from '../i18n/workspaceTranslations';
 
 export interface SpringTransitionConfig {
   type: 'spring';
@@ -89,6 +91,7 @@ export function IslandShell() {
   const mediaLyrics = useIslandStore((s) => s.mediaLyrics);
   const privacy = useIslandStore((s) => s.privacy);
   const systemPulse = useIslandStore((s) => s.systemPulse);
+  const weather = useIslandStore((s) => s.weather);
   const privacyMode = useIslandStore((s) => s.privacyMode);
 
   const onMouseEnterPill = useIslandStore((s) => s.onMouseEnterPill);
@@ -211,10 +214,19 @@ export function IslandShell() {
 
     // Idle mode
     const idleMode = settings.idleDisplay;
+    const showIdleWeather = settings.idleShowWeather;
+    const idleTempLabel = weather
+      ? `${Math.round(
+          settings.weatherUnit === 'F'
+            ? weather.temperatureC * 1.8 + 32
+            : weather.temperatureC,
+        )}°${settings.weatherUnit}`
+      : '--°';
+
     return (
       <div
         className={`flex items-center justify-center gap-2 px-3 h-[32px] ${
-          idleMode === 'minimal' ? 'min-w-[126px]' : 'min-w-[138px]'
+          idleMode === 'minimal' && !showIdleWeather ? 'min-w-[126px]' : 'min-w-[138px]'
         }`}
       >
         {idleMode !== 'minimal' && (
@@ -226,6 +238,24 @@ export function IslandShell() {
           <span className="inline-flex items-center gap-1.5 text-[10.5px] text-white/55 tabular-nums">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
             {systemPulse && <span>{Math.round(systemPulse.cpuPercent)}%</span>}
+          </span>
+        )}
+        {showIdleWeather && (
+          <span
+            data-testid="idle-weather-pill"
+            title={
+              weather
+                ? `${weather.location.city} · ${translateWeatherCondition(settings.language, weather.conditionKind, weather.isDay, weather.conditionLabel)}`
+                : undefined
+            }
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-white/85 tabular-nums whitespace-nowrap"
+          >
+            <WeatherConditionIcon
+              kind={weather?.conditionKind ?? 'partlyCloudy'}
+              isDay={weather?.isDay ?? true}
+              className="h-3.5 w-3.5 shrink-0"
+            />
+            <span>{idleTempLabel}</span>
           </span>
         )}
         <PrivacyDots privacy={privacy} size="sm" />

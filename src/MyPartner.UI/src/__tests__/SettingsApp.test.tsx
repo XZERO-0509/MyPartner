@@ -157,6 +157,14 @@ describe('SettingsApp & 5 Settings Sections', () => {
       value: 'clockPulse',
     });
 
+    fireEvent.click(screen.getByLabelText(/show weather & temp when idle/i));
+    expect(hostBridge.send).toHaveBeenCalledWith('data:crud', {
+      entity: 'settings',
+      action: 'set',
+      key: 'idleShowWeather',
+      value: true,
+    });
+
     fireEvent.click(screen.getByRole('button', { name: /snappy/i }));
     expect(hostBridge.send).toHaveBeenCalledWith('data:crud', {
       entity: 'settings',
