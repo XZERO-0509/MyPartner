@@ -500,6 +500,26 @@ internal sealed class AiOrchestratorService : IAiHostService, IDisposable
 
             (string cleanContent, IReadOnlyList<AiProposedAction> proposedActions) = AiActionBlockParser.ExtractActions(fullText.ToString());
 
+            if (string.IsNullOrWhiteSpace(cleanContent) && proposedActions.Count == 0)
+            {
+                PushStreamEvent(
+                    targetWindow,
+                    new AiStreamDeltaEvent(
+                        request.RequestId,
+                        request.SessionId,
+                        DeltaText: string.Empty,
+                        Done: true,
+                        Citations: finalCitations,
+                        ProposedActions: [],
+                        UsedProvider: usedProvider,
+                        UsedModel: usedModel,
+                        IsOfflineFallback: isOfflineFallback,
+                        WebSearchDegraded: webSearchDegraded,
+                        ErrorCode: "empty_response",
+                        ErrorMessage: "AI selesai memproses tetapi tidak mengembalikan teks jawaban. Periksa API key/kuota atau coba lagi."));
+                return;
+            }
+
             // Fallback cleanly when offline without Ollama AND image snip had OCR text or failed:
             if (!string.IsNullOrWhiteSpace(request.SessionId))
             {

@@ -365,6 +365,105 @@ public sealed class AiRouterAndProviderTests
         Assert.Equal("gemini-2.5-pro", codingModel);
     }
 
+    [Fact]
+    public async Task Router_MissingGeminiKeyAndOllamaDown_ThrowsActionableIndonesianMessage()
+    {
+        using var gemini = new GeminiAiProvider(new StubHttpHandler((_, _) => throw new InvalidOperationException("Unused")));
+        using var openAi = new OpenAiCompatibleProvider(new StubHttpHandler((_, _) => throw new InvalidOperationException("Unused")), skipDnsCheckForMock: true);
+        using var ollama = new OllamaLocalProvider(new StubHttpHandler((_, _) =>
+            throw new HttpRequestException("No connection could be made because the target machine actively refused it.")));
+        using var router = new AiProviderRouter(
+            gemini,
+            openAi,
+            ollama,
+            isNetworkAvailable: () => true);
+
+        InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await foreach (AiRoutedChunk _ in router.RouteStreamAsync(
+                HostSettingsSnapshot.Default with { AiRoutingMode = "auto", AiActiveCloudProvider = "gemini" },
+                geminiKey: null,
+                openAiKey: null,
+                systemPrompt: "sys",
+                turns: [new AiConversationTurn("user", "tolong jelaskan algebra")],
+                webSearchRequested: false))
+            {
+            }
+        });
+
+        Assert.Contains("Gemini API key belum diatur", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("Settings", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GeminiProvider_UsesThinkingLevelForGemini4_BudgetForGemini25_AndSkipsThoughtParts()
+    {
+        var capturedBodies = new List<string>();
+        using var handler = new StubHttpHandler(async (req, ct) =>
+        {
+            string body = await req.Content!.ReadAsStringAsync(ct);
+            capturedBodies.Add(body);
+            string sse =
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"thought\":true,\"text\":\"internal chain\"},{\"text\":\"Jawaban bersih\"}]}}]}\n\n";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(sse, System.Text.Encoding.UTF8, "text/event-stream"),
+            };
+        });
+        using var provider = new GeminiAiProvider(handler);
+
+        var chunks4 = new List<AiStreamChunk>();
+        await foreach (AiStreamChunk c in provider.StreamAsync(new AiExecutionRequest(
+            "gemini",
+            "gemini-4-neon",
+            "sys",
+            [new AiConversationTurn("user", "hi")],
+            WebSearch: false,
+            ApiKey: "fake-key",
+            ThinkingLevel: "medium")))
+        {
+            chunks4.Add(c);
+        }
+
+        await foreach (AiStreamChunk _ in provider.StreamAsync(new AiExecutionRequest(
+            "gemini",
+            "gemini-2.5-pro",
+            "sys",
+            [new AiConversationTurn("user", "hi")],
+            WebSearch: false,
+            ApiKey: "fake-key",
+            ThinkingLevel: "medium")))
+        {
+        }
+
+        Assert.Equal("Jawaban bersih", string.Concat(chunks4.Select(c => c.DeltaText)));
+        Assert.Equal(2, capturedBodies.Count);
+        Assert.Contains("\"thinkingLevel\":\"medium\"", capturedBodies[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("thinkingBudget", capturedBodies[0], StringComparison.Ordinal);
+        Assert.Contains("\"thinkingBudget\":4096", capturedBodies[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("thinkingLevel", capturedBodies[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TierResolver_MapsGemini4HydrogenNeonCarbonModels()
+    {
+        IReadOnlyList<AiTierAvailability> g4 = AiTierResolver.ResolveTiers(
+            HostSettingsSnapshot.Default with { AiActiveCloudProvider = "gemini" },
+            networkOnline: true,
+            geminiHasKey: true,
+            geminiLiveOk: true,
+            liveGeminiModels: ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"],
+            openAiHasKey: false,
+            openAiLiveOk: false,
+            liveOpenAiModels: [],
+            ollamaRunning: false,
+            ollamaModels: []);
+
+        Assert.Equal("gemini-4-hydrogen", g4.Single(t => t.TierId == "everyday").ModelId);
+        Assert.Equal("gemini-4-neon", g4.Single(t => t.TierId == "deep").ModelId);
+        Assert.Equal("gemini-4-carbon", g4.Single(t => t.TierId == "complex").ModelId);
+    }
+
     private sealed class StubHttpHandler(
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
     {

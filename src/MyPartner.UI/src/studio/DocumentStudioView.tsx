@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   FileSpreadsheet,
   FileText,
   Sparkles,
   Table2,
+  X,
 } from 'lucide-react';
 import { hostBridge } from '../bridge/hostBridge';
 import type { AiCitation, AiStudioTheme } from '../bridge/types';
@@ -30,6 +32,8 @@ export function DocumentStudioView({
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<string | null>(null);
   const [aiFormattingReqId, setAiFormattingReqId] = useState<string | null>(null);
+  const activeReqIdRef = useRef<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialContent) {
@@ -45,18 +49,22 @@ export function DocumentStudioView({
         return;
       }
       const d = msg.payload;
-      if (d.requestId !== aiFormattingReqId) {
+      if (!activeReqIdRef.current || d.requestId !== activeReqIdRef.current) {
         return;
       }
       if (d.deltaText) {
         setContent((prev) => prev + d.deltaText);
       }
       if (d.done) {
+        activeReqIdRef.current = null;
         setAiFormattingReqId(null);
+        if ((d.errorCode || d.errorMessage) && d.errorCode !== 'cancelled') {
+          setAiError(d.errorMessage || 'Gagal memproses dokumen AI.');
+        }
       }
     });
     return () => unsub();
-  }, [aiFormattingReqId]);
+  }, []);
 
   const handleAiFormat = async (preset: 'executive' | 'studyGuide' | 'excelTable') => {
     if (!content.trim()) {
@@ -65,20 +73,30 @@ export function DocumentStudioView({
 
     const reqId = `doc-${Date.now()}`;
     const sourceSnapshot = content;
+    activeReqIdRef.current = reqId;
     setAiFormattingReqId(reqId);
+    setAiError(null);
     setContent('');
 
     try {
-      await hostBridge.send('ai:sendPrompt', {
+      const res = await hostBridge.send('ai:sendPrompt', {
         requestId: reqId,
         mode: 'document',
         formatPreset: preset,
         prompt: `Transform this source material into a polished document titled "${title}":\n\n${sourceSnapshot}`,
         callerWindow: 'aiStudio',
       });
-    } catch {
+      if (!res.ok) {
+        activeReqIdRef.current = null;
+        setAiFormattingReqId(null);
+        setContent(sourceSnapshot);
+        setAiError(res.errorMessage || 'Gagal memproses dokumen AI.');
+      }
+    } catch (err) {
+      activeReqIdRef.current = null;
       setAiFormattingReqId(null);
       setContent(sourceSnapshot);
+      setAiError(err instanceof Error ? err.message : 'Koneksi ke Host AI gagal.');
     }
   };
 
@@ -190,6 +208,30 @@ export function DocumentStudioView({
           </button>
         </div>
       </div>
+
+      {aiError && (
+        <div
+          role="alert"
+          className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+            isLight
+              ? 'border-rose-500/40 bg-rose-500/15 text-rose-950'
+              : 'border-rose-400/40 bg-rose-500/15 text-rose-100'
+          }`}
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500 mt-0.5" />
+            <span className="whitespace-pre-wrap">{aiError}</span>
+          </div>
+          <button
+            type="button"
+            aria-label="Tutup error dokumen"
+            onClick={() => setAiError(null)}
+            className="rounded-full p-0.5 opacity-70 hover:opacity-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {exportStatus && (
         <div

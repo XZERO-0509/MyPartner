@@ -116,6 +116,12 @@ internal sealed class GeminiAiProvider : IAiProvider, IDisposable
                     var sb = new StringBuilder();
                     foreach (JsonElement part in parts.EnumerateArray())
                     {
+                        if (part.TryGetProperty("thought", out JsonElement thoughtEl) &&
+                            thoughtEl.ValueKind == JsonValueKind.True)
+                        {
+                            continue;
+                        }
+
                         if (part.TryGetProperty("text", out JsonElement textEl) &&
                             textEl.ValueKind == JsonValueKind.String)
                         {
@@ -179,9 +185,14 @@ internal sealed class GeminiAiProvider : IAiProvider, IDisposable
         "gemini-2.5-flash",
         "gemini-2.5-pro",
         "gemini-2.5-flash-lite",
-        "gemini-2.0-flash",
+        "gemini-3.6-flash",
+        "gemini-3.8-flash",
         "gemini-3-flash-preview",
-        "gemini-3-pro-preview",
+        "gemini-3.1-pro-preview",
+        "gemini-4-hydrogen",
+        "gemini-4-neon",
+        "gemini-4-argon",
+        "gemini-4-carbon",
     ];
 
     public async Task<IReadOnlyList<string>> ListModelsAsync(string? apiKey, CancellationToken cancellationToken = default)
@@ -382,8 +393,25 @@ internal sealed class GeminiAiProvider : IAiProvider, IDisposable
         };
 
         string normalizedModel = (request.Model ?? string.Empty).Trim().ToLowerInvariant();
-        if (normalizedModel.StartsWith("gemini-2.5", StringComparison.Ordinal) ||
-            normalizedModel.StartsWith("gemini-3", StringComparison.Ordinal))
+        if (normalizedModel.StartsWith("gemini-3", StringComparison.Ordinal) ||
+            normalizedModel.StartsWith("gemini-4", StringComparison.Ordinal))
+        {
+            string? thinkingLevel = request.ThinkingLevel switch
+            {
+                "low" => "low",
+                "medium" => "medium",
+                "high" => "high",
+                _ => null,
+            };
+            if (!string.IsNullOrEmpty(thinkingLevel))
+            {
+                generationConfig["thinkingConfig"] = new Dictionary<string, object>
+                {
+                    ["thinkingLevel"] = thinkingLevel,
+                };
+            }
+        }
+        else if (normalizedModel.StartsWith("gemini-2.5", StringComparison.Ordinal))
         {
             int? budget = request.ThinkingLevel switch
             {

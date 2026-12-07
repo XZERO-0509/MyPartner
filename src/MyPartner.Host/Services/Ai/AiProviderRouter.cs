@@ -162,9 +162,62 @@ internal sealed class AiProviderRouter : IDisposable
 
         if (shouldFailoverToOllama)
         {
-            await foreach (AiRoutedChunk chunk in ExecuteWithVisionOcrFallbackAsync(_ollama, ollamaRequest, isOfflineFallback: true, webSearchRequested, cancellationToken).ConfigureAwait(false))
+            IAsyncEnumerator<AiRoutedChunk>? ollamaEnumerator = null;
+            try
             {
-                yield return chunk;
+                ollamaEnumerator = ExecuteWithVisionOcrFallbackAsync(
+                    _ollama,
+                    ollamaRequest,
+                    isOfflineFallback: true,
+                    webSearchRequested,
+                    cancellationToken).GetAsyncEnumerator(cancellationToken);
+
+                while (true)
+                {
+                    AiRoutedChunk chunk;
+                    try
+                    {
+                        if (!await ollamaEnumerator.MoveNextAsync().ConfigureAwait(false))
+                        {
+                            break;
+                        }
+
+                        chunk = ollamaEnumerator.Current;
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ollamaEx)
+                    {
+                        if (cloudProvider.ProviderId == "gemini" && string.IsNullOrWhiteSpace(geminiKey))
+                        {
+                            throw new InvalidOperationException(
+                                $"Gemini API key belum diatur dan Ollama lokal (port {ollamaRequest.OllamaPort}) tidak berjalan. " +
+                                "Buka Settings → AI Engine untuk memasukkan Gemini API key, atau jalankan Ollama.",
+                                ollamaEx);
+                        }
+
+                        if (cloudFailure is not null)
+                        {
+                            throw new InvalidOperationException(
+                                $"AI Cloud ({cloudProvider.ProviderId}) gagal ({cloudFailure.Message}) dan Ollama lokal (port {ollamaRequest.OllamaPort}) tidak berjalan. " +
+                                "Periksa koneksi internet atau API key di Settings.",
+                                ollamaEx);
+                        }
+
+                        throw;
+                    }
+
+                    yield return chunk;
+                }
+            }
+            finally
+            {
+                if (ollamaEnumerator is not null)
+                {
+                    await ollamaEnumerator.DisposeAsync().ConfigureAwait(false);
+                }
             }
 
             yield break;

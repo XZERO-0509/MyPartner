@@ -301,4 +301,46 @@ describe('Phase 2A AI Partner, Translator & Glassmorphism AI Studio UI', () => {
     expect(screen.getByRole('button', { name: /Export \.docx/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Export \.xlsx/i })).toBeTruthy();
   });
+
+  it('surfaces ai:streamDelta error payload as alert banner in AI Studio without losing stream', async () => {
+    render(<AiStudioApp />);
+
+    const composer = screen.getByPlaceholderText(/Tulis prompt atau tempel catatan di sini/i);
+    fireEvent.change(composer, { target: { value: 'tolong jelaskan aku tentang algebra' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => {
+      expect(hostBridge.send).toHaveBeenCalledWith(
+        'ai:sendPrompt',
+        expect.objectContaining({ prompt: 'tolong jelaskan aku tentang algebra' }),
+      );
+    });
+
+    const sendCall = vi
+      .mocked(hostBridge.send)
+      .mock.calls.find(([cmd]) => cmd === 'ai:sendPrompt');
+    const reqId = (sendCall?.[1] as { requestId: string }).requestId;
+
+    const errMsg: HostPushMessage = {
+      type: 'ai:streamDelta',
+      payload: {
+        requestId: reqId,
+        sessionId: 'sess-err',
+        deltaText: '',
+        done: true,
+        usedProvider: 'gemini',
+        usedModel: 'gemini-2.5-flash',
+        isOfflineFallback: false,
+        errorCode: 'ai_error',
+        errorMessage: 'Gemini API key belum diatur dan Ollama lokal (port 11434) tidak berjalan.',
+      },
+    };
+    subscribers.forEach((cb) => cb(errMsg));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Gemini API key belum diatur');
+    expect(screen.getByRole('button', { name: /Buka Settings/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Ambil API Key Gratis/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+  });
 });

@@ -257,8 +257,10 @@ internal static partial class AiTierResolver
 
         string? everydayModel = FindBestMatch(
             available,
-            m => m.Contains("flash-lite", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("hydrogen", StringComparison.OrdinalIgnoreCase),
+            m => m.Contains("flash-lite", StringComparison.OrdinalIgnoreCase),
+            m => m.Contains("3.6-flash", StringComparison.OrdinalIgnoreCase),
+            m => m.Contains("3.8-flash", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("2.5-flash", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("2.0-flash", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("flash", StringComparison.OrdinalIgnoreCase),
@@ -267,6 +269,9 @@ internal static partial class AiTierResolver
         string? deepModel = FindBestMatch(
             available,
             m => m.Contains("neon", StringComparison.OrdinalIgnoreCase),
+            m => m.Contains("argon", StringComparison.OrdinalIgnoreCase),
+            m => m.Contains("3.8-flash", StringComparison.OrdinalIgnoreCase),
+            m => m.Contains("3.6-flash", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("2.5-flash", StringComparison.OrdinalIgnoreCase) && !m.Contains("lite", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("3-flash", StringComparison.OrdinalIgnoreCase) && !m.Contains("lite", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("2.5-pro", StringComparison.OrdinalIgnoreCase),
@@ -278,9 +283,10 @@ internal static partial class AiTierResolver
             available,
             m => m.Contains("carbon", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("ultra", StringComparison.OrdinalIgnoreCase),
-            m => m.Contains("gemini-4", StringComparison.OrdinalIgnoreCase),
+            m => m.Contains("argon", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("gemini-3-pro", StringComparison.OrdinalIgnoreCase) || m.Contains("3.1-pro", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("2.5-pro", StringComparison.OrdinalIgnoreCase),
+            m => m.Contains("gemini-4", StringComparison.OrdinalIgnoreCase),
             m => m.Contains("pro", StringComparison.OrdinalIgnoreCase) && !m.Contains("pro-vision", StringComparison.OrdinalIgnoreCase));
 
         var everyday = !string.IsNullOrWhiteSpace(everydayModel)

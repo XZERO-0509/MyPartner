@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   Camera,
   ChevronDown,
@@ -69,8 +69,10 @@ export function AiStudioApp() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<AiMessageRecord[]>([]);
   const [streamingRequestId, setStreamingRequestId] = useState<string | null>(null);
+  const activeRequestIdRef = useRef<string | null>(null);
   const [streamingText, setStreamingText] = useState('');
   const [streamingWebDegraded, setStreamingWebDegraded] = useState(false);
+  const [chatError, setChatError] = useState<{ code?: string | null; message: string } | null>(null);
 
   const [translatePrefill, setTranslatePrefill] = useState('');
   const [docTitle, setDocTitle] = useState('Study & Work Summary');
@@ -154,7 +156,7 @@ export function AiStudioApp() {
         }
       } else if (msg.type === 'ai:streamDelta') {
         const d = msg.payload;
-        if (d.requestId !== streamingRequestId) {
+        if (!activeRequestIdRef.current || d.requestId !== activeRequestIdRef.current) {
           return;
         }
         if (d.deltaText) {
@@ -165,9 +167,16 @@ export function AiStudioApp() {
         }
         if (d.done) {
           const targetSessId = d.sessionId;
+          activeRequestIdRef.current = null;
           setStreamingRequestId(null);
           setStreamingText('');
           setStreamingWebDegraded(false);
+          if ((d.errorCode || d.errorMessage) && d.errorCode !== 'cancelled') {
+            setChatError({
+              code: d.errorCode ?? 'ai_error',
+              message: d.errorMessage || 'AI gagal memberikan respons.',
+            });
+          }
           if (targetSessId) {
             void loadSessionDetail(targetSessId);
             void refreshSessions();
@@ -186,7 +195,7 @@ export function AiStudioApp() {
       .catch(() => {});
 
     return () => unsub();
-  }, [loadSessionDetail, refreshSessions, streamingRequestId]);
+  }, [loadSessionDetail, refreshSessions]);
 
   const updateStudioSetting = useCallback(
     <K extends keyof SettingsSnapshot>(key: K, value: SettingsSnapshot[K]) => {
@@ -268,9 +277,11 @@ export function AiStudioApp() {
     webSearch: boolean;
   }) => {
     const reqId = `st-${Date.now()}`;
+    activeRequestIdRef.current = reqId;
     setStreamingRequestId(reqId);
     setStreamingText('');
     setStreamingWebDegraded(false);
+    setChatError(null);
 
     setMessages((prev) => [
       ...prev,
@@ -295,12 +306,26 @@ export function AiStudioApp() {
         webSearch: payload.webSearch,
         callerWindow: 'aiStudio',
       });
-      if (!activeSessionId && res.ok && res.data?.sessionId) {
+      if (!res.ok) {
+        activeRequestIdRef.current = null;
+        setStreamingRequestId(null);
+        setChatError({
+          code: res.errorCode ?? 'request_failed',
+          message: res.errorMessage || 'Gagal mengirim permintaan ke Host AI.',
+        });
+        return;
+      }
+      if (!activeSessionId && res.data?.sessionId) {
         setActiveSessionId(res.data.sessionId);
         void refreshSessions();
       }
-    } catch {
+    } catch (err) {
+      activeRequestIdRef.current = null;
       setStreamingRequestId(null);
+      setChatError({
+        code: 'bridge_error',
+        message: err instanceof Error ? err.message : 'Koneksi ke Host MyPartner gagal.',
+      });
     }
   };
 
@@ -340,6 +365,7 @@ export function AiStudioApp() {
     setActiveView('chat');
     setActiveSessionId(null);
     setMessages([]);
+    setChatError(null);
   };
 
   const isLight = settings.aiStudioTheme === 'light';
@@ -753,6 +779,7 @@ export function AiStudioApp() {
               streamingText={streamingText}
               streamingRequestId={streamingRequestId}
               streamingWebDegraded={streamingWebDegraded}
+              chatError={chatError}
               privacyMode={settings.privacyMode}
               stealthMode={settings.aiStudioStealthMode}
               aiStatus={aiStatus}
@@ -773,9 +800,12 @@ export function AiStudioApp() {
               onDeleteSession={(id) => void handleDeleteSession(id)}
               onRenameSession={(id, t, p) => void handleRenameSession(id, t, p)}
               onSendMessage={(p) => void handleSendChatMessage(p)}
+              onDismissError={() => setChatError(null)}
+              onOpenSettings={() => void hostBridge.send('app:openSettingsWindow', {}).catch(() => {})}
               onCancelStream={() => {
                 if (streamingRequestId) {
                   void hostBridge.send('ai:cancelRequest', { requestId: streamingRequestId }).catch(() => {});
+                  activeRequestIdRef.current = null;
                   setStreamingRequestId(null);
                 }
               }}

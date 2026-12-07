@@ -2,6 +2,16 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.1.5.0] - 2026-12-07
+### Fixed
+- **Visible Actionable AI Error Banners & Stable Stream Subscription (`AiStudioApp.tsx`, `ChatResearchView.tsx`, `TranslatorStudioView.tsx`, `DocumentStudioView.tsx`):**
+  - Replaced `streamingRequestId` state in the `hostBridge.subscribe` dependency array with `activeRequestIdRef` so WebView push listeners no longer tear down and re-subscribe mid-stream.
+  - Handled `ai:streamDelta` `errorCode`/`errorMessage` payloads and failed `hostBridge.send` responses (`!res.ok`) across Chat, Translate, and Document views — rendering a clear `role="alert"` card with **"Buka Settings"** and **"Ambil API Key Gratis"** actions instead of clearing `"Thinking..."` silently.
+- **Actionable Cloud+Ollama Failover Messages, Gemini 3/4 Thinking Config & Thought Part Filtering (`AiProviderRouter.cs`, `GeminiAiProvider.cs`, `AiOrchestratorService.cs`, `AiTierResolver.cs`):**
+  - Caught offline Ollama socket failures during automatic failover (`AiProviderRouter`) to surface clear Indonesian diagnostics when a Gemini API key is missing or both cloud and local providers are unreachable.
+  - Updated `GeminiAiProvider` to send `thinkingConfig.thinkingLevel` (`low`/`medium`/`high`) for Gemini 3/4 models (keeping `thinkingBudget` for Gemini 2.5), ignore `thought: true` reasoning parts during SSE streaming, and emit explicit `empty_response` errors from `AiOrchestratorService` instead of silent blank completions.
+  - Updated `GeminiAiProvider.DefaultPresetModels` and `AiTierResolver.ResolveGeminiTiers` to recognize `gemini-3.6-flash`, `gemini-3.8-flash`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-argon`, and `gemini-4-carbon`.
+
 ## [2.1.4.0] - 2026-12-07
 ### Fixed
 - **Permanent Fix for Dynamic Island Typing Focus Flicker (`IslandWindow.xaml.cs`, `ExpandedCard.tsx`, `NotesTab.tsx`):**
