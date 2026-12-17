@@ -94,7 +94,7 @@ export function DocumentStudioView({
   return (
     <div className="h-full flex flex-col gap-3 min-h-0">
       {/* Document Header & Native Export Bar */}
-      <div className="studio-card rounded-[20px] p-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="studio-card rounded-[22px] p-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 flex-1 min-w-[220px]">
           <input
             type="text"
@@ -217,29 +217,29 @@ export function DocumentStudioView({
 
       {/* Markdown Source + Live Print Preview */}
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="studio-card rounded-[20px] p-3 flex flex-col min-h-0">
-          <div className={`text-[11px] pb-2 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
+        <div className="studio-card rounded-[22px] p-3.5 flex flex-col min-h-0">
+          <div className={`text-[11px] font-medium pb-2 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
             {wt(language, 'ws.doc.editorHeading')}
           </div>
           <textarea
             value={content}
             onChange={(e) => setContent(e.target.value)}
             placeholder="# Meeting or Lecture Summary&#10;&#10;| Term | Reading | Meaning |&#10;| --- | --- | --- |&#10;| 予定 | よてい | Schedule |"
-            className={`flex-1 resize-none rounded-xl border p-3 font-mono text-xs leading-relaxed focus:border-sky-400/60 focus:outline-none studio-scroll ${
+            className={`flex-1 resize-none rounded-xl border p-3.5 font-mono text-[13px] leading-relaxed focus:border-sky-400/60 focus:outline-none studio-scroll ${
               isLight
-                ? 'border-black/10 bg-white/55 text-zinc-900 placeholder:text-zinc-500'
+                ? 'border-black/10 bg-white/60 text-zinc-900 placeholder:text-zinc-500'
                 : 'border-white/10 bg-white/[0.03] text-zinc-100 placeholder:text-zinc-400/70'
             }`}
           />
         </div>
 
-        <div className="studio-card rounded-[20px] p-3 flex flex-col min-h-0">
-          <div className={`text-[11px] pb-2 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
+        <div className="studio-card rounded-[22px] p-3.5 flex flex-col min-h-0">
+          <div className={`text-[11px] font-medium pb-2 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
             {wt(language, 'ws.doc.previewHeading')}
           </div>
           <div
-            className={`flex-1 min-h-0 overflow-y-auto studio-scroll rounded-xl border p-3 ${
-              isLight ? 'border-black/10 bg-white/45' : 'border-white/10 bg-white/[0.02]'
+            className={`flex-1 min-h-0 overflow-y-auto studio-scroll rounded-xl border p-3.5 ${
+              isLight ? 'border-black/10 bg-white/50' : 'border-white/10 bg-white/[0.025]'
             }`}
           >
             {content.trim() ? (

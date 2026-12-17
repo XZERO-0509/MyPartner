@@ -43,10 +43,14 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
       <div
         onMouseEnter={() => setPreviewHovered(true)}
         onMouseLeave={() => setPreviewHovered(false)}
-        className="relative flex h-24 items-start justify-center overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-zinc-900 to-zinc-950"
+        className="relative flex h-28 items-start justify-center overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-slate-900 via-zinc-950 to-black shadow-inner"
       >
         <div
-          className="flex items-center justify-center gap-2 px-3 bg-black text-[11px] font-medium text-zinc-200 transition-all duration-200"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,rgba(56,189,248,0.18),transparent)]"
+        />
+        <div
+          className="relative z-10 flex items-center justify-center gap-2 px-3 bg-black text-[11px] font-medium text-zinc-200 transition-all duration-200"
           style={{
             marginTop: isNotch ? 0 : `${Math.min(20, settings.topMarginPx)}px`,
             width: `${Math.round((settings.idleShowWeather ? 156 : 132) * (settings.scalePercent / 100))}px`,

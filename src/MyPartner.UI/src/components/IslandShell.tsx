@@ -240,6 +240,9 @@ export function IslandShell() {
             {systemPulse && <span>{Math.round(systemPulse.cpuPercent)}%</span>}
           </span>
         )}
+        {idleMode !== 'minimal' && showIdleWeather && (
+          <span aria-hidden="true" className="h-2.5 w-px bg-white/15" />
+        )}
         {showIdleWeather && (
           <span
             data-testid="idle-weather-pill"
@@ -304,7 +307,7 @@ export function IslandShell() {
           }}
           className={`pointer-events-auto relative transition-opacity duration-200 ease-out ${
             isNotch ? 'island-notch-surface' : 'island-surface'
-          } ${mode !== 'expanded' ? 'cursor-pointer' : ''}`}
+          } ${mode !== 'expanded' ? 'cursor-pointer hover:border-white/25' : ''}`}
           style={{
             borderRadius: borderRadiusCss,
             borderColor: rimColor,

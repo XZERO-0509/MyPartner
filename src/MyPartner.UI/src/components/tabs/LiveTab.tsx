@@ -320,13 +320,13 @@ export function LiveTab() {
       )}
 
       {/* Compact Live Weather + MP Workspace Shortcut */}
-      <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 flex items-center justify-between gap-2">
+      <div className="rounded-xl border border-white/10 bg-white/[0.04] hover:border-white/20 hover:bg-white/[0.065] transition-colors px-3 py-2 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() =>
             void hostBridge.send('app:openAiStudio', { initialView: 'weather' }).catch(() => {})
           }
-          className="flex items-center gap-2 min-w-0 text-left hover:opacity-90"
+          className="cursor-pointer flex items-center gap-2.5 min-w-0 text-left hover:opacity-95"
         >
           <WeatherConditionIcon
             kind={weather?.conditionKind ?? 'partlyCloudy'}

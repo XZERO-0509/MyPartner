@@ -11,9 +11,19 @@
   --studio-border-alpha: 0.42;
   --studio-text-opacity: 0.96;
 
-  --studio-fg: #181a20;
-  --studio-fg-muted: rgba(24, 26, 32, 0.72);
-  --studio-fg-subtle: rgba(24, 26, 32, 0.52);
+  --studio-fg: #14171f;
+  --studio-fg-muted: rgba(20, 23, 31, 0.74);
+  --studio-fg-subtle: rgba(20, 23, 31, 0.56);
+
+  --studio-accent: #0A84FF;
+  --studio-accent-hover: #2193ff;
+  --studio-accent-soft: rgba(10, 132, 255, 0.14);
+  --studio-divider: rgba(15, 23, 42, 0.1);
+  --studio-card-hover-border: rgba(10, 132, 255, 0.42);
+  --studio-card-shadow: 0 8px 22px rgba(15, 23, 42, 0.08);
+  --studio-subcard-bg: rgba(255, 255, 255, 0.62);
+  --studio-subcard-border: rgba(15, 23, 42, 0.1);
+  --studio-focus-ring: rgba(10, 132, 255, 0.78);
 
   --studio-outer-rgb: 240, 242, 247;
   --studio-surface-rgb: 248, 249, 252;
@@ -39,9 +49,19 @@
   --studio-border-alpha: 0.14;
   --studio-text-opacity: 0.92;
 
-  --studio-fg: #f4f4f6;
-  --studio-fg-muted: rgba(244, 244, 246, 0.72);
-  --studio-fg-subtle: rgba(244, 244, 246, 0.52);
+  --studio-fg: #f4f5f7;
+  --studio-fg-muted: rgba(244, 245, 247, 0.76);
+  --studio-fg-subtle: rgba(244, 245, 247, 0.56);
+
+  --studio-accent: #0A84FF;
+  --studio-accent-hover: #389bff;
+  --studio-accent-soft: rgba(10, 132, 255, 0.2);
+  --studio-divider: rgba(255, 255, 255, 0.1);
+  --studio-card-hover-border: rgba(56, 189, 248, 0.44);
+  --studio-card-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+  --studio-subcard-bg: rgba(255, 255, 255, 0.055);
+  --studio-subcard-border: rgba(255, 255, 255, 0.11);
+  --studio-focus-ring: rgba(56, 189, 248, 0.8);
 
   --studio-outer-rgb: 10, 13, 20;
   --studio-surface-rgb: 15, 19, 28;
@@ -109,6 +129,58 @@ body,
   background-color: rgba(var(--studio-card-rgb), var(--studio-card-alpha));
   border: 1px solid var(--studio-rim-color);
   box-shadow: inset 0 1px 0 var(--studio-specular-top);
+}
+
+.studio-subcard {
+  background-color: var(--studio-subcard-bg);
+  border: 1px solid var(--studio-subcard-border);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.studio-subcard:hover {
+  border-color: var(--studio-card-hover-border);
+}
+
+.studio-card-interactive {
+  cursor: pointer;
+  transition:
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.studio-card-interactive:hover {
+  border-color: var(--studio-card-hover-border);
+  box-shadow:
+    inset 0 1px 0 var(--studio-specular-top),
+    var(--studio-card-shadow);
+}
+
+.studio-card-interactive:active {
+  transform: scale(0.99);
+}
+
+@keyframes mp-view-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.studio-view-enter {
+  animation: mp-view-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.studio-shell button:focus-visible,
+.studio-shell input:focus-visible,
+.studio-shell select:focus-visible,
+.studio-shell textarea:focus-visible {
+  outline: 2px solid var(--studio-focus-ring);
+  outline-offset: 2px;
 }
 
 /* Liquid Bubble Frosted Glass Texture Mode (semi-opaque soap-bubble & curved-lens refraction without heavy blur) */
@@ -355,4 +427,20 @@ body,
 
 .mp-lightning-overlay {
   animation: mp-lightning-flash 7.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-view-enter,
+  .mp-rain-drop,
+  .mp-snow-flake,
+  .mp-cloud-layer,
+  .mp-sun-orb,
+  .mp-star-dot,
+  .mp-lightning-overlay {
+    animation: none !important;
+  }
+  .studio-card-interactive,
+  .studio-subcard {
+    transition: none !important;
+  }
 }

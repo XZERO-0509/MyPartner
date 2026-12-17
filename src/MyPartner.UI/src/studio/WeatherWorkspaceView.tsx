@@ -351,22 +351,32 @@ export function WeatherWorkspaceView({
         )}
 
         {/* Hero Weather Banner */}
-        <section className="studio-card rounded-[22px] p-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <WeatherConditionIcon kind={activeCondition} isDay={isDay} className="h-6 w-6" />
+        <section className="studio-card rounded-[24px] p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-3">
+              <div
+                className={`h-11 w-11 rounded-2xl border flex items-center justify-center shrink-0 ${
+                  isLight ? 'border-black/10 bg-white/75' : 'border-white/15 bg-white/[0.08]'
+                }`}
+              >
+                <WeatherConditionIcon kind={activeCondition} isDay={isDay} className="h-6 w-6" />
+              </div>
               <div>
-                <h2 className="text-base font-semibold leading-tight">
+                <h2 className="text-lg font-semibold tracking-tight leading-tight">
                   {weather?.location.city || wt(language, 'ws.weather.loadingCity')}
                 </h2>
-                <p className={`text-[11px] ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
+                <p className={`text-xs ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
                   {[weather?.location.region, weather?.location.country].filter(Boolean).join(', ') ||
                     'Open-Meteo Live'}
                 </p>
               </div>
             </div>
-            <div className="pt-1 flex flex-wrap items-center gap-3 text-xs">
-              <span className="font-medium">
+            <div className="pt-1 flex flex-wrap items-center gap-2 text-xs">
+              <span
+                className={`rounded-full border px-2.5 py-0.5 font-medium ${
+                  isLight ? 'border-black/10 bg-white/70 text-zinc-900' : 'border-white/15 bg-white/[0.08] text-zinc-100'
+                }`}
+              >
                 {weather
                   ? translateWeatherCondition(language, weather.conditionKind, weather.isDay, weather.conditionLabel)
                   : wt(language, 'ws.weather.loadingCondition')}
@@ -382,11 +392,11 @@ export function WeatherWorkspaceView({
           </div>
 
           <div className="text-right">
-            <div className="text-4xl font-bold tracking-tight tabular-nums">
+            <div className="text-5xl font-semibold tracking-tighter tabular-nums leading-none">
               {weather ? `${formatTemp(weather.temperatureC, weatherUnit)}${weatherUnit}` : '--°'}
             </div>
             {weather && (
-              <div className={`text-[10.5px] ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
+              <div className={`mt-1.5 text-[11px] ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
                 {wt(language, 'ws.weather.clouds')} {weather.cloudCoverPercent}% · {wt(language, 'ws.weather.rain')} {weather.rainMm} mm
               </div>
             )}
@@ -395,24 +405,24 @@ export function WeatherWorkspaceView({
 
         {/* Hourly 24h Strip */}
         {weather && weather.hourly.length > 0 && (
-          <section className="studio-card rounded-[20px] p-3 space-y-2">
-            <div className="text-[11px] font-semibold opacity-80">{wt(language, 'ws.weather.hourlyTitle')}</div>
+          <section className="studio-card rounded-[22px] p-3.5 space-y-2.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider opacity-75">{wt(language, 'ws.weather.hourlyTitle')}</div>
             <div className="flex items-center gap-2 overflow-x-auto studio-scroll pb-1">
               {weather.hourly.map((pt, idx) => (
                 <div
                   key={`${pt.timeIso}-${idx}`}
-                  className={`shrink-0 w-16 rounded-xl border px-2 py-2 flex flex-col items-center gap-1 text-center ${
-                    isLight ? 'border-black/10 bg-white/50' : 'border-white/10 bg-white/[0.04]'
+                  className={`studio-subcard shrink-0 w-16 rounded-2xl px-2 py-2.5 flex flex-col items-center gap-1.5 text-center ${
+                    idx === 0 ? 'ring-1 ring-sky-400/60' : ''
                   }`}
                 >
-                  <span className="text-[10px] opacity-75">
+                  <span className={`text-[10.5px] ${idx === 0 ? 'font-semibold text-sky-400' : 'opacity-75'}`}>
                     {idx === 0 ? wt(language, 'ws.weather.now') : formatHourLabel(pt.timeIso)}
                   </span>
                   <WeatherConditionIcon kind={pt.conditionKind} isDay={pt.isDay} className="h-4 w-4" />
                   <span className="text-xs font-semibold tabular-nums">
                     {formatTemp(pt.temperatureC, weatherUnit)}
                   </span>
-                  <span className="text-[9.5px] text-sky-400">{pt.precipitationProbability}%</span>
+                  <span className="text-[9.5px] text-sky-400 tabular-nums">{pt.precipitationProbability}%</span>
                 </div>
               ))}
             </div>
@@ -422,8 +432,8 @@ export function WeatherWorkspaceView({
         {/* 7-Day Forecast + Atmosphere Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
           {/* 7-Day Forecast */}
-          <section className="studio-card rounded-[20px] p-3 lg:col-span-5 space-y-2">
-            <div className="text-[11px] font-semibold opacity-80">{wt(language, 'ws.weather.dailyTitle')}</div>
+          <section className="studio-card rounded-[22px] p-3.5 lg:col-span-5 space-y-2.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider opacity-75">{wt(language, 'ws.weather.dailyTitle')}</div>
             {weather && weather.daily.length > 0 ? (
               <div className="space-y-1.5">
                 {weather.daily.map((day, idx) => {
@@ -432,9 +442,11 @@ export function WeatherWorkspaceView({
                   return (
                     <div
                       key={day.dateIso}
-                      className="flex items-center gap-2 text-xs py-1 border-b border-white/5 last:border-b-0"
+                      className={`flex items-center gap-2 text-xs py-1.5 border-b last:border-b-0 ${
+                        isLight ? 'border-black/[0.07]' : 'border-white/[0.07]'
+                      }`}
                     >
-                      <span className="w-24 truncate font-medium">{formatDayLabel(day.dateIso, idx, language)}</span>
+                      <span className={`w-24 truncate ${idx === 0 ? 'font-semibold' : 'font-medium'}`}>{formatDayLabel(day.dateIso, idx, language)}</span>
                       <WeatherConditionIcon kind={day.conditionKind} className="h-4 w-4 shrink-0" />
                       <span className="w-8 text-[10.5px] text-sky-400 text-right tabular-nums">
                         {day.precipitationProbabilityMax}%
@@ -442,7 +454,7 @@ export function WeatherWorkspaceView({
                       <span className="w-8 text-[11px] opacity-70 text-right tabular-nums">
                         {formatTemp(day.tempMinC, weatherUnit)}
                       </span>
-                      <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden relative">
+                      <div className={`flex-1 h-1.5 rounded-full overflow-hidden relative ${isLight ? 'bg-black/10' : 'bg-white/12'}`}>
                         <div
                           className="absolute top-0 bottom-0 rounded-full bg-gradient-to-r from-sky-400 to-amber-400"
                           style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
@@ -462,73 +474,111 @@ export function WeatherWorkspaceView({
 
           {/* 6 Atmosphere Detail Cards */}
           <section className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            <div className="studio-card rounded-[18px] p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
+            <div className="studio-card rounded-[20px] p-3.5 flex flex-col justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-medium opacity-75">
                 <Wind className="h-3.5 w-3.5 text-sky-400" />
                 <span>{wt(language, 'ws.weather.airQuality')}</span>
               </div>
-              <div className="text-lg font-bold tabular-nums">
-                {weather?.usAqi !== null && weather?.usAqi !== undefined ? `AQI ${weather.usAqi}` : '—'}
+              <div>
+                <div className="text-lg font-bold tabular-nums">
+                  {weather?.usAqi !== null && weather?.usAqi !== undefined ? `AQI ${weather.usAqi}` : '—'}
+                </div>
+                <div className={`text-[11px] font-medium ${aqiMeta.colorClass}`}>{aqiMeta.label}</div>
               </div>
-              <div className={`text-[11px] font-medium ${aqiMeta.colorClass}`}>{aqiMeta.label}</div>
-              <div className="text-[10px] opacity-65">
-                PM2.5: {weather?.pm25 ?? '—'} · PM10: {weather?.pm10 ?? '—'}
+              <div className="space-y-1">
+                <div className={`h-1.5 w-full rounded-full overflow-hidden ${isLight ? 'bg-black/10' : 'bg-white/12'}`}>
+                  <div
+                    className={`h-full rounded-full ${
+                      (weather?.usAqi ?? 0) <= 50
+                        ? 'bg-emerald-400'
+                        : (weather?.usAqi ?? 0) <= 100
+                          ? 'bg-amber-400'
+                          : 'bg-rose-400'
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(8, ((weather?.usAqi ?? 0) / 200) * 100))}%` }}
+                  />
+                </div>
+                <div className="text-[10px] opacity-65 tabular-nums">
+                  PM2.5: {weather?.pm25 ?? '—'} · PM10: {weather?.pm10 ?? '—'}
+                </div>
               </div>
             </div>
 
-            <div className="studio-card rounded-[18px] p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
+            <div className="studio-card rounded-[20px] p-3.5 flex flex-col justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-medium opacity-75">
                 <Wind className="h-3.5 w-3.5 text-cyan-400" />
                 <span>{wt(language, 'ws.weather.wind')}</span>
               </div>
               <div className="text-lg font-bold tabular-nums">
                 {weather ? `${weather.windSpeedKmh} ${wt(language, 'ws.weather.windUnit')}` : '—'}
               </div>
-              <div className="text-[11px] opacity-80">
-                {wt(language, 'ws.weather.direction')} {weather ? formatWindDirection(language, weather.windDirectionDeg) : '—'} (
-                {weather?.windDirectionDeg ?? 0}°)
-              </div>
-              <div className="text-[10px] opacity-65">
-                {wt(language, 'ws.weather.gusts')} {weather ? `${weather.windGustsKmh} ${wt(language, 'ws.weather.windUnit')}` : '—'}
+              <div className="space-y-0.5">
+                <div className="text-[11px] opacity-80">
+                  {wt(language, 'ws.weather.direction')} {weather ? formatWindDirection(language, weather.windDirectionDeg) : '—'} (
+                  {weather?.windDirectionDeg ?? 0}°)
+                </div>
+                <div className="text-[10px] opacity-65 tabular-nums">
+                  {wt(language, 'ws.weather.gusts')} {weather ? `${weather.windGustsKmh} ${wt(language, 'ws.weather.windUnit')}` : '—'}
+                </div>
               </div>
             </div>
 
-            <div className="studio-card rounded-[18px] p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
+            <div className="studio-card rounded-[20px] p-3.5 flex flex-col justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-medium opacity-75">
                 <Droplets className="h-3.5 w-3.5 text-blue-400" />
                 <span>{wt(language, 'ws.weather.humidity')}</span>
               </div>
-              <div className="text-lg font-bold tabular-nums">
-                {weather ? `${weather.humidityPercent}%` : '—'}
+              <div>
+                <div className="text-lg font-bold tabular-nums">
+                  {weather ? `${weather.humidityPercent}%` : '—'}
+                </div>
+                <div className="text-[11px] opacity-80 tabular-nums">
+                  {wt(language, 'ws.weather.precipitation')} {weather ? `${weather.precipitationMm} mm` : '—'}
+                </div>
               </div>
-              <div className="text-[11px] opacity-80">
-                {wt(language, 'ws.weather.precipitation')} {weather ? `${weather.precipitationMm} mm` : '—'}
-              </div>
-              <div className="text-[10px] opacity-65">
-                {wt(language, 'ws.weather.cloudCover')} {weather ? `${weather.cloudCoverPercent}%` : '—'}
+              <div className="space-y-1">
+                <div className={`h-1.5 w-full rounded-full overflow-hidden ${isLight ? 'bg-black/10' : 'bg-white/12'}`}>
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-sky-400 to-blue-500"
+                    style={{ width: `${Math.min(100, Math.max(4, weather?.humidityPercent ?? 0))}%` }}
+                  />
+                </div>
+                <div className="text-[10px] opacity-65 tabular-nums">
+                  {wt(language, 'ws.weather.cloudCover')} {weather ? `${weather.cloudCoverPercent}%` : '—'}
+                </div>
               </div>
             </div>
 
-            <div className="studio-card rounded-[18px] p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
+            <div className="studio-card rounded-[20px] p-3.5 flex flex-col justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-medium opacity-75">
                 <Sun className="h-3.5 w-3.5 text-amber-400" />
                 <span>{wt(language, 'ws.weather.uvIndex')}</span>
               </div>
-              <div className="text-lg font-bold tabular-nums">{weather ? weather.uvIndex : '—'}</div>
-              <div className="text-[11px] opacity-80">
-                {(weather?.uvIndex ?? 0) >= 8
-                  ? wt(language, 'ws.weather.uvVeryHigh')
-                  : (weather?.uvIndex ?? 0) >= 6
-                    ? wt(language, 'ws.weather.uvHigh')
-                    : (weather?.uvIndex ?? 0) >= 3
-                      ? wt(language, 'ws.weather.uvModerate')
-                      : wt(language, 'ws.weather.uvLow')}
+              <div>
+                <div className="text-lg font-bold tabular-nums">{weather ? weather.uvIndex : '—'}</div>
+                <div className="text-[11px] opacity-80">
+                  {(weather?.uvIndex ?? 0) >= 8
+                    ? wt(language, 'ws.weather.uvVeryHigh')
+                    : (weather?.uvIndex ?? 0) >= 6
+                      ? wt(language, 'ws.weather.uvHigh')
+                      : (weather?.uvIndex ?? 0) >= 3
+                        ? wt(language, 'ws.weather.uvModerate')
+                        : wt(language, 'ws.weather.uvLow')}
+                </div>
               </div>
-              <div className="text-[10px] opacity-65">{wt(language, 'ws.weather.uvHint')}</div>
+              <div className="space-y-1">
+                <div className="relative h-1.5 w-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500">
+                  <span
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-2.5 w-2.5 rounded-full bg-white ring-2 ring-black/40"
+                    style={{ left: `${Math.min(96, Math.max(4, ((weather?.uvIndex ?? 0) / 11) * 100))}%` }}
+                  />
+                </div>
+                <div className="text-[10px] opacity-65">{wt(language, 'ws.weather.uvHint')}</div>
+              </div>
             </div>
 
-            <div className="studio-card rounded-[18px] p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
+            <div className="studio-card rounded-[20px] p-3.5 flex flex-col justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-medium opacity-75">
                 <Gauge className="h-3.5 w-3.5 text-indigo-400" />
                 <span>{wt(language, 'ws.weather.pressureVis')}</span>
               </div>
@@ -541,24 +591,26 @@ export function WeatherWorkspaceView({
               </div>
             </div>
 
-            <div className="studio-card rounded-[18px] p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-[10.5px] opacity-75">
+            <div className="studio-card rounded-[20px] p-3.5 flex flex-col justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-medium opacity-75">
                 <Sunrise className="h-3.5 w-3.5 text-orange-400" />
                 <span>{wt(language, 'ws.weather.sun')}</span>
               </div>
-              <div className="text-xs font-semibold flex items-center justify-between pt-0.5">
-                <span className="inline-flex items-center gap-1">
-                  <Sunrise className="h-3.5 w-3.5 text-amber-400" />
-                  <span>{wt(language, 'ws.weather.sunrise')}</span>
-                </span>
-                <span className="tabular-nums">{formatHourLabel(weather?.sunriseIso ?? '')}</span>
-              </div>
-              <div className="text-xs font-semibold flex items-center justify-between">
-                <span className="inline-flex items-center gap-1">
-                  <Sunset className="h-3.5 w-3.5 text-rose-400" />
-                  <span>{wt(language, 'ws.weather.sunset')}</span>
-                </span>
-                <span className="tabular-nums">{formatHourLabel(weather?.sunsetIso ?? '')}</span>
+              <div className="space-y-1 pt-0.5">
+                <div className="text-xs font-semibold flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1">
+                    <Sunrise className="h-3.5 w-3.5 text-amber-400" />
+                    <span>{wt(language, 'ws.weather.sunrise')}</span>
+                  </span>
+                  <span className="tabular-nums">{formatHourLabel(weather?.sunriseIso ?? '')}</span>
+                </div>
+                <div className="text-xs font-semibold flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1">
+                    <Sunset className="h-3.5 w-3.5 text-rose-400" />
+                    <span>{wt(language, 'ws.weather.sunset')}</span>
+                  </span>
+                  <span className="tabular-nums">{formatHourLabel(weather?.sunsetIso ?? '')}</span>
+                </div>
               </div>
             </div>
           </section>

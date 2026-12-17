@@ -135,7 +135,7 @@ export function AgendaWorkspaceView({ language = 'en', surfaceTheme }: AgendaWor
   return (
     <div className="h-full min-h-0 flex flex-col gap-3">
       {/* Toolbar */}
-      <div className="studio-card rounded-[20px] p-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="studio-card rounded-[22px] p-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Calendar className="h-4 w-4 text-sky-400" />
           <span className="text-xs font-semibold">{wt(language, 'ws.agenda.title')}</span>
@@ -174,7 +174,7 @@ export function AgendaWorkspaceView({ language = 'en', surfaceTheme }: AgendaWor
 
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 gap-3">
         {/* Calendar Events Pane */}
-        <section className="studio-card md:col-span-7 rounded-[20px] p-3 flex flex-col min-h-0 gap-2.5">
+        <section className="studio-card md:col-span-7 rounded-[22px] p-3.5 flex flex-col min-h-0 gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="text"
@@ -212,7 +212,7 @@ export function AgendaWorkspaceView({ language = 'en', surfaceTheme }: AgendaWor
               events.map((ev) => (
                 <div
                   key={ev.id}
-                  className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 flex items-center justify-between gap-2"
+                  className="studio-subcard rounded-xl px-3 py-2.5 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <div className="text-xs font-semibold truncate">{ev.title}</div>
@@ -242,7 +242,7 @@ export function AgendaWorkspaceView({ language = 'en', surfaceTheme }: AgendaWor
         </section>
 
         {/* Checklist Tasks Pane */}
-        <section className="studio-card md:col-span-5 rounded-[20px] p-3 flex flex-col min-h-0 gap-2.5">
+        <section className="studio-card md:col-span-5 rounded-[22px] p-3.5 flex flex-col min-h-0 gap-3">
           <div className="flex items-center gap-1.5 text-xs font-semibold">
             <ListChecks className="h-4 w-4 text-emerald-400" />
             <span>{wt(language, 'ws.agenda.checklistTitle', { count: tasks.length })}</span>
@@ -280,12 +280,12 @@ export function AgendaWorkspaceView({ language = 'en', surfaceTheme }: AgendaWor
               tasks.map((task) => (
                 <div
                   key={task.id}
-                  className="rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-2 flex items-center justify-between gap-2"
+                  className="studio-subcard rounded-xl px-3 py-2.5 flex items-center justify-between gap-2"
                 >
                   <button
                     type="button"
                     onClick={() => void handleToggleTask(task)}
-                    className="flex items-center gap-2 text-left min-w-0 flex-1"
+                    className="cursor-pointer flex items-center gap-2 text-left min-w-0 flex-1"
                   >
                     {task.completed ? (
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />

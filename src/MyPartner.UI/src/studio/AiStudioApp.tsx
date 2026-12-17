@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   BookOpen,
   CalendarDays,
@@ -62,6 +62,7 @@ export function AiStudioApp() {
   const [glassPopoverOpen, setGlassPopoverOpen] = useState(false);
   const [quickSearchDraft, setQuickSearchDraft] = useState('');
   const [notebookSearchFilter, setNotebookSearchFilter] = useState('');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [savedPreStealth, setSavedPreStealth] = useState<{
     windowOpacity: number;
@@ -78,6 +79,33 @@ export function AiStudioApp() {
   useEffect(() => {
     document.documentElement.lang = settings.language || 'en';
   }, [settings.language]);
+
+  useEffect(() => {
+    const tabOrder: WorkspaceTabId[] = ['weather', 'notebooks', 'agenda', 'translate', 'document'];
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && glassPopoverOpen) {
+        setGlassPopoverOpen(false);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+        if (e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          searchInputRef.current?.focus();
+          return;
+        }
+        const digit = Number.parseInt(e.key, 10);
+        if (digit >= 1 && digit <= 5) {
+          const target = tabOrder[digit - 1];
+          if (target) {
+            e.preventDefault();
+            setActiveView(target);
+          }
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [glassPopoverOpen]);
 
   useEffect(() => {
     const unsub = hostBridge.subscribe((msg) => {
@@ -254,7 +282,7 @@ export function AiStudioApp() {
       data-testid="ai-studio-root"
       data-studio-theme={settings.aiStudioTheme}
       data-studio-backdrop={settings.aiStudioBackdrop}
-      className="studio-shell relative h-screen w-screen flex flex-col gap-2.5 p-3 select-none overflow-hidden"
+      className="studio-shell relative h-screen w-screen flex flex-col gap-3 p-3.5 select-none overflow-hidden"
       style={
         {
           '--studio-outer-alpha': '0',
@@ -272,16 +300,16 @@ export function AiStudioApp() {
             void hostBridge.send('studio:windowControl', { action: 'dragMove' }).catch(() => {});
           }
         }}
-        className="studio-content-layer studio-pill h-12 shrink-0 rounded-full px-3 flex items-center justify-between gap-2.5"
+        className="studio-content-layer studio-pill h-[52px] shrink-0 rounded-full px-3.5 flex items-center justify-between gap-3"
       >
         {/* Brand + Live Weather Summary Chip */}
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="h-7 w-7 shrink-0 rounded-full bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center text-white shadow-sm">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="h-7 w-7 shrink-0 rounded-full bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-500 ring-1 ring-white/25 flex items-center justify-center text-white shadow-sm">
             <BookOpen className="h-3.5 w-3.5" />
           </div>
           <span
-            className={`text-[12.5px] font-semibold tracking-tight truncate ${
-              isLight ? 'text-zinc-900' : 'text-zinc-100'
+            className={`text-[13px] font-semibold tracking-tight truncate ${
+              isLight ? 'text-zinc-900' : 'text-zinc-50'
             }`}
           >
             MP Workspace
@@ -291,10 +319,10 @@ export function AiStudioApp() {
             type="button"
             data-testid="weather-header-pill"
             onClick={() => setActiveView('weather')}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors max-w-[235px] ${
+            className={`cursor-pointer inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all duration-150 active:scale-[0.98] max-w-[235px] ${
               isLight
-                ? 'border-black/10 bg-white/60 text-zinc-800 hover:bg-white/90'
-                : 'border-white/15 bg-white/[0.06] text-zinc-100 hover:bg-white/10'
+                ? 'border-black/10 bg-white/70 text-zinc-800 hover:bg-white shadow-sm'
+                : 'border-white/15 bg-white/[0.07] text-zinc-100 hover:bg-white/[0.12]'
             }`}
           >
             <WeatherConditionIcon
@@ -302,7 +330,7 @@ export function AiStudioApp() {
               isDay={weather?.isDay ?? true}
               className="h-3.5 w-3.5 shrink-0"
             />
-            <span className="truncate">
+            <span className="truncate tabular-nums">
               {tempDisplay} · {weather ? `${weather.location.city}` : wt(settings.language, 'ws.weather.liveChip')}
             </span>
           </button>
@@ -310,14 +338,15 @@ export function AiStudioApp() {
 
         {/* Center Notebook / Quick Search Bar */}
         <div
-          className={`hidden sm:flex items-center gap-2 flex-1 max-w-xs rounded-full border px-2.5 py-1 ${
+          className={`hidden sm:flex items-center gap-2 flex-1 max-w-xs rounded-full border px-3 py-1 transition-colors ${
             isLight
-              ? 'border-black/10 bg-white/50 text-zinc-900'
-              : 'border-white/15 bg-white/[0.06] text-zinc-100'
+              ? 'border-black/10 bg-white/60 text-zinc-900 focus-within:bg-white/85 focus-within:border-sky-500/45'
+              : 'border-white/15 bg-white/[0.06] text-zinc-100 focus-within:bg-white/[0.1] focus-within:border-sky-400/50'
           }`}
         >
           <Search className="h-3.5 w-3.5 shrink-0 opacity-60" />
           <input
+            ref={searchInputRef}
             type="text"
             aria-label={wt(settings.language, 'ws.searchAria')}
             value={quickSearchDraft}
@@ -336,6 +365,13 @@ export function AiStudioApp() {
               isLight ? 'text-zinc-900 placeholder:text-zinc-500' : 'text-zinc-100 placeholder:text-zinc-400'
             }`}
           />
+          <kbd
+            className={`hidden lg:inline-flex shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-medium ${
+              isLight ? 'bg-black/[0.06] text-zinc-500' : 'bg-white/10 text-zinc-400'
+            }`}
+          >
+            Ctrl+K
+          </kbd>
         </div>
 
         {/* Right Polarity, Stealth, Glass & Window Controls */}
@@ -473,27 +509,28 @@ export function AiStudioApp() {
       )}
 
       {/* Spatial Middle Row: Floating Left Vertical Capsule Rail + Central Frosted Canvas */}
-      <div className="studio-content-layer flex-1 min-h-0 flex gap-2.5 items-stretch">
+      <div className="studio-content-layer flex-1 min-h-0 flex gap-3 items-stretch">
         <aside
           aria-label="Workspace quick rail"
           className="studio-pill w-12 shrink-0 rounded-full py-2.5 flex flex-col items-center justify-between gap-2"
         >
           <div className="flex flex-col items-center gap-1.5">
-            {navItems.map(({ id, label, Icon }) => {
+            {navItems.map(({ id, label, Icon }, idx) => {
               const active = activeView === id;
               return (
                 <button
                   key={id}
                   type="button"
-                  title={label}
+                  title={`${label} (Ctrl+${idx + 1})`}
                   aria-label={`${label} rail tab`}
+                  aria-current={active ? 'page' : undefined}
                   onClick={() => setActiveView(id)}
-                  className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors ${
+                  className={`cursor-pointer h-8 w-8 rounded-full flex items-center justify-center transition-all duration-150 active:scale-95 ${
                     active
                       ? 'studio-active-pill'
                       : isLight
-                        ? 'text-zinc-700 hover:bg-black/10'
-                        : 'text-zinc-300 hover:bg-white/10'
+                        ? 'text-zinc-700 hover:bg-black/10 hover:text-zinc-950'
+                        : 'text-zinc-300 hover:bg-white/10 hover:text-white'
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -508,9 +545,9 @@ export function AiStudioApp() {
               aria-label={topmost ? wt(settings.language, 'ws.unpinAria') : wt(settings.language, 'ws.pinAria')}
               title={wt(settings.language, 'ws.pinTooltip')}
               onClick={handleToggleTopmost}
-              className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors ${
+              className={`cursor-pointer h-8 w-8 rounded-full flex items-center justify-center transition-all duration-150 active:scale-95 ${
                 topmost
-                  ? 'bg-sky-500/25 text-sky-600'
+                  ? 'bg-sky-500/25 text-sky-500'
                   : isLight
                     ? 'text-zinc-700 hover:bg-black/10'
                     : 'text-zinc-300 hover:bg-white/10'
@@ -524,7 +561,7 @@ export function AiStudioApp() {
               aria-label={wt(settings.language, 'ws.settingsTitle')}
               title={wt(settings.language, 'ws.settingsTitle')}
               onClick={() => void hostBridge.send('app:openSettingsWindow', {}).catch(() => {})}
-              className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors ${
+              className={`cursor-pointer h-8 w-8 rounded-full flex items-center justify-center transition-all duration-150 active:scale-95 ${
                 isLight ? 'text-zinc-700 hover:bg-black/10' : 'text-zinc-300 hover:bg-white/10'
               }`}
             >
@@ -534,54 +571,56 @@ export function AiStudioApp() {
         </aside>
 
         {/* Central Frosted Glass Canvas */}
-        <main className="studio-canvas flex-1 min-w-0 rounded-[28px] p-3 flex flex-col min-h-0 overflow-hidden">
-          {activeView === 'weather' && (
-            <WeatherWorkspaceView
-              language={settings.language}
-              surfaceTheme={settings.aiStudioTheme}
-              weather={weather}
-              weatherUnit={settings.weatherUnit}
-              onWeatherChange={setWeather}
-              onChangeUnit={(u) => updateStudioSetting('weatherUnit', u)}
-            />
-          )}
+        <main className="studio-canvas flex-1 min-w-0 rounded-[28px] p-3.5 flex flex-col min-h-0 overflow-hidden">
+          <div key={activeView} className="studio-view-enter h-full min-h-0 flex flex-col">
+            {activeView === 'weather' && (
+              <WeatherWorkspaceView
+                language={settings.language}
+                surfaceTheme={settings.aiStudioTheme}
+                weather={weather}
+                weatherUnit={settings.weatherUnit}
+                onWeatherChange={setWeather}
+                onChangeUnit={(u) => updateStudioSetting('weatherUnit', u)}
+              />
+            )}
 
-          {activeView === 'notebooks' && (
-            <NotebooksWorkspaceView
-              language={settings.language}
-              surfaceTheme={settings.aiStudioTheme}
-              externalSearchQuery={notebookSearchFilter}
-              onSendToDocument={(t, c) => handleSendToDocument(t, c)}
-            />
-          )}
+            {activeView === 'notebooks' && (
+              <NotebooksWorkspaceView
+                language={settings.language}
+                surfaceTheme={settings.aiStudioTheme}
+                externalSearchQuery={notebookSearchFilter}
+                onSendToDocument={(t, c) => handleSendToDocument(t, c)}
+              />
+            )}
 
-          {activeView === 'agenda' && (
-            <AgendaWorkspaceView
-              language={settings.language}
-              surfaceTheme={settings.aiStudioTheme}
-            />
-          )}
+            {activeView === 'agenda' && (
+              <AgendaWorkspaceView
+                language={settings.language}
+                surfaceTheme={settings.aiStudioTheme}
+              />
+            )}
 
-          {activeView === 'translate' && (
-            <TranslatorStudioView
-              language={settings.language}
-              surfaceTheme={settings.aiStudioTheme}
-              defaultTargetLanguage={settings.aiDefaultTargetLanguage}
-              defaultTone={settings.aiDefaultTone}
-              initialText={translatePrefill}
-              onSendToDocument={(t, c) => handleSendToDocument(t, c)}
-            />
-          )}
+            {activeView === 'translate' && (
+              <TranslatorStudioView
+                language={settings.language}
+                surfaceTheme={settings.aiStudioTheme}
+                defaultTargetLanguage={settings.aiDefaultTargetLanguage}
+                defaultTone={settings.aiDefaultTone}
+                initialText={translatePrefill}
+                onSendToDocument={(t, c) => handleSendToDocument(t, c)}
+              />
+            )}
 
-          {activeView === 'document' && (
-            <DocumentStudioView
-              language={settings.language}
-              surfaceTheme={settings.aiStudioTheme}
-              initialTitle={docTitle || wt(settings.language, 'ws.doc.defaultTitle')}
-              initialContent={docContent}
-              initialCitations={docCitations}
-            />
-          )}
+            {activeView === 'document' && (
+              <DocumentStudioView
+                language={settings.language}
+                surfaceTheme={settings.aiStudioTheme}
+                initialTitle={docTitle || wt(settings.language, 'ws.doc.defaultTitle')}
+                initialContent={docContent}
+                initialCitations={docCitations}
+              />
+            )}
+          </div>
         </main>
       </div>
 
@@ -591,22 +630,24 @@ export function AiStudioApp() {
           aria-label="MP Workspace views"
           className="studio-pill inline-flex items-center gap-1 rounded-full p-1"
         >
-          {navItems.map(({ id, label }) => {
+          {navItems.map(({ id, label, Icon }) => {
             const active = activeView === id;
             return (
               <button
                 key={id}
                 type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setActiveView(id as Exclude<AiStudioView, 'chat'>)}
-                className={`rounded-full px-3.5 py-1 text-[11.5px] font-medium transition-colors ${
+                className={`cursor-pointer inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11.5px] font-medium transition-all duration-150 active:scale-[0.97] ${
                   active
                     ? 'studio-active-pill'
                     : isLight
-                      ? 'text-zinc-700 hover:text-zinc-950'
-                      : 'text-zinc-300 hover:text-white'
+                      ? 'text-zinc-700 hover:bg-black/[0.06] hover:text-zinc-950'
+                      : 'text-zinc-300 hover:bg-white/[0.08] hover:text-white'
                 }`}
               >
-                {label}
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span>{label}</span>
               </button>
             );
           })}

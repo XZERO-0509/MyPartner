@@ -41,7 +41,7 @@ export function GlassAppearancePopover({
     <div
       role="dialog"
       aria-label="Glass and Opacity Settings"
-      className="studio-popover absolute right-4 top-16 z-50 w-72 p-3.5 space-y-3 text-xs text-zinc-100"
+      className="studio-popover studio-view-enter absolute right-4 top-16 z-50 w-72 p-4 space-y-3.5 text-xs text-zinc-100"
     >
       <div className="flex items-center justify-between">
         <div className="inline-flex items-center gap-1.5 font-semibold text-white">
@@ -100,7 +100,7 @@ export function GlassAppearancePopover({
           step={1}
           value={windowOpacityPercent}
           onChange={(e) => onWindowOpacityChange(Number(e.target.value))}
-          className="w-full accent-[#0A84FF]"
+          className="w-full cursor-pointer accent-[#0A84FF]"
         />
       </div>
 
@@ -118,7 +118,7 @@ export function GlassAppearancePopover({
           step={1}
           value={textOpacityPercent}
           onChange={(e) => onTextOpacityChange(Number(e.target.value))}
-          className="w-full accent-[#0A84FF]"
+          className="w-full cursor-pointer accent-[#0A84FF]"
         />
       </div>
 

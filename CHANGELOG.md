@@ -2,6 +2,16 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.2.2.0] - 2026-12-17
+### Improved (UI/UX Pro Max Visual & Ergonomics Overhaul)
+- **Design Tokens, Keyboard Accessibility & Reduced Motion (`studio.css`, `island.css`, `settings.css`):**
+  - Added semantic Light/Dark surface tokens (`.studio-subcard`, `.studio-card-interactive`, `--studio-focus-ring`, `--studio-divider`), smooth tab-enter keyframes (`.studio-view-enter`, `.settings-section-enter`), global high-contrast `:focus-visible` keyboard focus rings, and `@media (prefers-reduced-motion: reduce)` guards across all three windows while preserving zero `backdrop-filter`.
+- **MP Workspace Shell & 5 Views (`AiStudioApp.tsx`, `GlassAppearancePopover.tsx`, `WeatherWorkspaceView.tsx`, `NotebooksWorkspaceView.tsx`, `AgendaWorkspaceView.tsx`, `TranslatorStudioView.tsx`, `DocumentStudioView.tsx`):**
+  - Added `Ctrl+1`–`Ctrl+5` workspace view shortcuts, `Ctrl+K` quick notebook search focus, `Escape` popover dismiss, bottom pill icons, and smooth view transitions.
+  - Upgraded the Weather dashboard with a prominent Hero display (`text-5xl`), current-hour card highlight, AQI/Humidity progress bars, and UV spectrum indicator; unified Light/Dark card contrast and interactive lift across Topic Notebooks, Agenda rows, Translator swap controls, and Document Markdown Editor/Preview.
+- **Dynamic Island & Settings (`IslandShell.tsx`, `ExpandedCard.tsx`, `LiveTab.tsx`, `SettingsApp.tsx`, `SettingControls.tsx`, `AppearanceSection.tsx`):**
+  - Added a spring-animated `layoutId="island-tab-pill"` sliding indicator in Dynamic Island's tab bar, idle weather pill separator, richer Settings sidebar with active sky indicator, dynamic gradient-filled sliders, and an atmospheric desktop preview stage in Appearance settings.
+
 ## [2.2.1.0] - 2026-12-07
 ### Added & Changed
 - **MP Workspace Full Parent-Language Sync (`workspaceTranslations.ts`, `translations.ts`, `AiStudioApp.tsx`, `WeatherWorkspaceView.tsx`, `NotebooksWorkspaceView.tsx`, `AgendaWorkspaceView.tsx`, `TranslatorStudioView.tsx`, `DocumentStudioView.tsx`, `GlassAppearancePopover.tsx`, `LiveTab.tsx`, `AiSettingsSection.tsx`):**

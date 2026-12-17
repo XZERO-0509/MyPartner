@@ -147,7 +147,7 @@ export function TranslatorStudioView({
   return (
     <div className="h-full flex flex-col gap-3 min-h-0">
       {/* Toolbar */}
-      <div className="studio-card rounded-[20px] p-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="studio-card rounded-[22px] p-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <WorldLanguagePicker
             surfaceTheme={surfaceTheme}
@@ -160,9 +160,9 @@ export function TranslatorStudioView({
             type="button"
             aria-label="Swap languages"
             onClick={handleSwap}
-            className={`rounded-full border p-1.5 transition-colors ${
+            className={`cursor-pointer rounded-full border p-1.5 transition-all duration-300 hover:rotate-180 active:scale-95 ${
               isLight
-                ? 'border-black/10 bg-white/70 text-zinc-700 hover:bg-white'
+                ? 'border-black/10 bg-white/75 text-zinc-700 hover:bg-white'
                 : 'border-white/10 bg-white/[0.06] text-zinc-300 hover:bg-white/10 hover:text-white'
             }`}
           >
@@ -263,7 +263,7 @@ export function TranslatorStudioView({
 
       {/* Side-by-Side Frosted Cards */}
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="studio-card rounded-[20px] p-3 flex flex-col min-h-0">
+        <div className="studio-card rounded-[22px] p-3.5 flex flex-col min-h-0">
           <div className={`flex items-center justify-between text-[11px] pb-2 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
             <span>{wt(language, 'ws.tr.sourceLabel', { lang: sourceLang })}</span>
             <span>{wt(language, 'ws.tr.charsCount', { count: sourceText.length })}</span>
@@ -294,15 +294,15 @@ export function TranslatorStudioView({
               }
             }}
             placeholder={wt(language, 'ws.tr.sourcePlaceholder')}
-            className={`flex-1 resize-none rounded-xl border p-3 text-xs leading-relaxed focus:border-sky-400/60 focus:outline-none studio-scroll ${
+            className={`flex-1 resize-none rounded-xl border p-3.5 text-[13px] leading-relaxed focus:border-sky-400/60 focus:outline-none studio-scroll ${
               isLight
-                ? 'border-black/10 bg-white/55 text-zinc-900 placeholder:text-zinc-500'
+                ? 'border-black/10 bg-white/60 text-zinc-900 placeholder:text-zinc-500'
                 : 'border-white/10 bg-white/[0.03] text-zinc-100 placeholder:text-zinc-400/70'
             }`}
           />
         </div>
 
-        <div className="studio-card rounded-[20px] p-3 flex flex-col min-h-0">
+        <div className="studio-card rounded-[22px] p-3.5 flex flex-col min-h-0">
           <div className={`flex items-center justify-between text-[11px] pb-2 ${isLight ? 'text-zinc-600' : 'text-zinc-400'}`}>
             <span>{wt(language, 'ws.tr.targetLabel', { lang: targetLang })}</span>
             <div className="flex items-center gap-2">

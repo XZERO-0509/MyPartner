@@ -149,13 +149,21 @@ export function ExpandedCard() {
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setActiveTab(tab.id)}
-                className={`relative whitespace-nowrap rounded-full px-2 py-1 text-[10.5px] font-medium transition-colors ${
+                className={`cursor-pointer relative whitespace-nowrap rounded-full px-2.5 py-1 text-[10.5px] font-medium transition-colors ${
                   selected
-                    ? 'bg-white text-black shadow-sm'
-                    : 'text-white/65 hover:text-white'
+                    ? 'text-black'
+                    : 'text-white/70 hover:text-white'
                 }`}
               >
-                {tr(tab.labelKey)}
+                {selected && (
+                  <motion.span
+                    layoutId="island-tab-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.7 }}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-full bg-white shadow-sm"
+                  />
+                )}
+                <span className="relative z-10">{tr(tab.labelKey)}</span>
               </button>
             );
           })}
@@ -168,10 +176,10 @@ export function ExpandedCard() {
             aria-label={privacyMode ? 'Disable privacy mode' : 'Enable privacy mode'}
             title={`${tr('summary.privacyMode')}: ${privacyMode ? tr('summary.on') : tr('summary.off')}`}
             onClick={handleTogglePrivacyMode}
-            className={`p-1.5 rounded-full transition-colors ${
+            className={`cursor-pointer p-1.5 rounded-full transition-all active:scale-95 ${
               privacyMode
                 ? 'bg-amber-500/20 text-amber-300'
-                : 'text-white/50 hover:text-white hover:bg-white/10'
+                : 'text-white/55 hover:text-white hover:bg-white/10'
             }`}
           >
             {privacyMode ? <EyeOff className="h-3.5 w-3.5" /> : <Shield className="h-3.5 w-3.5" />}
@@ -181,10 +189,10 @@ export function ExpandedCard() {
             aria-label={isPinned ? 'Unpin island' : 'Pin island open'}
             title={isPinned ? tr('island.unpin') : tr('island.pinOpen')}
             onClick={() => setPinned(!isPinned)}
-            className={`p-1.5 rounded-full transition-colors ${
+            className={`cursor-pointer p-1.5 rounded-full transition-all active:scale-95 ${
               isPinned
                 ? 'bg-[#0A84FF]/25 text-[#64D2FF]'
-                : 'text-white/50 hover:text-white hover:bg-white/10'
+                : 'text-white/55 hover:text-white hover:bg-white/10'
             }`}
           >
             {isPinned ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
@@ -194,7 +202,7 @@ export function ExpandedCard() {
             aria-label="Open Settings"
             title={tr('island.settings')}
             onClick={() => void hostBridge.send('app:openSettingsWindow', {}).catch(() => {})}
-            className="p-1.5 rounded-full text-white/65 hover:text-white hover:bg-white/10 transition-colors"
+            className="cursor-pointer p-1.5 rounded-full text-white/65 hover:text-white hover:bg-white/10 transition-all active:scale-95"
           >
             <Settings className="h-3.5 w-3.5" />
           </button>
@@ -203,7 +211,7 @@ export function ExpandedCard() {
             aria-label="Collapse island"
             title={tr('island.collapse')}
             onClick={() => collapse()}
-            className="p-1.5 rounded-full text-white/50 hover:text-white hover:bg-white/10 transition-colors"
+            className="cursor-pointer p-1.5 rounded-full text-white/55 hover:text-white hover:bg-white/10 transition-all active:scale-95"
           >
             <ChevronUp className="h-3.5 w-3.5" />
           </button>
@@ -254,7 +262,7 @@ export function ExpandedCard() {
               aria-label={tr('ai.quickTitle')}
               title={`${tr('ai.quickTitle')} (${settings.hotkeyAiQuickOverlay})`}
               onClick={() => openAiOverlay()}
-              className="p-1 rounded-full text-sky-300/80 opacity-25 hover:opacity-100 focus-visible:opacity-100 hover:bg-white/10 transition-opacity"
+              className="cursor-pointer p-1.5 rounded-full text-sky-300/85 opacity-40 hover:opacity-100 focus-visible:opacity-100 hover:bg-white/10 transition-all active:scale-95"
             >
               <Languages className="h-3.5 w-3.5" />
             </button>
@@ -266,7 +274,7 @@ export function ExpandedCard() {
               aria-label={tr('calc.title')}
               title={`${tr('calc.title')} (${settings.hotkeyCalculator})`}
               onClick={() => openCalculator()}
-              className="p-1 rounded-full text-white/75 opacity-25 hover:opacity-100 focus-visible:opacity-100 hover:bg-white/10 transition-opacity"
+              className="cursor-pointer p-1.5 rounded-full text-white/80 opacity-40 hover:opacity-100 focus-visible:opacity-100 hover:bg-white/10 transition-all active:scale-95"
             >
               <Calculator className="h-3.5 w-3.5" />
             </button>

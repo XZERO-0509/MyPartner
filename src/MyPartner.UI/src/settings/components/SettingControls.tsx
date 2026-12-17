@@ -13,8 +13,8 @@ export interface SectionHeaderProps {
 export function SectionHeader({ title, description }: SectionHeaderProps) {
   return (
     <header className="mb-5">
-      <h2 className="text-lg font-semibold tracking-tight text-zinc-100">{title}</h2>
-      <p className="mt-1 text-xs text-zinc-400">{description}</p>
+      <h2 className="text-xl font-semibold tracking-tight text-zinc-50">{title}</h2>
+      <p className="mt-1 text-xs leading-relaxed text-zinc-400">{description}</p>
     </header>
   );
 }
@@ -27,11 +27,11 @@ export interface SettingCardProps {
 
 export function SettingCard({ title, description, children }: SettingCardProps) {
   return (
-    <section className="rounded-2xl border border-white/10 bg-zinc-900/70 p-4 space-y-4">
+    <section className="rounded-2xl border border-white/[0.08] bg-zinc-900/75 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_8px_24px_rgba(0,0,0,0.22)] space-y-4">
       {(title || description) && (
-        <div className="border-b border-white/5 pb-3">
-          {title && <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">{title}</h3>}
-          {description && <p className="mt-0.5 text-xs text-zinc-500">{description}</p>}
+        <div className="border-b border-white/[0.06] pb-3">
+          {title && <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">{title}</h3>}
+          {description && <p className="mt-0.5 text-xs text-zinc-400">{description}</p>}
         </div>
       )}
       <div className="space-y-3.5">{children}</div>
@@ -57,7 +57,7 @@ export function ToggleRow({
   disabled = false,
 }: ToggleRowProps) {
   return (
-    <div className="flex items-center justify-between gap-4">
+    <div className="flex items-center justify-between gap-4 rounded-xl -mx-2 px-2 py-1.5 hover:bg-white/[0.025] transition-colors">
       <div className="min-w-0 flex-1">
         <label htmlFor={id} className="block text-sm font-medium text-zinc-100 cursor-pointer">
           {label}
@@ -75,7 +75,7 @@ export function ToggleRow({
         />
         <span
           aria-hidden="true"
-          className="h-6 w-11 rounded-full bg-zinc-700 transition-colors peer-checked:bg-emerald-500 peer-focus-visible:ring-2 peer-focus-visible:ring-sky-400 peer-disabled:opacity-50 after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-5"
+          className="h-6 w-11 rounded-full bg-zinc-700 transition-colors peer-checked:bg-emerald-500 peer-focus-visible:ring-2 peer-focus-visible:ring-sky-400 peer-disabled:opacity-50 after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:after:translate-x-5"
         />
       </label>
     </div>
@@ -109,8 +109,11 @@ export function SliderRow({
   disabled = false,
   onChange,
 }: SliderRowProps) {
+  const span = Math.max(1, max - min);
+  const pct = Math.max(0, Math.min(100, ((value - min) / span) * 100));
+
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <div className="flex items-center justify-between gap-4">
         <div>
           <label htmlFor={id} className="block text-sm font-medium text-zinc-100">
@@ -118,7 +121,7 @@ export function SliderRow({
           </label>
           {description && <p className="text-xs text-zinc-400">{description}</p>}
         </div>
-        <span className="rounded-md bg-white/5 px-2 py-0.5 text-xs font-semibold text-zinc-200 tabular-nums">
+        <span className="rounded-lg border border-white/[0.08] bg-white/[0.06] px-2.5 py-0.5 text-xs font-semibold text-zinc-100 tabular-nums">
           {valueDisplay ?? `${value}${unit}`}
         </span>
       </div>
@@ -131,6 +134,9 @@ export function SliderRow({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(Number(e.target.value))}
+        style={{
+          background: `linear-gradient(to right, #0A84FF 0%, #38BDF8 ${pct}%, rgba(255,255,255,0.14) ${pct}%, rgba(255,255,255,0.14) 100%)`,
+        }}
         className="settings-slider w-full"
       />
     </div>
@@ -168,10 +174,10 @@ export function SegmentedGroup<T extends string>({
               type="button"
               aria-pressed={active}
               onClick={() => onChange(opt.value)}
-              className={`rounded-xl border px-3 py-2 text-left transition-colors ${
+              className={`cursor-pointer rounded-xl border px-3 py-2.5 text-left transition-all duration-150 active:scale-[0.985] ${
                 active
-                  ? 'border-sky-400/70 bg-sky-500/15 text-white'
-                  : 'border-white/10 bg-zinc-950/60 text-zinc-300 hover:border-white/20 hover:bg-zinc-800/60'
+                  ? 'border-sky-400/70 bg-sky-500/15 text-white shadow-[inset_0_1px_0_rgba(125,211,252,0.2)]'
+                  : 'border-white/10 bg-zinc-950/60 text-zinc-300 hover:border-white/25 hover:bg-zinc-800/60'
               }`}
             >
               <div className="text-xs font-semibold">{opt.label}</div>

@@ -220,13 +220,13 @@ export function SettingsApp() {
   }, []);
 
   return (
-    <div className="h-screen overflow-hidden bg-zinc-950 text-zinc-100 flex">
+    <div className="h-screen overflow-hidden bg-transparent text-zinc-100 flex">
       {/* Sidebar Navigation */}
-      <aside className="relative z-10 w-60 shrink-0 h-full overflow-y-auto border-r border-white/10 bg-zinc-950/90 p-4 flex flex-col justify-between">
+      <aside className="relative z-10 w-60 shrink-0 h-full overflow-y-auto border-r border-white/[0.08] bg-zinc-950/75 p-4 flex flex-col justify-between">
         <div>
-          <div className="px-2 pb-4 border-b border-white/10">
+          <div className="px-2 pb-4 border-b border-white/[0.08]">
             <div className="flex items-center gap-2.5">
-              <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-black border border-white/15 text-xs font-bold tracking-tight text-white">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600 ring-1 ring-white/20 text-xs font-bold tracking-tight text-white shadow-sm">
                 MP
               </span>
               <div>
@@ -247,13 +247,16 @@ export function SettingsApp() {
                   type="button"
                   aria-current={active ? 'page' : undefined}
                   onClick={() => setActiveSection(id)}
-                  className={`w-full cursor-pointer select-none flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium transition-colors ${
+                  className={`relative w-full cursor-pointer select-none flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium transition-all duration-150 ${
                     active
-                      ? 'bg-white/10 text-white border border-white/10'
-                      : 'text-zinc-400 hover:bg-white/5 hover:text-zinc-200 border border-transparent'
+                      ? 'bg-sky-500/12 text-white border border-sky-400/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                      : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100 border border-transparent'
                   }`}
                 >
-                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-sky-400' : 'text-zinc-500'}`} />
+                  {active && (
+                    <span aria-hidden="true" className="absolute left-1 top-2 bottom-2 w-0.5 rounded-full bg-sky-400" />
+                  )}
+                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-sky-400' : 'text-zinc-400'}`} />
                   <span>{t(settings.language, labelKey)}</span>
                 </button>
               );
@@ -261,16 +264,16 @@ export function SettingsApp() {
           </nav>
         </div>
 
-        <div className="rounded-xl border border-white/10 bg-zinc-900/50 p-3 text-[11px] text-zinc-400 space-y-1">
+        <div className="rounded-xl border border-white/[0.08] bg-zinc-900/65 p-3 text-[11px] text-zinc-400 space-y-1.5">
           <div className="flex items-center justify-between">
             <span>{t(settings.language, 'summary.style')}</span>
-            <span className="font-medium text-zinc-200">
+            <span className="font-medium text-zinc-200 tabular-nums">
               {settings.style === 'notch' ? t(settings.language, 'summary.notch') : t(settings.language, 'summary.pill')} · {settings.scalePercent}%
             </span>
           </div>
           <div className="flex items-center justify-between">
             <span>{t(settings.language, 'summary.privacyMode')}</span>
-            <span className={settings.privacyMode ? 'font-medium text-emerald-400' : 'text-zinc-500'}>
+            <span className={settings.privacyMode ? 'font-medium text-emerald-400' : 'text-zinc-400'}>
               {settings.privacyMode ? t(settings.language, 'summary.on') : t(settings.language, 'summary.off')}
             </span>
           </div>
@@ -296,41 +299,43 @@ export function SettingsApp() {
             </div>
           )}
           <SettingsSectionBoundary sectionKey={activeSection}>
-            {activeSection === 'appearance' && (
-              <AppearanceSection settings={settings} onUpdate={handleUpdateSetting} />
-            )}
-            {activeSection === 'behavior' && (
-              <BehaviorSection
-                settings={settings}
-                monitors={monitors}
-                startupPending={startupPending}
-                onUpdate={handleUpdateSetting}
-                onToggleStartup={(enabled) => void handleToggleStartup(enabled)}
-              />
-            )}
-            {activeSection === 'modules' && (
-              <ModulesSection settings={settings} onUpdate={handleUpdateSetting} />
-            )}
-            {activeSection === 'ai' && (
-              <AiSettingsSection
-                settings={settings}
-                aiStatus={aiStatus}
-                onUpdate={handleUpdateSetting}
-                onRefreshAiStatus={() => {
-                  void hostBridge.send('ai:getProviderStatus', {}).then((res) => {
-                    if (res.ok && res.data) {
-                      setAiStatus(res.data);
-                    }
-                  }).catch(() => {});
-                }}
-              />
-            )}
-            {activeSection === 'privacy' && (
-              <PrivacySecuritySection settings={settings} onUpdate={handleUpdateSetting} />
-            )}
-            {activeSection === 'data' && (
-              <DataBackupSection language={settings.language} onSettingsReload={loadSettingsFromHost} />
-            )}
+            <div key={activeSection} className="settings-section-enter">
+              {activeSection === 'appearance' && (
+                <AppearanceSection settings={settings} onUpdate={handleUpdateSetting} />
+              )}
+              {activeSection === 'behavior' && (
+                <BehaviorSection
+                  settings={settings}
+                  monitors={monitors}
+                  startupPending={startupPending}
+                  onUpdate={handleUpdateSetting}
+                  onToggleStartup={(enabled) => void handleToggleStartup(enabled)}
+                />
+              )}
+              {activeSection === 'modules' && (
+                <ModulesSection settings={settings} onUpdate={handleUpdateSetting} />
+              )}
+              {activeSection === 'ai' && (
+                <AiSettingsSection
+                  settings={settings}
+                  aiStatus={aiStatus}
+                  onUpdate={handleUpdateSetting}
+                  onRefreshAiStatus={() => {
+                    void hostBridge.send('ai:getProviderStatus', {}).then((res) => {
+                      if (res.ok && res.data) {
+                        setAiStatus(res.data);
+                      }
+                    }).catch(() => {});
+                  }}
+                />
+              )}
+              {activeSection === 'privacy' && (
+                <PrivacySecuritySection settings={settings} onUpdate={handleUpdateSetting} />
+              )}
+              {activeSection === 'data' && (
+                <DataBackupSection language={settings.language} onSettingsReload={loadSettingsFromHost} />
+              )}
+            </div>
           </SettingsSectionBoundary>
         </div>
       </main>

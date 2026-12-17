@@ -517,19 +517,14 @@ export function NotebooksWorkspaceView({
                 filteredSources.map((src) => {
                   const selected = src.id === selectedSourceId;
                   return (
-                    <div
-                      key={src.id}
-                      className={`group rounded-xl border p-2.5 transition-colors cursor-pointer ${
-                        selected
-                          ? isLight
-                            ? 'border-sky-500/45 bg-sky-500/15'
-                            : 'border-sky-400/45 bg-sky-500/15'
-                          : isLight
-                            ? 'border-black/10 bg-white/55 hover:bg-white/80'
-                            : 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08]'
-                      }`}
-                      onClick={() => void handleSelectSource(src)}
-                    >
+                      <div
+                        className={`studio-subcard group rounded-xl p-2.5 transition-colors cursor-pointer ${
+                          selected
+                            ? 'ring-1 ring-sky-400/60 border-sky-400/50'
+                            : ''
+                        }`}
+                        onClick={() => void handleSelectSource(src)}
+                      >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
@@ -843,11 +838,11 @@ export function NotebooksWorkspaceView({
                 <div
                   key={nb.id}
                   onClick={() => void loadNotebookDetail(nb.id)}
-                  className="studio-card relative rounded-[20px] min-h-[144px] p-4 flex flex-col justify-between overflow-hidden cursor-pointer hover:brightness-110 transition-all"
+                  className="studio-card studio-card-interactive relative rounded-[22px] min-h-[154px] p-4 flex flex-col justify-between overflow-hidden"
                   style={
                     nb.coverImageDataUrl
                       ? {
-                          backgroundImage: `linear-gradient(180deg, rgba(10,13,20,0.18), rgba(10,13,20,0.84)), url(${nb.coverImageDataUrl})`,
+                          backgroundImage: `linear-gradient(180deg, rgba(10,13,20,0.16), rgba(10,13,20,0.88)), url(${nb.coverImageDataUrl})`,
                           backgroundSize: 'cover',
                           backgroundPosition: 'center',
                           color: '#ffffff',
@@ -928,6 +923,7 @@ export function NotebooksWorkspaceView({
                         {nb.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
                         <span>{nb.pinned ? wt(language, 'ws.nb.unpin') : wt(language, 'ws.nb.pinTop')}</span>
                       </button>
+                      <div className="my-1 border-t border-white/10" />
                       <button
                         type="button"
                         onClick={() => void handleDeleteNotebook(nb.id)}
@@ -972,7 +968,7 @@ export function NotebooksWorkspaceView({
                   key={nb.id}
                   type="button"
                   onClick={() => void loadNotebookDetail(nb.id)}
-                  className="studio-card w-full rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:brightness-105"
+                  className="studio-card studio-card-interactive w-full rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-left"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span className="text-lg">{nb.emoji}</span>
@@ -1024,7 +1020,7 @@ export function NotebooksWorkspaceView({
               <p className="text-xs opacity-65">{wt(language, 'ws.nb.quickEmpty')}</p>
             ) : (
               quickNotes.map((qn) => (
-                <div key={qn.id} className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5 space-y-1.5">
+                <div key={qn.id} className="studio-subcard rounded-xl p-3 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold">{qn.title || wt(language, 'ws.nb.quickTitleDefault')}</span>
                     <div className="flex items-center gap-1.5">
