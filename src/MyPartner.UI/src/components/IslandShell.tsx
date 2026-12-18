@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { AnimatePresence, motion, type MotionStyle } from 'framer-motion';
+import { hostBridge } from '../bridge/hostBridge';
 import type { AnimationFeel } from '../bridge/types';
 import { focusEngineStore } from '../state/focusEngine';
 import { islandStore, useIslandStore } from '../state/islandStore';
@@ -134,8 +135,8 @@ export function IslandShell() {
   const collapse = useIslandStore((s) => s.collapse);
   const cycleSecondary = useIslandStore((s) => s.cycleSecondary);
 
+  const isHovered = useIslandStore((s) => s.isPointerInside);
   const [clockLabel, setClockLabel] = useState(() => formatIdleTime(new Date()));
-  const [isHovered, setIsHovered] = useState(false);
   const [notchSize, setNotchSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const primaryShellRef = useRef<HTMLDivElement | null>(null);
   const notchGradRef = useRef<SVGLinearGradientElement | null>(null);
@@ -212,7 +213,7 @@ export function IslandShell() {
   const isIdleFaded = mode === 'idle' && settings.idleFadeEnabled && !isHovered;
   const isMediaPlaying = media?.status === 'playing';
   const showBeatAura = isMediaPlaying && settings.musicBeatAuraEnabled;
-  const hideRgbForFullIdle = isIdleFaded && !musicAppDetected;
+  const hideRgbForFullIdle = isIdleFaded && !musicAppDetected && settings.rgbHaloMode !== 'always';
   const showRgbHalo =
     !isHidden &&
     !isExpanded &&
@@ -222,15 +223,19 @@ export function IslandShell() {
       (settings.rgbHaloMode === 'idleAndMusic' && (mode === 'idle' || musicAppDetected)) ||
       (settings.rgbHaloMode === 'musicOnly' && musicAppDetected));
   const hasMediaBackdrop =
+    settings.ambientGlow &&
     Boolean(media && media.status !== 'stopped') &&
-    (mode === 'compact' || mode === 'split' || mode === 'expanded') &&
-    (Boolean(isSafeImageSrc(media?.albumArtDataUrl)) || settings.ambientGlow);
-  const boxShadow = isNotch ? 'none' : getIslandShadow(accent, settings.ambientGlow, isMediaPlaying);
+    (mode === 'compact' || mode === 'split' || mode === 'expanded');
+  const rimShadow =
+    !isNotch && rimAlpha > 0
+      ? `, inset 0 1px 0 rgba(255, 255, 255, ${Math.min(0.65, rimAlpha * 1.45).toFixed(3)}), inset 0 0 0 1px rgba(255, 255, 255, ${(rimAlpha * 0.45).toFixed(3)})`
+      : '';
+  const boxShadow = isNotch
+    ? 'none'
+    : `${getIslandShadow(accent, settings.ambientGlow, isMediaPlaying)}${rimShadow}`;
   const activeOpacity = Math.max(0.2, Math.min(1, settings.activeOpacityPercent / 100));
   const idleOpacity = Math.max(0.05, Math.min(1, settings.idleOpacityPercent / 100));
-  const targetOpacity = isIdleFaded
-    ? (showRgbHalo && musicAppDetected ? Math.max(idleOpacity, 0.45) : idleOpacity)
-    : activeOpacity;
+  const targetOpacity = isIdleFaded ? idleOpacity : activeOpacity;
 
   const cornerRadius =
     mode === 'expanded' ? (isNotch ? 22 : 28) : isNotch ? 15 : 22;
@@ -301,6 +306,20 @@ export function IslandShell() {
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
   }, [isHidden, isNotch, showRgbHalo, showBeatAura, musicAppDetected]);
+
+  useEffect(() => {
+    if (!settings.idleShowWeather || weather) {
+      return;
+    }
+    void hostBridge
+      .send('weather:get', {})
+      .then((res) => {
+        if (res.ok && res.data) {
+          islandStore.setState({ weather: res.data });
+        }
+      })
+      .catch(() => {});
+  }, [settings.idleShowWeather, weather]);
 
   if (isHidden) {
     return null;
@@ -433,11 +452,9 @@ export function IslandShell() {
       <div
         className="flex items-start gap-2"
         onMouseEnter={() => {
-          setIsHovered(true);
           onMouseEnterPill();
         }}
         onMouseLeave={() => {
-          setIsHovered(false);
           onMouseLeavePill();
         }}
       >
@@ -447,6 +464,7 @@ export function IslandShell() {
           transition={{ layout: spring }}
           data-island-hit="primary"
           data-island-style={settings.style}
+          data-island-mode={mode}
           data-island-radius={cornerRadius}
           data-island-ear={isNotch ? NOTCH_EAR_DIP : 0}
           data-idle-faded={isIdleFaded ? 'true' : 'false'}
@@ -465,7 +483,7 @@ export function IslandShell() {
           style={
             {
               borderRadius: isNotch ? undefined : borderRadiusCss,
-              borderColor: isNotch ? undefined : rimColor,
+              borderColor: isNotch ? undefined : rimAlpha > 0 ? rimColor : 'transparent',
               clipPath: isNotch && notchSize.width > 0 && notchPaths ? `path('${notchPaths.clipPath}')` : undefined,
               boxShadow,
               backgroundColor: '#000000',
@@ -501,8 +519,8 @@ export function IslandShell() {
               <path
                 d={notchPaths.strokePath}
                 fill="none"
-                stroke={rimColor}
-                strokeWidth="1"
+                stroke={rimAlpha > 0 ? rimColor : 'none'}
+                strokeWidth={rimAlpha > 0.24 ? '1.35' : '1'}
               />
               {showBeatAura && (
                 <g data-testid="island-beat-ring" style={{ opacity: 'calc(0.22 + (var(--island-beat, 0) * 0.42))' }}>

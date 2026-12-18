@@ -63,6 +63,7 @@ internal sealed class IslandAuraWindow : Window
     private bool _ambientGlow = true;
     private string _rgbHaloMode = "idleAndMusic";
     private double _targetOpacity = 1.0;
+    private double _idleOpacity = 0.18;
 
     private WpfColor _primaryColor = WpfColor.FromRgb(66, 133, 244);
     private WpfColor _secondaryColor = WpfColor.FromRgb(139, 92, 246);
@@ -273,9 +274,9 @@ internal sealed class IslandAuraWindow : Window
         }
 
         _primaryRect = primary;
-        _isExpanded = primary is not null && primary.Height >= 110;
+        _isExpanded = primary?.IsExpanded ?? (primary is not null && primary.Height >= 110);
         bool likelyIdle = primary is not null && !_isExpanded && primary.Width <= 240 && primary.Height <= 50;
-        _isIdle = likelyIdle && !_hasMediaSession;
+        _isIdle = primary?.IsIdle ?? (likelyIdle && !_hasMediaSession);
         _isNotch = primary?.FlatTop ?? _isNotch;
 
         if (_primaryRect is { } activeRect)
@@ -304,6 +305,7 @@ internal sealed class IslandAuraWindow : Window
         _idleFadeEnabled = settings.IdleFadeEnabled;
         _isHidden = isManuallyHidden || isFullscreenHidden;
         _targetOpacity = Math.Clamp(settings.ActiveOpacityPercent / 100.0, 0.2, 1.0);
+        _idleOpacity = Math.Clamp(settings.IdleOpacityPercent / 100.0, 0.05, 1.0);
 
         RefreshAnimationLoopState();
     }
@@ -327,7 +329,7 @@ internal sealed class IslandAuraWindow : Window
         _hasMediaSession = !string.Equals(payload.Status, "stopped", StringComparison.Ordinal);
         if (_primaryRect is { } rect)
         {
-            _isIdle = !_isExpanded && rect.Width <= 240 && rect.Height <= 50 && !_hasMediaSession;
+            _isIdle = rect.IsIdle ?? (!_isExpanded && rect.Width <= 240 && rect.Height <= 50 && !_hasMediaSession);
         }
         _primaryColor = ParseHexColor(payload.AccentColor, GeminiStops[0]);
         _secondaryColor = ParseHexColor(payload.SecondaryAccentColor, GeminiStops[3]);
@@ -367,7 +369,7 @@ internal sealed class IslandAuraWindow : Window
         bool isExpanded = false,
         bool isIdleFaded = false)
     {
-        if (isExpanded || (isIdleFaded && !musicAppDetected))
+        if (isExpanded)
         {
             return false;
         }
@@ -375,7 +377,7 @@ internal sealed class IslandAuraWindow : Window
         return rgbHaloMode switch
         {
             "always" => true,
-            "idleAndMusic" => isIdle || musicAppDetected,
+            "idleAndMusic" => (!isIdleFaded || musicAppDetected) && (isIdle || musicAppDetected),
             "musicOnly" => musicAppDetected,
             _ => false,
         };
@@ -612,7 +614,10 @@ internal sealed class IslandAuraWindow : Window
         }
 
         EnsureGeometries(rect, _isNotch, Math.Round(expandDip, 1), Math.Round(ambientExtraDip, 1));
-        _rootCanvas.Opacity = _targetOpacity * _visualFade;
+        double effectiveOpacity = IsIdleFaded
+            ? Math.Max(_idleOpacity, _musicAppDetected ? 0.52 : 0.35)
+            : _targetOpacity;
+        _rootCanvas.Opacity = effectiveOpacity * _visualFade;
     }
 
     private void EnsureOuterClip(double canvasW, double canvasH, HitRectDip rect, bool isNotch)

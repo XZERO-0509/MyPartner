@@ -172,6 +172,7 @@ internal partial class IslandWindow : Window
             {
                 _lastPointerOverPill = false;
                 PointerHoverChanged?.Invoke(false);
+                PostPushMessage("island:command", new { command = "pointerLeave" });
             }
 
             _dropGraceDeadlineTick = 0;
@@ -374,6 +375,10 @@ internal partial class IslandWindow : Window
         {
             _lastPointerOverPill = isOverPill;
             PointerHoverChanged?.Invoke(isOverPill);
+            if (!isOverPill)
+            {
+                PostPushMessage("island:command", new { command = "pointerLeave" });
+            }
         }
 
         bool anyButtonDown =

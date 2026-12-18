@@ -80,18 +80,40 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
             clipPath: isNotch && previewNotchPaths ? `path('${previewNotchPaths.clipPath}')` : undefined,
             borderWidth: isNotch ? 0 : '1px',
             borderStyle: isNotch ? 'none' : 'solid',
-            borderColor:
-              !isNotch && settings.rgbHaloMode !== 'off'
-                ? 'rgba(167, 139, 250, 0.42)'
-                : `rgba(255, 255, 255, ${rimAlpha})`,
+            borderColor: !isNotch
+              ? rimAlpha > 0
+                ? `rgba(255, 255, 255, ${rimAlpha})`
+                : 'transparent'
+              : undefined,
             opacity: previewHovered ? previewActiveOpacity : previewIdleOpacity,
-            boxShadow: !isNotch && settings.ambientGlow
-              ? '0 8px 24px rgba(56, 189, 248, 0.24)'
-              : isNotch
-                ? 'none'
-                : '0 6px 18px rgba(0, 0, 0, 0.65)',
+            boxShadow: !isNotch
+              ? `${
+                  settings.ambientGlow
+                    ? '0 8px 24px rgba(56, 189, 248, 0.24)'
+                    : '0 6px 18px rgba(0, 0, 0, 0.65)'
+                }${
+                  rimAlpha > 0
+                    ? `, inset 0 1px 0 rgba(255, 255, 255, ${Math.min(0.65, rimAlpha * 1.45).toFixed(3)})`
+                    : ''
+                }`
+              : 'none',
           }}
         >
+          {!isNotch && settings.rgbHaloMode !== 'off' && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-full"
+              style={{
+                padding: '1px',
+                background:
+                  'linear-gradient(90deg, rgba(66,133,244,0.65), rgba(56,189,248,0.65), rgba(139,92,246,0.65), rgba(236,72,153,0.55))',
+                WebkitMask: 'linear-gradient(#ffffff 0 0) content-box, linear-gradient(#ffffff 0 0)',
+                WebkitMaskComposite: 'xor',
+                maskComposite: 'exclude',
+                opacity: 0.55,
+              }}
+            />
+          )}
           {isNotch && previewNotchPaths && (
             <svg
               viewBox={`0 0 ${previewW} ${previewH}`}
@@ -110,14 +132,18 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
               <path
                 d={previewNotchPaths.strokePath}
                 fill="none"
-                stroke={
-                  settings.rgbHaloMode !== 'off'
-                    ? 'url(#settings-preview-rgb)'
-                    : `rgba(255, 255, 255, ${rimAlpha})`
-                }
-                strokeWidth={settings.rgbHaloMode !== 'off' ? '2' : '1'}
-                opacity={settings.rgbHaloMode !== 'off' ? 0.65 : 1}
+                stroke={rimAlpha > 0 ? `rgba(255, 255, 255, ${rimAlpha})` : 'none'}
+                strokeWidth={rimAlpha > 0.24 ? '1.35' : '1'}
               />
+              {settings.rgbHaloMode !== 'off' && (
+                <path
+                  d={previewNotchPaths.strokePath}
+                  fill="none"
+                  stroke="url(#settings-preview-rgb)"
+                  strokeWidth="1.2"
+                  opacity={0.7}
+                />
+              )}
             </svg>
           )}
           {settings.idleDisplay === 'minimal' && !settings.idleShowWeather && (
@@ -132,8 +158,9 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
           )}
           {settings.idleDisplay === 'clockPulse' && (
             <span className="inline-flex items-center gap-1.5 tabular-nums text-[11px]">
+              <span>09:41</span>
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              09:41
+              <span className="text-[10px] text-zinc-400">18%</span>
             </span>
           )}
           {settings.idleShowWeather && (

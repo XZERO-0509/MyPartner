@@ -1977,4 +1977,105 @@ describe('Dynamic Island UI Components', () => {
     expect(screen.queryByTestId('island-rgb-ring')).toBeNull();
     expect(screen.queryByTestId('island-beat-ring')).toBeNull();
   });
+
+  it('honors Surface & Idle Display settings (ambientGlow, rimIntensity, idleOpacity, rgbHalo always, clockPulse, and pointerLeave)', async () => {
+    render(<IslandShell />);
+    const primaryHit = () => document.querySelector('[data-island-hit="primary"]') as HTMLElement;
+
+    // 1. rimIntensity: 0 hides border and inset rim, 35% reveals crisp rim + inset highlight
+    act(() => {
+      islandStore.getState().updateSettings({ rimIntensity: 0, idleFadeEnabled: false });
+    });
+    expect(primaryHit().style.borderColor).toBe('transparent');
+
+    act(() => {
+      islandStore.getState().updateSettings({ rimIntensity: 35 });
+    });
+    expect(primaryHit().style.borderColor).toContain('0.35');
+    expect(primaryHit().style.boxShadow).toContain('inset 0 1px 0');
+
+    // 2. clockPulse shows live time + CPU% when system:pulse arrives
+    act(() => {
+      islandStore.getState().updateSettings({ idleDisplay: 'clockPulse' });
+      islandStore.getState().applyHostMessage({
+        type: 'system:pulse',
+        payload: {
+          cpuPercent: 42.4,
+          ramUsedGb: 8,
+          ramTotalGb: 16,
+          batteryPercent: 90,
+          isCharging: true,
+          netUpKbps: 10,
+          netDownKbps: 20,
+        },
+      });
+    });
+    expect(screen.getByText('42%')).toBeTruthy();
+
+    // 3. rgbHaloMode: 'always' stays visible on plain faded idle; 'idleAndMusic' hides on plain faded idle
+    act(() => {
+      islandStore.getState().updateSettings({
+        idleFadeEnabled: true,
+        idleOpacityPercent: 15,
+        rgbHaloMode: 'always',
+      });
+    });
+    expect(primaryHit().getAttribute('data-idle-faded')).toBe('true');
+    await waitFor(() => {
+      expect(primaryHit().style.opacity).toBe('0.15');
+    });
+    expect(screen.getByTestId('island-rgb-ring')).toBeTruthy();
+
+    act(() => {
+      islandStore.getState().updateSettings({ rgbHaloMode: 'idleAndMusic' });
+    });
+    expect(screen.queryByTestId('island-rgb-ring')).toBeNull();
+
+    // 4. musicAppDetected keeps RGB visible while still honoring idleOpacityPercent (15%)
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'media:playerPresence',
+        payload: { musicAppDetected: true, appName: 'Spotify' },
+      });
+    });
+    expect(screen.getByTestId('island-rgb-ring')).toBeTruthy();
+    await waitFor(() => {
+      expect(primaryHit().style.opacity).toBe('0.15');
+    });
+
+    // 5. pointerLeave host command clears hover even if OS click-through skipped DOM mouseleave
+    fireEvent.mouseEnter(primaryHit());
+    expect(primaryHit().getAttribute('data-idle-faded')).toBe('false');
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'island:command',
+        payload: { command: 'pointerLeave' },
+      });
+    });
+    expect(primaryHit().getAttribute('data-idle-faded')).toBe('true');
+
+    // 6. ambientGlow: false disables media-dynamic-backdrop even with albumArtDataUrl
+    act(() => {
+      islandStore.getState().updateSettings({ ambientGlow: false });
+      islandStore.getState().applyHostMessage({
+        type: 'media:state',
+        payload: {
+          status: 'playing',
+          title: 'Starboy',
+          artist: 'The Weeknd',
+          albumArtDataUrl:
+            'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          accentColor: '#ef4444',
+          positionSec: 10,
+          durationSec: 200,
+        },
+      });
+    });
+    expect(screen.queryByTestId('media-dynamic-backdrop')).toBeNull();
+
+    act(() => {
+      islandStore.getState().updateSettings({ ambientGlow: true });
+    });
+    expect(screen.getByTestId('media-dynamic-backdrop')).toBeTruthy();
+  });
 });

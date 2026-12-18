@@ -689,10 +689,18 @@ internal sealed class HostSessionCoordinator
                 _pushToIsland("clipboard:updated", new { items });
                 break;
             }
+            case "weather:setLocation":
+            {
+                HostSettingsSnapshot snapshot = await RunWithDbGateAsync(
+                    () => LoadSettingsCoreAsync(cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
+                PublishSettingsBootstrap(snapshot, skipWindow: null);
+                break;
+            }
         }
     }
 
-    private void PublishSettingsBootstrap(HostSettingsSnapshot snapshot, HostOriginWindow originWindow)
+    private void PublishSettingsBootstrap(HostSettingsSnapshot snapshot, HostOriginWindow? skipWindow)
     {
         Volatile.Write(ref _currentSettings, snapshot);
         _onSettingsChanged(snapshot);
@@ -701,12 +709,12 @@ internal sealed class HostSessionCoordinator
         var payload = new { settings = snapshot, monitors };
 
         _pushToIsland("app:bootstrap", payload);
-        if (originWindow != HostOriginWindow.Settings)
+        if (skipWindow != HostOriginWindow.Settings)
         {
             _pushToSettings("app:bootstrap", payload);
         }
 
-        if (originWindow != HostOriginWindow.AiStudio)
+        if (skipWindow != HostOriginWindow.AiStudio)
         {
             _pushToAiStudio?.Invoke("app:bootstrap", payload);
         }

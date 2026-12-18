@@ -98,6 +98,8 @@ export interface HitRectDip {
   cornerRadius?: number;
   flatTop?: boolean;
   notchEarDip?: number;
+  isIdle?: boolean;
+  isExpanded?: boolean;
 }
 
 export interface ChecklistItem {
@@ -1044,6 +1046,7 @@ export type IslandHostCommandName =
   | 'toggleCalculator'
   | 'toggleAiOverlay'
   | 'openAiOverlay'
+  | 'pointerLeave'
   | 'hostFocusLost';
 
 export interface SystemAudioBrightnessPayload {

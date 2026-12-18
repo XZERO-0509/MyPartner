@@ -10,7 +10,9 @@ public sealed record HitRectDip(
     double Height,
     double CornerRadius = 0,
     bool FlatTop = false,
-    double NotchEarDip = 0);
+    double NotchEarDip = 0,
+    bool? IsIdle = null,
+    bool? IsExpanded = null);
 
 /// <summary>
 /// Performs DPI-aware conversion from physical Win32 cursor coordinates to window-local DIPs

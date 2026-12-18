@@ -36,6 +36,9 @@ export function PrivacySecuritySection({ settings, onUpdate }: PrivacySecuritySe
             settings.hotkeyToggleFocus,
             settings.hotkeyQuickNote,
             settings.hotkeyCalculator,
+            settings.hotkeyAiQuickOverlay,
+            settings.hotkeySelectTranslate,
+            settings.hotkeyScreenSnip,
           ]}
           onChange={(val) => onUpdate('hotkeyPrivacyMode', val)}
         />

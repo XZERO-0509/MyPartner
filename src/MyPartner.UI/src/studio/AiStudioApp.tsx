@@ -248,8 +248,14 @@ export function AiStudioApp() {
     ? `${Math.round(settings.weatherUnit === 'F' ? weather.temperatureC * 1.8 + 32 : weather.temperatureC)}°${settings.weatherUnit}`
     : '--°';
 
-  const opacityFactor = Math.max(0, Math.min(1, settings.aiStudioOpacityPercent / 100));
-  const backdrop = settings.aiStudioBackdrop;
+  const effectiveOpacityPercent = settings.aiStudioStealthMode
+    ? Math.min(settings.aiStudioOpacityPercent, 14)
+    : settings.aiStudioOpacityPercent;
+  const effectiveTextOpacityPercent = settings.aiStudioStealthMode
+    ? Math.min(settings.aiStudioTextOpacityPercent, 68)
+    : settings.aiStudioTextOpacityPercent;
+  const opacityFactor = Math.max(0, Math.min(1, effectiveOpacityPercent / 100));
+  const backdrop = settings.aiStudioStealthMode ? 'clear' : settings.aiStudioBackdrop;
   const bgAlpha =
     backdrop === 'bubble'
       ? Math.max(0.42, Math.min(0.94, 0.42 + opacityFactor * 0.52))
@@ -265,7 +271,7 @@ export function AiStudioApp() {
   const borderAlpha = isLight
     ? Math.max(0.14, Math.min(0.58, 0.16 + opacityFactor * 0.36))
     : Math.max(0.08, Math.min(0.24, 0.08 + opacityFactor * 0.14));
-  const textOpacity = Math.max(0.15, Math.min(1, settings.aiStudioTextOpacityPercent / 100));
+  const textOpacity = Math.max(0.15, Math.min(1, effectiveTextOpacityPercent / 100));
 
   const navItems: ReadonlyArray<{
     id: WorkspaceTabId;

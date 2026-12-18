@@ -218,15 +218,17 @@ public sealed class HostCommandDispatcher
             if (!TryGetOptionalNonNegativeDoubleStrict(item, "cornerRadius", out double? cr) ||
                 !TryGetOptionalNonNegativeDoubleStrict(item, "radius", out double? rAlias) ||
                 !TryGetOptionalBoolStrict(item, "flatTop", out bool? flatTopOpt) ||
-                !TryGetOptionalNonNegativeDoubleStrict(item, "notchEarDip", out double? earDipOpt))
+                !TryGetOptionalNonNegativeDoubleStrict(item, "notchEarDip", out double? earDipOpt) ||
+                !TryGetOptionalBoolStrict(item, "isIdle", out bool? isIdleOpt) ||
+                !TryGetOptionalBoolStrict(item, "isExpanded", out bool? isExpandedOpt))
             {
-                return InvalidPayload(envelope, "Hit rect corner radius, flatTop, and notchEarDip must have valid types.");
+                return InvalidPayload(envelope, "Hit rect corner radius, flatTop, notchEarDip, isIdle, and isExpanded must have valid types.");
             }
 
             double cornerRadius = cr ?? rAlias ?? 0.0;
             bool flatTop = flatTopOpt ?? false;
             double notchEarDip = Math.Clamp(earDipOpt ?? 0.0, 0.0, 40.0);
-            rects.Add(new HitRectDip(x, y, width, height, cornerRadius, flatTop, notchEarDip));
+            rects.Add(new HitRectDip(x, y, width, height, cornerRadius, flatTop, notchEarDip, isIdleOpt, isExpandedOpt));
         }
 
         await _systemWindowActions.SetHitRectsAsync(rects, cancellationToken).ConfigureAwait(false);

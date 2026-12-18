@@ -52,7 +52,9 @@ export function haveHitRectsChanged(prev: readonly HitRectDip[], next: readonly 
       Math.abs(a.height - b.height) >= 1 ||
       Math.abs((a.cornerRadius ?? 0) - (b.cornerRadius ?? 0)) >= 1 ||
       Boolean(a.flatTop) !== Boolean(b.flatTop) ||
-      Math.abs((a.notchEarDip ?? 0) - (b.notchEarDip ?? 0)) >= 1
+      Math.abs((a.notchEarDip ?? 0) - (b.notchEarDip ?? 0)) >= 1 ||
+      Boolean(a.isIdle) !== Boolean(b.isIdle) ||
+      Boolean(a.isExpanded) !== Boolean(b.isExpanded)
     ) {
       return true;
     }
@@ -90,6 +92,7 @@ function collectHitRects(root: ParentNode): HitRectDip[] {
 
     const flatTop = el.getAttribute('data-island-style') === 'notch';
     const notchEarDip = flatTop ? readNotchEarDip(el) : 0;
+    const modeAttr = el.getAttribute('data-island-mode');
 
     rects.push({
       x: Math.round(domRect.left),
@@ -98,6 +101,7 @@ function collectHitRects(root: ParentNode): HitRectDip[] {
       height,
       cornerRadius: readCornerRadius(el),
       ...(flatTop ? { flatTop: true, notchEarDip } : {}),
+      ...(modeAttr !== null ? { isIdle: modeAttr === 'idle', isExpanded: modeAttr === 'expanded' } : {}),
     });
   }
 
@@ -115,6 +119,7 @@ export function startHitRectReporting(
   let stopped = false;
   let rafId: number | null = null;
   let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
   let lastEmitted: HitRectDip[] = [];
   const observedElements = new Set<Element>();
 
@@ -126,6 +131,10 @@ export function startHitRectReporting(
     if (fallbackTimer !== null) {
       clearTimeout(fallbackTimer);
       fallbackTimer = null;
+    }
+    if (settleTimer !== null) {
+      clearTimeout(settleTimer);
+      settleTimer = null;
     }
   };
 
@@ -158,6 +167,13 @@ export function startHitRectReporting(
       return;
     }
     lastEmitted = next;
+    if (settleTimer !== null) {
+      clearTimeout(settleTimer);
+    }
+    settleTimer = setTimeout(() => {
+      settleTimer = null;
+      measureNow();
+    }, 340);
     void sendCommand('island:setHitRects', { rects: next }).catch(() => {
       // Host might be shutting down; ignore transient bridge errors on layout ticks.
     });
@@ -200,7 +216,15 @@ export function startHitRectReporting(
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['data-island-hit', 'data-island-radius', 'data-island-style', 'data-island-ear', 'class', 'style'],
+      attributeFilter: [
+        'data-island-hit',
+        'data-island-radius',
+        'data-island-style',
+        'data-island-ear',
+        'data-island-mode',
+        'class',
+        'style',
+      ],
     });
   }
 

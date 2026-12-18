@@ -982,6 +982,8 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
               get().toggleAiOverlay();
             } else if (command === 'openAiOverlay') {
               get().openAiOverlay(aiMode ?? 'ai', text ?? '', snip ?? null);
+            } else if (command === 'pointerLeave') {
+              get().onMouseLeavePill();
             } else if (command === 'hostFocusLost') {
               set({ hasFocus: false, isTyping: false });
               scheduleCollapseIfAllowed();

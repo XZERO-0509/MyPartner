@@ -224,7 +224,7 @@ public sealed class MediaSessionServiceTests
     [InlineData("always", true, true, false, true, true)]
     [InlineData("idleAndMusic", true, true, false, true, true)]
     [InlineData("musicOnly", true, true, false, true, true)]
-    [InlineData("always", true, false, false, true, false)]
+    [InlineData("always", true, false, false, true, true)]
     [InlineData("idleAndMusic", true, false, false, true, false)]
     public void IslandAuraWindow_ShouldRenderRgbHalo_MatchesModes(
         string mode,
