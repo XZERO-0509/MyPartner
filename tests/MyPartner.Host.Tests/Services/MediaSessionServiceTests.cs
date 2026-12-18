@@ -3,6 +3,7 @@ using System.Text;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using MyPartner.Host.Services;
+using MyPartner.Host.Windows;
 using Windows.Media.Control;
 using Xunit;
 
@@ -138,6 +139,91 @@ public sealed class MediaSessionServiceTests
         Assert.NotNull(cleanDataUrl);
         Assert.StartsWith("data:image/png;base64,", cleanDataUrl!, StringComparison.Ordinal);
         Assert.Equal("#0a84ff", blueAccent);
+    }
+
+    [Fact]
+    public void ExtractAlbumArtPalette_ExtractsDistinctPrimaryAndSecondaryHexColors()
+    {
+        byte[] twoTonePng = CreatePngBytes(32, 32, (x, _) =>
+            x < 20 ? ((byte)239, (byte)68, (byte)68, (byte)255) : ((byte)56, (byte)189, (byte)248, (byte)255));
+
+        (string primary, string secondary) = MediaSessionService.ExtractAlbumArtPalette(twoTonePng);
+        Assert.Matches("^#[0-9a-f]{6}$", primary);
+        Assert.Matches("^#[0-9a-f]{6}$", secondary);
+        Assert.NotEqual(primary, secondary);
+    }
+
+    [Fact]
+    public void BeatEnergyProcessor_DetectsBassImpulseAndDecaysDuringSilence()
+    {
+        var processor = new BeatEnergyProcessor();
+        float[] silence = new float[960 * 2];
+        MediaBeatPayload silentFrame = processor.ProcessInterleavedFloat(silence, channels: 2, sampleRate: 48000);
+        Assert.Equal(0, silentFrame.Energy);
+        Assert.Equal(0, silentFrame.Pulse);
+
+        // Generate 80 Hz low-end stereo sine wave (~20ms block at 48kHz = 960 frames)
+        float[] kick = new float[960 * 2];
+        for (int i = 0; i < 960; i++)
+        {
+            float sample = 0.7f * MathF.Sin(2f * MathF.PI * 80f * i / 48000f);
+            kick[i * 2] = sample;
+            kick[(i * 2) + 1] = sample;
+        }
+
+        // Feed a couple blocks so the 1-pole low-pass charges cleanly
+        MediaBeatPayload? active = null;
+        for (int b = 0; b < 4; b++)
+        {
+            active = processor.ProcessInterleavedFloat(kick, channels: 2, sampleRate: 48000);
+        }
+
+        Assert.NotNull(active);
+        Assert.True(active!.Energy > 0.25, $"Expected energy > 0.25, got {active.Energy}");
+        Assert.True(active.Bass > 0.25, $"Expected bass > 0.25, got {active.Bass}");
+        Assert.True(active.Pulse > 0.25, $"Expected pulse > 0.25, got {active.Pulse}");
+
+        MediaBeatPayload decayed = active;
+        for (int s = 0; s < 30; s++)
+        {
+            decayed = processor.ProcessSilence(0.03);
+        }
+
+        Assert.True(decayed.Pulse < active.Pulse);
+        Assert.Equal(0, decayed.Pulse);
+    }
+
+    [Theory]
+    [InlineData("Spotify", true)]
+    [InlineData("Spotify.exe", true)]
+    [InlineData("AppleMusic", true)]
+    [InlineData("foobar2000", true)]
+    [InlineData("vlc", true)]
+    [InlineData("ytmdesktop", true)]
+    [InlineData("notepad", false)]
+    [InlineData("explorer", false)]
+    [InlineData("chrome", false)]
+    [InlineData(null, false)]
+    public void MusicAppDetectorService_MatchesOnlyDedicatedMusicPlayers(string? processName, bool expected)
+    {
+        Assert.Equal(expected, MusicAppDetectorService.IsKnownMusicPlayerProcess(processName));
+    }
+
+    [Theory]
+    [InlineData("off", true, true, false)]
+    [InlineData("idleAndMusic", true, false, true)]
+    [InlineData("idleAndMusic", false, true, true)]
+    [InlineData("idleAndMusic", false, false, false)]
+    [InlineData("musicOnly", true, false, false)]
+    [InlineData("musicOnly", false, true, true)]
+    [InlineData("always", false, false, true)]
+    public void IslandAuraWindow_ShouldRenderRgbHalo_MatchesModes(
+        string mode,
+        bool isIdle,
+        bool musicAppDetected,
+        bool expected)
+    {
+        Assert.Equal(expected, IslandAuraWindow.ShouldRenderRgbHalo(mode, isIdle, musicAppDetected));
     }
 
     [Fact]

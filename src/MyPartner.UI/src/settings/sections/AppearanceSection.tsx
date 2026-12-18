@@ -4,6 +4,7 @@ import type {
   AppLanguage,
   IdleDisplayMode,
   IslandStyle,
+  RgbHaloMode,
   SettingsSnapshot,
 } from '../../bridge/types';
 import { APP_LANGUAGES, t } from '../../i18n/translations';
@@ -49,16 +50,30 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,rgba(56,189,248,0.18),transparent)]"
         />
+        {settings.rgbHaloMode !== 'off' && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 h-14 w-56 rounded-full opacity-55 blur-xl"
+            style={{
+              marginTop: isNotch ? '-8px' : `${Math.min(18, settings.topMarginPx - 4)}px`,
+              background:
+                'linear-gradient(90deg, rgba(125,211,252,0.45), rgba(167,139,250,0.45), rgba(244,114,182,0.4))',
+            }}
+          />
+        )}
         <div
           className="relative z-10 flex items-center justify-center gap-2 px-3 bg-black text-[11px] font-medium text-zinc-200 transition-all duration-200"
           style={{
             marginTop: isNotch ? 0 : `${Math.min(20, settings.topMarginPx)}px`,
-            width: `${Math.round((settings.idleShowWeather ? 156 : 132) * (settings.scalePercent / 100))}px`,
-            height: `${Math.round(30 * (settings.scalePercent / 100))}px`,
-            borderRadius: isNotch ? '0 0 14px 14px' : '9999px',
+            width: `${Math.round((isNotch ? (settings.idleShowWeather ? 176 : 156) : settings.idleShowWeather ? 154 : 130) * (settings.scalePercent / 100))}px`,
+            height: `${Math.round((isNotch ? 32 : 28) * (settings.scalePercent / 100))}px`,
+            borderRadius: isNotch ? '0 0 12px 12px' : '9999px',
             borderWidth: '1px',
             borderStyle: 'solid',
-            borderColor: `rgba(255, 255, 255, ${rimAlpha})`,
+            borderColor:
+              settings.rgbHaloMode !== 'off'
+                ? 'rgba(167, 139, 250, 0.55)'
+                : `rgba(255, 255, 255, ${rimAlpha})`,
             borderTopWidth: isNotch ? 0 : '1px',
             opacity: previewHovered ? previewActiveOpacity : previewIdleOpacity,
             boxShadow: settings.ambientGlow
@@ -66,8 +81,34 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
               : '0 6px 18px rgba(0, 0, 0, 0.65)',
           }}
         >
+          {isNotch && (
+            <>
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 12 12"
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 -left-[12px]"
+              >
+                <path d="M 0 0 L 12 0 L 12 12 A 12 12 0 0 0 0 0 Z" fill="#000000" />
+              </svg>
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 12 12"
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 -right-[12px]"
+              >
+                <path d="M 0 0 L 12 0 A 12 12 0 0 0 0 12 Z" fill="#000000" />
+              </svg>
+            </>
+          )}
           {settings.idleDisplay === 'minimal' && !settings.idleShowWeather && (
-            <span className="text-[10px] text-zinc-500">Idle</span>
+            isNotch ? (
+              <span className="h-2.5 w-2.5 rounded-full bg-[#090d16] ring-1 ring-white/10" />
+            ) : (
+              <span className="text-[10px] text-zinc-500">Idle</span>
+            )
           )}
           {settings.idleDisplay === 'clock' && (
             <span className="tabular-nums text-[11px]">09:41</span>
@@ -173,6 +214,26 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
           description={t(lang, 'appearance.ambientGlowDesc')}
           checked={settings.ambientGlow}
           onChange={(val) => onUpdate('ambientGlow', val)}
+        />
+
+        <ToggleRow
+          id="setting-music-beat-aura"
+          label={t(lang, 'appearance.musicBeatAura')}
+          description={t(lang, 'appearance.musicBeatAuraDesc')}
+          checked={settings.musicBeatAuraEnabled}
+          onChange={(val) => onUpdate('musicBeatAuraEnabled', val)}
+        />
+
+        <SegmentedGroup<RgbHaloMode>
+          label={t(lang, 'appearance.rgbHaloMode')}
+          value={settings.rgbHaloMode}
+          options={[
+            { value: 'off', label: t(lang, 'appearance.rgbOff'), hint: t(lang, 'appearance.rgbOffHint') },
+            { value: 'idleAndMusic', label: t(lang, 'appearance.rgbIdleMusic'), hint: t(lang, 'appearance.rgbIdleMusicHint') },
+            { value: 'musicOnly', label: t(lang, 'appearance.rgbMusicOnly'), hint: t(lang, 'appearance.rgbMusicOnlyHint') },
+            { value: 'always', label: t(lang, 'appearance.rgbAlways'), hint: t(lang, 'appearance.rgbAlwaysHint') },
+          ]}
+          onChange={(val) => onUpdate('rgbHaloMode', val)}
         />
 
         <SliderRow

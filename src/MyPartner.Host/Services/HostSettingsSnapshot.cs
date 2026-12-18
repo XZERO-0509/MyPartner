@@ -13,6 +13,8 @@ internal sealed record HostSettingsSnapshot
     public int TopMarginPx { get; init; } = 10;
     public int RimIntensity { get; init; } = 12;
     public bool AmbientGlow { get; init; } = true;
+    public bool MusicBeatAuraEnabled { get; init; } = true;
+    public string RgbHaloMode { get; init; } = "idleAndMusic";
     public string IdleDisplay { get; init; } = "minimal";
     public bool IdleShowWeather { get; init; }
     public int ActiveOpacityPercent { get; init; } = 100;
@@ -113,6 +115,8 @@ internal sealed record HostSettingsSnapshot
             TopMarginPx = ReadClampedInt(raw, "topMarginPx", d.TopMarginPx, 0, 40),
             RimIntensity = ReadClampedInt(raw, "rimIntensity", d.RimIntensity, 0, 40),
             AmbientGlow = ReadBool(raw, "ambientGlow", d.AmbientGlow),
+            MusicBeatAuraEnabled = ReadBool(raw, "musicBeatAuraEnabled", d.MusicBeatAuraEnabled),
+            RgbHaloMode = ReadEnumString(raw, "rgbHaloMode", d.RgbHaloMode, "off", "idleAndMusic", "musicOnly", "always"),
             IdleDisplay = ReadEnumString(raw, "idleDisplay", d.IdleDisplay, "minimal", "clock", "clockPulse"),
             IdleShowWeather = ReadBool(raw, "idleShowWeather", d.IdleShowWeather),
             ActiveOpacityPercent = ReadClampedInt(raw, "activeOpacityPercent", d.ActiveOpacityPercent, 20, 100),

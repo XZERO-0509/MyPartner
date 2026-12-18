@@ -663,4 +663,26 @@ describe('SettingsApp & 5 Settings Sections', () => {
     expect(screen.getByRole('button', { name: /Cập nhật MyPartner/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Mở thư mục dữ liệu/i })).toBeTruthy();
   });
+
+  it('dispatches musicBeatAuraEnabled and rgbHaloMode changes from Appearance section', () => {
+    render(<SettingsApp />);
+    const sendSpy = vi.mocked(hostBridge.send);
+    sendSpy.mockClear();
+
+    fireEvent.click(screen.getByLabelText(/beat-reactive music aura/i));
+    expect(sendSpy).toHaveBeenCalledWith('data:crud', {
+      entity: 'settings',
+      action: 'set',
+      key: 'musicBeatAuraEnabled',
+      value: false,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /music app only/i }));
+    expect(sendSpy).toHaveBeenCalledWith('data:crud', {
+      entity: 'settings',
+      action: 'set',
+      key: 'rgbHaloMode',
+      value: 'musicOnly',
+    });
+  });
 });

@@ -8,7 +8,9 @@ public sealed record HitRectDip(
     double Y,
     double Width,
     double Height,
-    double CornerRadius = 0);
+    double CornerRadius = 0,
+    bool FlatTop = false,
+    double NotchEarDip = 0);
 
 /// <summary>
 /// Performs DPI-aware conversion from physical Win32 cursor coordinates to window-local DIPs
@@ -99,12 +101,12 @@ public static class HitTestGeometry
         double cornerCenterX;
         double cornerCenterY;
 
-        if (dipX < innerLeft && dipY < innerTop)
+        if (!rect.FlatTop && dipX < innerLeft && dipY < innerTop)
         {
             cornerCenterX = innerLeft;
             cornerCenterY = innerTop;
         }
-        else if (dipX > innerRight && dipY < innerTop)
+        else if (!rect.FlatTop && dipX > innerRight && dipY < innerTop)
         {
             cornerCenterX = innerRight;
             cornerCenterY = innerTop;

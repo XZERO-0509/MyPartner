@@ -20,6 +20,8 @@ public sealed class HostSettingsSnapshotTests
             Assert.Equal(10, snapshot.TopMarginPx);
             Assert.Equal(12, snapshot.RimIntensity);
             Assert.True(snapshot.AmbientGlow);
+            Assert.True(snapshot.MusicBeatAuraEnabled);
+            Assert.Equal("idleAndMusic", snapshot.RgbHaloMode);
             Assert.Equal("minimal", snapshot.IdleDisplay);
             Assert.Equal(100, snapshot.ActiveOpacityPercent);
             Assert.True(snapshot.IdleFadeEnabled);
@@ -161,6 +163,8 @@ public sealed class HostSettingsSnapshotTests
         Dictionary<string, JsonElement> valid = ParseDictionary(new
         {
             style = "notch",
+            musicBeatAuraEnabled = false,
+            rgbHaloMode = "musicOnly",
             idleDisplay = "clockPulse",
             language = "ja",
             animationFeel = "snappy",
@@ -175,6 +179,8 @@ public sealed class HostSettingsSnapshotTests
 
         HostSettingsSnapshot parsedValid = HostSettingsSnapshot.FromDictionary(valid);
         Assert.Equal("notch", parsedValid.Style);
+        Assert.False(parsedValid.MusicBeatAuraEnabled);
+        Assert.Equal("musicOnly", parsedValid.RgbHaloMode);
         Assert.Equal("clockPulse", parsedValid.IdleDisplay);
         Assert.Equal("ja", parsedValid.Language);
         Assert.Equal("snappy", parsedValid.AnimationFeel);
@@ -191,6 +197,7 @@ public sealed class HostSettingsSnapshotTests
         Dictionary<string, JsonElement> invalid = ParseDictionary(new
         {
             style = "Notch",
+            rgbHaloMode = "rainbow-ultra",
             idleDisplay = "unsupported",
             language = "xx-invalid",
             animationFeel = 42,
@@ -201,6 +208,7 @@ public sealed class HostSettingsSnapshotTests
 
         HostSettingsSnapshot parsedInvalid = HostSettingsSnapshot.FromDictionary(invalid);
         Assert.Equal("pill", parsedInvalid.Style);
+        Assert.Equal("idleAndMusic", parsedInvalid.RgbHaloMode);
         Assert.Equal("minimal", parsedInvalid.IdleDisplay);
         Assert.Equal("en", parsedInvalid.Language);
         Assert.Equal("balanced", parsedInvalid.AnimationFeel);

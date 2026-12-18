@@ -80,6 +80,24 @@ public sealed class CoreLogicTests : IDisposable
     }
 
     [Fact]
+    public void HitTestGeometry_FlatTopPreservesTopCornersAndRoundsBottomCorners()
+    {
+        // Notch [150..350, 0..36] with cornerRadius = 18, FlatTop = true
+        var rects = new[]
+        {
+            new HitRectDip(150, 0, 200, 36, 18, FlatTop: true, NotchEarDip: 18),
+        };
+
+        // Top corners stay inside hit box when FlatTop = true
+        Assert.True(HitTestGeometry.IsPointInAnyDipRect(151, 1, 0, 0, 1.0, rects));
+        Assert.True(HitTestGeometry.IsPointInAnyDipRect(349, 1, 0, 0, 1.0, rects));
+
+        // Bottom corners still obey radius 18 (151, 35 is distance ~24 DIP from bottom-left arc center (168, 18))
+        Assert.False(HitTestGeometry.IsPointInAnyDipRect(151, 35, 0, 0, 1.0, rects));
+        Assert.False(HitTestGeometry.IsPointInAnyDipRect(349, 35, 0, 0, 1.0, rects));
+    }
+
+    [Fact]
     public void HitTestGeometry_ThrowsOnNonPositiveDpiScaleAndReturnsFalseWhenEmpty()
     {
         Assert.False(HitTestGeometry.IsPointInAnyDipRect(100, 20, 0, 0, 1.0, Array.Empty<HitRectDip>()));
@@ -296,6 +314,16 @@ public sealed class CoreLogicTests : IDisposable
                 Envelope("i1", "island:setHitRects", """{"rects":[{"x":150,"y":10,"width":200,"height":36,"cornerRadius":18}]}"""),
                 CommandSource.WebViewUi)).Ok);
             Assert.Single(window.LastHitRects);
+
+            Assert.True((await dispatcher.DispatchAsync(
+                Envelope("i2", "island:setHitRects", """{"rects":[{"x":150,"y":0,"width":200,"height":36,"cornerRadius":16,"flatTop":true,"notchEarDip":18}]}"""),
+                CommandSource.WebViewUi)).Ok);
+            Assert.True(window.LastHitRects[0].FlatTop);
+            Assert.Equal(18, window.LastHitRects[0].NotchEarDip);
+
+            Assert.False((await dispatcher.DispatchAsync(
+                Envelope("i3", "island:setHitRects", """{"rects":[{"x":150,"y":0,"width":200,"height":36,"flatTop":"yes"}]}"""),
+                CommandSource.WebViewUi)).Ok);
         }
     }
 

@@ -16,7 +16,25 @@ internal sealed record MediaStatePayload(
     string? AccentColor,
     double PositionSec,
     double DurationSec,
-    bool IsMusic = true);
+    bool IsMusic = true,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? SecondaryAccentColor = null);
+
+/// <summary>
+/// Typed <c>media:beat</c> push payload emitting live WASAPI loopback audio energy and bass pulse (0.0–1.0).
+/// </summary>
+internal sealed record MediaBeatPayload(
+    double Energy,
+    double Bass,
+    double Pulse);
+
+/// <summary>
+/// Typed <c>media:playerPresence</c> push payload indicating whether a dedicated music player app is detected.
+/// </summary>
+internal sealed record MusicPlayerPresencePayload(
+    bool MusicAppDetected,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? AppName = null);
 
 /// <summary>
 /// A single synced or plain lyric line emitted in <c>media:lyrics</c>.

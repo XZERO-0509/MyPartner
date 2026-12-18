@@ -499,4 +499,152 @@ internal sealed class CoreAudioEndpointClient : IDisposable
         [PreserveSig]
         int OnNotify(nint pNotifyData);
     }
+
+    internal static readonly Guid ClsidMmDeviceEnumeratorShared = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
+    internal static readonly Guid IidIAudioClient = new("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
+    internal static readonly Guid IidIAudioCaptureClient = new("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
+    internal static readonly Guid KsDataFormatSubtypeIeeeFloat = new("00000003-0000-0010-8000-00AA00389B71");
+    internal static readonly Guid KsDataFormatSubtypePcm = new("00000001-0000-0010-8000-00AA00389B71");
+
+    internal const uint WasapiClsCtxAll = 0x17;
+    internal const int AudioClientShareModeShared = 0;
+    internal const uint AudioClientStreamFlagsLoopback = 0x00020000;
+    internal const uint AudioClientBufferFlagsSilent = 0x00000002;
+    internal const ushort WaveFormatPcm = 1;
+    internal const ushort WaveFormatIeeeFloat = 3;
+    internal const ushort WaveFormatExtensible = 0xFFFE;
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    internal struct WAVEFORMATEX
+    {
+        public ushort wFormatTag;
+        public ushort nChannels;
+        public uint nSamplesPerSec;
+        public uint nAvgBytesPerSec;
+        public ushort nBlockAlign;
+        public ushort wBitsPerSample;
+        public ushort cbSize;
+    }
+
+    internal enum WasapiSampleEncoding
+    {
+        Unsupported = 0,
+        Float32 = 1,
+        Pcm16 = 2,
+    }
+
+    internal static WasapiSampleEncoding DetectWasapiEncoding(nint pWaveFormat, out int channels, out int sampleRate, out int blockAlign)
+    {
+        channels = 0;
+        sampleRate = 0;
+        blockAlign = 0;
+        if (pWaveFormat == 0)
+        {
+            return WasapiSampleEncoding.Unsupported;
+        }
+
+        WAVEFORMATEX fmt = Marshal.PtrToStructure<WAVEFORMATEX>(pWaveFormat);
+        channels = fmt.nChannels;
+        sampleRate = (int)fmt.nSamplesPerSec;
+        blockAlign = fmt.nBlockAlign;
+        if (channels <= 0 || sampleRate <= 0 || blockAlign <= 0)
+        {
+            return WasapiSampleEncoding.Unsupported;
+        }
+
+        if (fmt.wFormatTag == WaveFormatIeeeFloat && fmt.wBitsPerSample == 32)
+        {
+            return WasapiSampleEncoding.Float32;
+        }
+
+        if (fmt.wFormatTag == WaveFormatPcm && fmt.wBitsPerSample == 16)
+        {
+            return WasapiSampleEncoding.Pcm16;
+        }
+
+        if (fmt.wFormatTag == WaveFormatExtensible && fmt.cbSize >= 22)
+        {
+            // WAVEFORMATEXTENSIBLE puts SubFormat Guid at byte offset 24 (after 18-byte WAVEFORMATEX + 2-byte Samples + 4-byte dwChannelMask).
+            Guid subFormat = Marshal.PtrToStructure<Guid>(pWaveFormat + 24);
+            if (subFormat == KsDataFormatSubtypeIeeeFloat && fmt.wBitsPerSample == 32)
+            {
+                return WasapiSampleEncoding.Float32;
+            }
+
+            if (subFormat == KsDataFormatSubtypePcm && fmt.wBitsPerSample == 16)
+            {
+                return WasapiSampleEncoding.Pcm16;
+            }
+        }
+
+        return WasapiSampleEncoding.Unsupported;
+    }
+
+    [ComImport]
+    [Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioClient
+    {
+        [PreserveSig]
+        int Initialize(
+            int shareMode,
+            uint streamFlags,
+            long hnsBufferDuration,
+            long hnsPeriodicity,
+            nint pFormat,
+            nint audioSessionGuid);
+
+        [PreserveSig]
+        int GetBufferSize(out uint pNumBufferFrames);
+
+        [PreserveSig]
+        int GetStreamLatency(out long phnsLatency);
+
+        [PreserveSig]
+        int GetCurrentPadding(out uint pNumPaddingFrames);
+
+        [PreserveSig]
+        int IsFormatSupported(int shareMode, nint pFormat, out nint ppClosestMatch);
+
+        [PreserveSig]
+        int GetMixFormat(out nint ppDeviceFormat);
+
+        [PreserveSig]
+        int GetDevicePeriod(out long phnsDefaultDevicePeriod, out long phnsMinimumDevicePeriod);
+
+        [PreserveSig]
+        int Start();
+
+        [PreserveSig]
+        int Stop();
+
+        [PreserveSig]
+        int Reset();
+
+        [PreserveSig]
+        int SetEventHandle(nint eventHandle);
+
+        [PreserveSig]
+        int GetService(ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
+    }
+
+    [ComImport]
+    [Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioCaptureClient
+    {
+        [PreserveSig]
+        int GetBuffer(
+            out nint ppData,
+            out uint pNumFramesToRead,
+            out uint pdwFlags,
+            out ulong pu64DevicePosition,
+            out ulong pu64QPCPosition);
+
+        [PreserveSig]
+        int ReleaseBuffer(uint numFramesRead);
+
+        [PreserveSig]
+        int GetNextPacketSize(out uint pNumFramesInNextPacket);
+    }
 }

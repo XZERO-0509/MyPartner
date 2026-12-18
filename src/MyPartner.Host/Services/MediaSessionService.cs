@@ -53,6 +53,9 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
     private string? _cachedArtHash;
     private string? _cachedArtDataUrl;
     private string? _cachedAccentColor;
+    private string? _cachedSecondaryAccentColor;
+
+    public event Action<MediaStatePayload>? MediaStateChanged;
 
     private MediaStatePayload _latestState = StoppedPayload;
     private TimeSpan _latestStartTime;
@@ -309,6 +312,12 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
 
     internal static (string? AlbumArtDataUrl, string AccentColor) BuildAlbumArtResult(byte[]? rawImageBytes)
     {
+        (string? dataUrl, string primary, _) = BuildAlbumArtPaletteResult(rawImageBytes);
+        return (dataUrl, primary);
+    }
+
+    internal static (string? AlbumArtDataUrl, string AccentColor, string SecondaryAccentColor) BuildAlbumArtPaletteResult(byte[]? rawImageBytes)
+    {
         byte[]? sanitizedPng = ImageSanitizer.SanitizeToPng(
             rawImageBytes,
             maxWidth: SanitizedArtMaxDimension,
@@ -316,19 +325,22 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
 
         if (sanitizedPng is null || sanitizedPng.Length == 0)
         {
-            return (null, DefaultAccentColor);
+            return (null, DefaultAccentColor, SynthesizeHarmoniousSecondaryHex(DefaultAccentColor));
         }
 
         string dataUrl = $"data:image/png;base64,{Convert.ToBase64String(sanitizedPng)}";
-        string accent = ExtractDominantAccentHex(sanitizedPng, DefaultAccentColor);
-        return (dataUrl, accent);
+        (string primary, string secondary) = ExtractAlbumArtPalette(sanitizedPng, DefaultAccentColor);
+        return (dataUrl, primary, secondary);
     }
 
-    internal static string ExtractDominantAccentHex(byte[]? pngBytes, string fallback = DefaultAccentColor)
+    internal static string ExtractDominantAccentHex(byte[]? pngBytes, string fallback = DefaultAccentColor) =>
+        ExtractAlbumArtPalette(pngBytes, fallback).Primary;
+
+    internal static (string Primary, string Secondary) ExtractAlbumArtPalette(byte[]? pngBytes, string fallback = DefaultAccentColor)
     {
         if (pngBytes is null || pngBytes.Length == 0)
         {
-            return fallback;
+            return (fallback, SynthesizeHarmoniousSecondaryHex(fallback));
         }
 
         try
@@ -341,7 +353,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
 
             if (decoder.Frames.Count == 0)
             {
-                return fallback;
+                return (fallback, SynthesizeHarmoniousSecondaryHex(fallback));
             }
 
             BitmapSource frame = decoder.Frames[0];
@@ -349,7 +361,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
             int height = frame.PixelHeight;
             if (width <= 0 || height <= 0)
             {
-                return fallback;
+                return (fallback, SynthesizeHarmoniousSecondaryHex(fallback));
             }
 
             BitmapSource bgra = frame.Format == PixelFormats.Bgra32
@@ -408,29 +420,47 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
             Dictionary<int, ColorBucket> chosenPool = vibrantBuckets.Count > 0 ? vibrantBuckets : neutralBuckets;
             if (chosenPool.Count == 0)
             {
-                return fallback;
+                return (fallback, SynthesizeHarmoniousSecondaryHex(fallback));
             }
 
-            ColorBucket best = default;
-            double bestScore = -1;
+            List<(string Hex, byte R, byte G, byte B, double Weight)> ranked = new(chosenPool.Count);
             foreach (ColorBucket bucket in chosenPool.Values)
             {
-                if (bucket.WeightSum > bestScore)
+                if (bucket.WeightSum <= 0)
                 {
-                    bestScore = bucket.WeightSum;
-                    best = bucket;
+                    continue;
+                }
+
+                byte outR = (byte)Math.Clamp((int)Math.Round(bucket.RSum / bucket.WeightSum), 0, 255);
+                byte outG = (byte)Math.Clamp((int)Math.Round(bucket.GSum / bucket.WeightSum), 0, 255);
+                byte outB = (byte)Math.Clamp((int)Math.Round(bucket.BSum / bucket.WeightSum), 0, 255);
+                ranked.Add(($"#{outR:x2}{outG:x2}{outB:x2}", outR, outG, outB, bucket.WeightSum));
+            }
+
+            if (ranked.Count == 0)
+            {
+                return (fallback, SynthesizeHarmoniousSecondaryHex(fallback));
+            }
+
+            ranked.Sort(static (a, b) => b.Weight.CompareTo(a.Weight));
+            var primary = ranked[0];
+            string? secondaryHex = null;
+
+            for (int i = 1; i < ranked.Count; i++)
+            {
+                var candidate = ranked[i];
+                int dr = primary.R - candidate.R;
+                int dg = primary.G - candidate.G;
+                int db = primary.B - candidate.B;
+                if ((dr * dr) + (dg * dg) + (db * db) >= 65 * 65)
+                {
+                    secondaryHex = candidate.Hex;
+                    break;
                 }
             }
 
-            if (bestScore <= 0)
-            {
-                return fallback;
-            }
-
-            byte outR = (byte)Math.Clamp((int)Math.Round(best.RSum / best.WeightSum), 0, 255);
-            byte outG = (byte)Math.Clamp((int)Math.Round(best.GSum / best.WeightSum), 0, 255);
-            byte outB = (byte)Math.Clamp((int)Math.Round(best.BSum / best.WeightSum), 0, 255);
-            return $"#{outR:x2}{outG:x2}{outB:x2}";
+            secondaryHex ??= SynthesizeHarmoniousSecondaryHex(primary.Hex);
+            return (primary.Hex, secondaryHex);
         }
         catch (Exception ex) when (ex is NotSupportedException
                                       or FileFormatException
@@ -440,8 +470,54 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
                                       or NullReferenceException
                                       or ArgumentException)
         {
-            return fallback;
+            return (fallback, SynthesizeHarmoniousSecondaryHex(fallback));
         }
+    }
+
+    internal static string SynthesizeHarmoniousSecondaryHex(string hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex) || hex.Length != 7 || hex[0] != '#' ||
+            !byte.TryParse(hex.AsSpan(1, 2), System.Globalization.NumberStyles.HexNumber, null, out byte rb) ||
+            !byte.TryParse(hex.AsSpan(3, 2), System.Globalization.NumberStyles.HexNumber, null, out byte gb) ||
+            !byte.TryParse(hex.AsSpan(5, 2), System.Globalization.NumberStyles.HexNumber, null, out byte bb))
+        {
+            return "#a78bfa";
+        }
+
+        double r = rb / 255.0;
+        double g = gb / 255.0;
+        double b = bb / 255.0;
+        double max = Math.Max(r, Math.Max(g, b));
+        double min = Math.Min(r, Math.Min(g, b));
+        double delta = max - min;
+        double l = Math.Clamp((max + min) / 2.0, 0.42, 0.68);
+        double s = delta == 0 ? 0.62 : Math.Clamp(delta / (1 - Math.Abs(max + min - 1)), 0.50, 0.90);
+        double h = 0;
+        if (delta > 0)
+        {
+            if (max == r) h = 60 * (((g - b) / delta) % 6);
+            else if (max == g) h = 60 * (((b - r) / delta) + 2);
+            else h = 60 * (((r - g) / delta) + 4);
+        }
+
+        h = ((h + 38.0) % 360.0 + 360.0) % 360.0;
+        double c = (1 - Math.Abs(2 * l - 1)) * s;
+        double x = c * (1 - Math.Abs((h / 60.0) % 2 - 1));
+        double m = l - c / 2.0;
+        (double rp, double gp, double bp) = h switch
+        {
+            < 60 => (c, x, 0.0),
+            < 120 => (x, c, 0.0),
+            < 180 => (0.0, c, x),
+            < 240 => (0.0, x, c),
+            < 300 => (x, 0.0, c),
+            _ => (c, 0.0, x),
+        };
+
+        byte outR = (byte)Math.Clamp((int)Math.Round((rp + m) * 255), 0, 255);
+        byte outG = (byte)Math.Clamp((int)Math.Round((gp + m) * 255), 0, 255);
+        byte outB = (byte)Math.Clamp((int)Math.Round((bp + m) * 255), 0, 255);
+        return $"#{outR:x2}{outG:x2}{outB:x2}";
     }
 
     private async Task InitializeAndRunAsync(CancellationToken cancellationToken)
@@ -672,12 +748,14 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
 
             string? artDataUrl;
             string? accentColor;
+            string? secondaryAccentColor;
             bool needsThumbnailRead;
             lock (_stateLock)
             {
                 needsThumbnailRead = forceReloadArtwork || switchedSession || !string.Equals(_cachedArtKey, trackKey, StringComparison.Ordinal);
                 artDataUrl = _cachedArtDataUrl;
                 accentColor = _cachedAccentColor;
+                secondaryAccentColor = _cachedSecondaryAccentColor;
             }
 
             if (needsThumbnailRead)
@@ -687,12 +765,14 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
                 {
                     artDataUrl = null;
                     accentColor = DefaultAccentColor;
+                    secondaryAccentColor = SynthesizeHarmoniousSecondaryHex(DefaultAccentColor);
                     lock (_stateLock)
                     {
                         _cachedArtKey = trackKey;
                         _cachedArtHash = null;
                         _cachedArtDataUrl = null;
                         _cachedAccentColor = DefaultAccentColor;
+                        _cachedSecondaryAccentColor = secondaryAccentColor;
                     }
                 }
                 else
@@ -706,19 +786,21 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
                         {
                             artDataUrl = _cachedArtDataUrl;
                             accentColor = _cachedAccentColor;
+                            secondaryAccentColor = _cachedSecondaryAccentColor;
                             _cachedArtKey = trackKey;
                         }
                     }
 
                     if (!sameArtwork)
                     {
-                        (artDataUrl, accentColor) = BuildAlbumArtResult(rawThumb);
+                        (artDataUrl, accentColor, secondaryAccentColor) = BuildAlbumArtPaletteResult(rawThumb);
                         lock (_stateLock)
                         {
                             _cachedArtKey = trackKey;
                             _cachedArtHash = hash;
                             _cachedArtDataUrl = artDataUrl;
                             _cachedAccentColor = accentColor;
+                            _cachedSecondaryAccentColor = secondaryAccentColor;
                         }
                     }
                 }
@@ -756,7 +838,8 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
                 AccentColor: accentColor ?? DefaultAccentColor,
                 PositionSec: posSec,
                 DurationSec: durSec,
-                IsMusic: isMusic);
+                IsMusic: isMusic,
+                SecondaryAccentColor: secondaryAccentColor ?? SynthesizeHarmoniousSecondaryHex(accentColor ?? DefaultAccentColor));
 
             bool shouldEmit;
             lock (_stateLock)
@@ -962,6 +1045,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
         try
         {
             _pushToIsland("media:state", payload);
+            MediaStateChanged?.Invoke(payload);
         }
         catch (Exception ex)
         {

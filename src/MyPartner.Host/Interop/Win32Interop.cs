@@ -31,6 +31,7 @@ internal static class Win32Interop
     internal const int WM_NCHITTEST = 0x0084;
     internal const int HTTRANSPARENT = -1;
     internal const int RGN_OR = 2;
+    internal const int RGN_DIFF = 4;
 
     internal static readonly nint HWND_TOPMOST = new(-1);
     internal static readonly nint HWND_MESSAGE = new(-3);
@@ -549,6 +550,13 @@ internal static class Win32Interop
         int nBottomRect,
         int nWidthEllipse,
         int nHeightEllipse);
+
+    [DllImport("gdi32.dll", ExactSpelling = true)]
+    internal static extern nint CreateEllipticRgn(
+        int nLeftRect,
+        int nTopRect,
+        int nRightRect,
+        int nBottomRect);
 
     [DllImport("gdi32.dll", ExactSpelling = true)]
     internal static extern int CombineRgn(nint hrgnDest, nint hrgnSrc1, nint hrgnSrc2, int fnCombineMode);

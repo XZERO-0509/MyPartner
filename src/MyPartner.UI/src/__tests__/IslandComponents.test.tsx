@@ -7,6 +7,7 @@ import { hostBridge } from '../bridge/hostBridge';
 import { DEFAULT_SETTINGS } from '../bridge/types';
 import { focusEngineStore } from '../state/focusEngine';
 import { islandStore } from '../state/islandStore';
+import { publishMediaBeat } from '../state/mediaBeatBus';
 import { formatTimeShort } from '../utils/formatters';
 import {
   getIslandShadow,
@@ -37,6 +38,8 @@ function resetStore() {
     secondaryCycleIndex: 0,
     transient: null,
     media: null,
+    musicAppDetected: false,
+    musicAppName: null,
     privacy: {
       cameraActive: false,
       cameraApps: [],
@@ -1821,5 +1824,95 @@ describe('Dynamic Island UI Components', () => {
     islandStore.getState().expand('live');
     render(<ExpandedCard />);
     expect(screen.queryByTestId('hidden-calculator-trigger')).toBeNull();
+  });
+
+  it('distinguishes MacBook Notch-style geometry (18px concave ears + camera dot) from Floating Pill', () => {
+    // Pill mode: no ears, no camera dot, data-island-ear="0"
+    render(<IslandShell />);
+    const primaryPill = document.querySelector('[data-island-hit="primary"]');
+    expect(primaryPill?.getAttribute('data-island-style')).toBe('pill');
+    expect(primaryPill?.getAttribute('data-island-ear')).toBe('0');
+    expect(screen.queryByTestId('notch-ear-left')).toBeNull();
+    expect(screen.queryByTestId('notch-camera-dot')).toBeNull();
+
+    // Switch to Notch mode -> 18px concave ears + camera dot + flatTop
+    act(() => {
+      islandStore.getState().updateSettings({ style: 'notch', idleDisplay: 'minimal', idleShowWeather: false });
+    });
+    const primaryNotch = document.querySelector('[data-island-hit="primary"]');
+    expect(primaryNotch?.getAttribute('data-island-style')).toBe('notch');
+    expect(primaryNotch?.getAttribute('data-island-ear')).toBe('18');
+    expect(screen.getByTestId('notch-ear-left')).toBeTruthy();
+    expect(screen.getByTestId('notch-ear-right')).toBeTruthy();
+    expect(screen.getByTestId('notch-camera-dot')).toBeTruthy();
+  });
+
+  it('controls RGB halo by mode & music player detection, and switches to beat ring with CSS variables while playing', () => {
+    render(<IslandShell />);
+
+    // Default idleAndMusic shows soft RGB ring on idle
+    const idleRgb = screen.getByTestId('island-rgb-ring');
+    expect(idleRgb.getAttribute('data-rgb-intensity')).toBe('idle');
+
+    // musicOnly hides RGB when idle and no music player open, then shows when music app is detected
+    act(() => {
+      islandStore.getState().updateSettings({ rgbHaloMode: 'musicOnly' });
+    });
+    expect(screen.queryByTestId('island-rgb-ring')).toBeNull();
+
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'media:playerPresence',
+        payload: { musicAppDetected: true, appName: 'Spotify' },
+      });
+    });
+    const musicRgb = screen.getByTestId('island-rgb-ring');
+    expect(musicRgb.getAttribute('data-rgb-intensity')).toBe('music');
+
+    // When playing with musicBeatAuraEnabled, beat ring takes precedence and media:beat updates CSS vars
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'media:state',
+        payload: {
+          status: 'playing',
+          title: 'Nightcall',
+          artist: 'Kavinsky',
+          albumTitle: 'OutRun',
+          accentColor: '#ec4899',
+          secondaryAccentColor: '#6366f1',
+          positionSec: 12,
+          durationSec: 258,
+        },
+      });
+    });
+    expect(screen.queryByTestId('island-rgb-ring')).toBeNull();
+    expect(screen.getByTestId('island-beat-ring')).toBeTruthy();
+
+    act(() => {
+      publishMediaBeat({ energy: 0.72, bass: 0.85, pulse: 0.91 });
+    });
+    const shellEl = document.querySelector('[data-island-hit="primary"]') as HTMLElement;
+    expect(shellEl.style.getPropertyValue('--island-beat')).toBe('0.910');
+    expect(shellEl.style.getPropertyValue('--island-bass')).toBe('0.850');
+    expect(shellEl.style.getPropertyValue('--beat-c1')).toBe('#ec4899');
+    expect(shellEl.style.getPropertyValue('--beat-c2')).toBe('#6366f1');
+
+    // rgbHaloMode 'off' disables RGB even on idle
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'media:state',
+        payload: {
+          status: 'stopped',
+          title: '',
+          artist: '',
+          albumTitle: '',
+          positionSec: 0,
+          durationSec: 0,
+        },
+      });
+      islandStore.getState().updateSettings({ rgbHaloMode: 'off' });
+    });
+    expect(screen.queryByTestId('island-rgb-ring')).toBeNull();
+    expect(screen.queryByTestId('island-beat-ring')).toBeNull();
   });
 });

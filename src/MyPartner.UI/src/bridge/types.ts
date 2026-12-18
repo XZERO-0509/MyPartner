@@ -96,6 +96,8 @@ export interface HitRectDip {
   width: number;
   height: number;
   cornerRadius?: number;
+  flatTop?: boolean;
+  notchEarDip?: number;
 }
 
 export interface ChecklistItem {
@@ -272,9 +274,21 @@ export interface MediaStatePayload {
   albumTitle?: string | null;
   albumArtDataUrl?: string | null;
   accentColor?: string | null;
+  secondaryAccentColor?: string | null;
   positionSec: number;
   durationSec: number;
   isMusic?: boolean;
+}
+
+export interface MediaBeatPayload {
+  energy: number;
+  bass: number;
+  pulse: number;
+}
+
+export interface MusicPlayerPresencePayload {
+  musicAppDetected: boolean;
+  appName?: string | null;
 }
 
 export interface MediaLyricLine {
@@ -309,6 +323,7 @@ export interface SystemPulsePayload {
 
 export type IslandStyle = 'pill' | 'notch';
 export type IdleDisplayMode = 'minimal' | 'clock' | 'clockPulse';
+export type RgbHaloMode = 'off' | 'idleAndMusic' | 'musicOnly' | 'always';
 export type AnimationFeel = 'snappy' | 'balanced' | 'soft';
 export type TriggerMode = 'hoverAndClick' | 'clickOnly';
 export type AppLanguage = 'en' | 'id' | 'ja' | 'ko' | 'zh' | 'vi' | 'es' | 'fr' | 'de';
@@ -559,6 +574,8 @@ export interface SettingsSnapshot {
   topMarginPx: number;
   rimIntensity: number;
   ambientGlow: boolean;
+  musicBeatAuraEnabled: boolean;
+  rgbHaloMode: RgbHaloMode;
   idleDisplay: IdleDisplayMode;
   idleShowWeather: boolean;
   activeOpacityPercent: number;
@@ -649,6 +666,8 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   topMarginPx: 10,
   rimIntensity: 12,
   ambientGlow: true,
+  musicBeatAuraEnabled: true,
+  rgbHaloMode: 'idleAndMusic',
   idleDisplay: 'minimal',
   idleShowWeather: false,
   activeOpacityPercent: 100,
@@ -1077,6 +1096,8 @@ export type HostPushMessage =
     }
   | { type: 'data:updated'; payload: { entity: string } }
   | { type: 'media:state'; payload: MediaStatePayload }
+  | { type: 'media:beat'; payload: MediaBeatPayload }
+  | { type: 'media:playerPresence'; payload: MusicPlayerPresencePayload }
   | { type: 'media:lyrics'; payload: MediaLyricsPayload }
   | { type: 'hud:transient'; payload: TransientHudItem }
   | { type: 'privacy:state'; payload: PrivacyStatePayload }

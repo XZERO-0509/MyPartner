@@ -26,6 +26,7 @@ import {
   type TransientHudItem,
   type WeatherSnapshot,
 } from '../bridge/types';
+import { publishMediaBeat } from './mediaBeatBus';
 
 export function isIslandTabEnabled(tab: IslandTabId, settings: SettingsSnapshot): boolean {
   switch (tab) {
@@ -82,6 +83,8 @@ export interface IslandStoreState {
   transient: TransientHudItem | null;
   media: MediaStatePayload | null;
   mediaLyrics: MediaLyricsPayload | null;
+  musicAppDetected: boolean;
+  musicAppName: string | null;
   privacy: PrivacyStatePayload;
   systemPulse: SystemPulsePayload | null;
   weather: WeatherSnapshot | null;
@@ -426,6 +429,8 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       transient: null,
       media: null,
       mediaLyrics: null,
+      musicAppDetected: false,
+      musicAppName: null,
       privacy: {
         cameraActive: false,
         cameraApps: [],
@@ -1010,6 +1015,15 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
             syncPresentation();
             break;
           }
+          case 'media:beat':
+            publishMediaBeat(message.payload);
+            break;
+          case 'media:playerPresence':
+            set({
+              musicAppDetected: Boolean(message.payload.musicAppDetected),
+              musicAppName: message.payload.appName ?? null,
+            });
+            break;
           case 'media:lyrics':
             set({ mediaLyrics: message.payload });
             break;

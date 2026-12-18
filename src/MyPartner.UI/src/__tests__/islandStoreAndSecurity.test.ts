@@ -12,6 +12,7 @@ import { createHostBridge } from '../bridge/hostBridge';
 import { startHitRectReporting } from '../bridge/hitRectReporter';
 import { createIslandStore } from '../state/islandStore';
 import { parseSafeMarkdown } from '../utils/safeMarkdown';
+import { installSmoothWheelScroll } from '../utils/smoothScroll';
 
 describe('bridge contract & hostBridge', () => {
   it('defines the exact 63 allowlisted commands from BridgeSecurityGuard', () => {
@@ -648,6 +649,108 @@ describe('hitRectReporter', () => {
     window.dispatchEvent(new Event('resize'));
     vi.runOnlyPendingTimers();
     expect(sendSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('emits flatTop and notchEarDip for notch hit elements', () => {
+    const el = document.createElement('div');
+    el.setAttribute('data-island-hit', 'primary');
+    el.setAttribute('data-island-style', 'notch');
+    el.setAttribute('data-island-radius', '16');
+    el.setAttribute('data-island-ear', '18');
+    document.body.appendChild(el);
+
+    el.getBoundingClientRect = () =>
+      ({
+        left: 170,
+        top: 0,
+        width: 200,
+        height: 34,
+        right: 370,
+        bottom: 34,
+        x: 170,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    const sendSpy = vi.fn().mockResolvedValue({ ok: true, type: 'island:setHitRects' });
+    const reporter = startHitRectReporting(document.body, sendSpy);
+    vi.runOnlyPendingTimers();
+
+    expect(sendSpy).toHaveBeenCalledWith('island:setHitRects', {
+      rects: [
+        {
+          x: 170,
+          y: 0,
+          width: 200,
+          height: 34,
+          cornerRadius: 16,
+          flatTop: true,
+          notchEarDip: 18,
+        },
+      ],
+    });
+    reporter.stop();
+  });
+});
+
+describe('installSmoothWheelScroll', () => {
+  it('interpolates wheel deltas on .settings-scroll while bypassing textarea and reduced motion', () => {
+    const container = document.createElement('div');
+    container.className = 'settings-scroll';
+    Object.defineProperty(container, 'scrollHeight', { value: 1200, configurable: true });
+    Object.defineProperty(container, 'clientHeight', { value: 400, configurable: true });
+    let top = 0;
+    Object.defineProperty(container, 'scrollTop', {
+      get: () => top,
+      set: (val: number) => {
+        top = val;
+      },
+      configurable: true,
+    });
+
+    const child = document.createElement('div');
+    const textarea = document.createElement('textarea');
+    container.appendChild(child);
+    container.appendChild(textarea);
+    document.body.appendChild(container);
+
+    let rafCb: FrameRequestCallback | null = null;
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafCb = cb;
+      return 1;
+    });
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia;
+
+    const cleanupScroll = installSmoothWheelScroll({ selector: '.settings-scroll', target: container });
+
+    // Textarea wheel is NOT prevented
+    const textareaWheel = new WheelEvent('wheel', { deltaY: 120, cancelable: true, bubbles: true });
+    textarea.dispatchEvent(textareaWheel);
+    expect(textareaWheel.defaultPrevented).toBe(false);
+
+    // Container wheel IS intercepted & animated smoothly
+    const normalWheel = new WheelEvent('wheel', { deltaY: 100, cancelable: true, bubbles: true });
+    child.dispatchEvent(normalWheel);
+    expect(normalWheel.defaultPrevented).toBe(true);
+    expect(rafCb).not.toBeNull();
+    rafCb!(performance.now() + 16);
+    expect(top).toBeGreaterThan(0);
+
+    // Reduced-motion mode disables interception
+    const prevTop = top;
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia;
+    const reducedWheel = new WheelEvent('wheel', { deltaY: 100, cancelable: true, bubbles: true });
+    child.dispatchEvent(reducedWheel);
+    expect(reducedWheel.defaultPrevented).toBe(false);
+    expect(top).toBe(prevTop);
+
+    cleanupScroll();
+    window.matchMedia = origMatchMedia;
+    vi.unstubAllGlobals();
+    container.remove();
   });
 });
 

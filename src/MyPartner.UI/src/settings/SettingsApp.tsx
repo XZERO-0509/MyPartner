@@ -15,6 +15,7 @@ import {
 } from '../bridge/types';
 import { t, type TranslationKey } from '../i18n/translations';
 import { islandStore } from '../state/islandStore';
+import { useSmoothWheelScroll } from '../utils/smoothScroll';
 import { AiSettingsSection } from './sections/AiSettingsSection';
 import { AppearanceSection } from './sections/AppearanceSection';
 import { BehaviorSection, type MonitorInfo } from './sections/BehaviorSection';
@@ -95,6 +96,7 @@ class SettingsSectionBoundary extends Component<
 }
 
 export function SettingsApp() {
+  useSmoothWheelScroll('.settings-scroll');
   const [activeSection, setActiveSection] = useState<SettingsSectionId>('appearance');
   const [settings, setSettings] = useState<SettingsSnapshot>(() => ({ ...DEFAULT_SETTINGS }));
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);

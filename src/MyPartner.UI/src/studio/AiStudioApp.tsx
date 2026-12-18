@@ -35,6 +35,7 @@ import { NotebooksWorkspaceView } from './NotebooksWorkspaceView';
 import { TranslatorStudioView } from './TranslatorStudioView';
 import { WeatherConditionIcon, WeatherWorkspaceView } from './WeatherWorkspaceView';
 import { wt } from '../i18n/workspaceTranslations';
+import { useSmoothWheelScroll } from '../utils/smoothScroll';
 
 type WorkspaceTabId = 'weather' | 'notebooks' | 'agenda' | 'translate' | 'document';
 
@@ -54,6 +55,7 @@ function normalizeWorkspaceView(view?: string | null): WorkspaceTabId {
 }
 
 export function AiStudioApp() {
+  useSmoothWheelScroll('.studio-scroll');
   const [settings, setSettings] = useState<SettingsSnapshot>(() => ({ ...DEFAULT_SETTINGS }));
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
   const [activeView, setActiveView] = useState<WorkspaceTabId>('weather');

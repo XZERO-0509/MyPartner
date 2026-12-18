@@ -40,12 +40,15 @@ public partial class App : WpfApplication
     private CoreWebView2Environment? _webViewEnvironment;
     private HostSessionCoordinator? _coordinator;
     private IslandWindow? _islandWindow;
+    private IslandAuraWindow? _islandAuraWindow;
     private SettingsWindow? _settingsWindow;
     private AiStudioWindow? _aiStudioWindow;
     private TrayIconManager? _trayIconManager;
     private FullscreenDetector? _fullscreenDetector;
     private GlobalHotkeyManager? _hotkeyManager;
     private MediaSessionService? _mediaSessionService;
+    private AudioBeatAnalyzerService? _audioBeatAnalyzerService;
+    private MusicAppDetectorService? _musicAppDetectorService;
     private LyricsService? _lyricsService;
     private AudioBrightnessService? _audioBrightnessService;
     private SystemStatusService? _systemStatusService;
@@ -155,6 +158,12 @@ public partial class App : WpfApplication
         _mediaSessionService?.Dispose();
         _mediaSessionService = null;
 
+        _audioBeatAnalyzerService?.Dispose();
+        _audioBeatAnalyzerService = null;
+
+        _musicAppDetectorService?.Dispose();
+        _musicAppDetectorService = null;
+
         _lyricsService?.Dispose();
         _lyricsService = null;
 
@@ -216,6 +225,9 @@ public partial class App : WpfApplication
 
         _islandWindow?.Close();
         _islandWindow = null;
+
+        _islandAuraWindow?.Close();
+        _islandAuraWindow = null;
 
         bool drained = _coordinator?.Drain(TimeSpan.FromMilliseconds(1500)) ?? true;
 
@@ -331,6 +343,8 @@ public partial class App : WpfApplication
 
         _lyricsService = new LyricsService(storagePaths.BaseDir, PostToIslandSafely);
         _mediaSessionService = new MediaSessionService(PostToIslandSafely, _lyricsService);
+        _audioBeatAnalyzerService = new AudioBeatAnalyzerService();
+        _musicAppDetectorService = new MusicAppDetectorService(PostToIslandSafely);
         _audioBrightnessService = new AudioBrightnessService(PostToIslandSafely);
         _audioBrightnessService.StateUpdated += OnAudioBrightnessStateUpdated;
         _systemStatusService = new SystemStatusService(PostToIslandSafely, Dispatcher);
@@ -444,13 +458,63 @@ public partial class App : WpfApplication
             browserExecutableFolder: null,
             userDataFolder: storagePaths.WebView2DataDir);
 
+        _islandAuraWindow = new IslandAuraWindow();
         _islandWindow = new IslandWindow();
-        _islandWindow.ApplyMonitorPlacement(_targetMonitor, _currentSettings.ScalePercent);
+        _islandAuraWindow.Show();
         _islandWindow.Show();
+
+        if (_targetMonitor is not null)
+        {
+            Win32Interop.RECT initialBounds = IslandWindowLayout.ComputeWindowBoundsPx(_targetMonitor, _currentSettings.ScalePercent);
+            _islandWindow.ApplyMonitorPlacement(_targetMonitor, _currentSettings.ScalePercent);
+            _islandAuraWindow.SyncMonitorBounds(initialBounds, _islandWindow.WindowHandle);
+        }
+
+        _islandWindow.MonitorPlacementUpdated += (bounds, _) =>
+            _islandAuraWindow?.SyncMonitorBounds(bounds, _islandWindow?.WindowHandle ?? 0);
+        _islandWindow.HitRectsUpdated += rects =>
+            _islandAuraWindow?.UpdateHitRects(rects);
+
+        _mediaSessionService.MediaStateChanged += payload =>
+        {
+            bool isPlaying = string.Equals(payload.Status, "playing", StringComparison.Ordinal);
+            bool hasSession = !string.Equals(payload.Status, "stopped", StringComparison.Ordinal);
+            _audioBeatAnalyzerService?.SetPlaybackActive(isPlaying);
+            _musicAppDetectorService?.SetHasActiveMediaSession(hasSession);
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            {
+                _ = Dispatcher.BeginInvoke(() => _islandAuraWindow?.UpdateMediaState(payload));
+            }
+        };
+
+        _audioBeatAnalyzerService.BeatSampled += beat =>
+        {
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            {
+                return;
+            }
+
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                _islandWindow?.PostPushMessage("media:beat", beat);
+                _islandAuraWindow?.PushBeat(beat.Energy, beat.Bass, beat.Pulse);
+            });
+        };
+
+        _musicAppDetectorService.PresenceChanged += presence =>
+        {
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            {
+                _ = Dispatcher.BeginInvoke(() => _islandAuraWindow?.UpdateMusicAppPresence(presence.MusicAppDetected));
+            }
+        };
 
         _fullscreenDetector = new FullscreenDetector();
         _fullscreenDetector.SetTargetMonitor(_targetMonitor);
-        _fullscreenDetector.SetExcludedHandles(_islandWindow.WindowHandle, _islandWindow.DropOverlayHandle);
+        _fullscreenDetector.SetExcludedHandles(
+            _islandWindow.WindowHandle,
+            _islandWindow.DropOverlayHandle,
+            _islandAuraWindow.WindowHandle);
         _fullscreenDetector.FullscreenChanged += OnFullscreenChanged;
 
         _hotkeyManager = new GlobalHotkeyManager();
@@ -471,6 +535,7 @@ public partial class App : WpfApplication
 
         ApplySettingsToHost(_currentSettings);
         _mediaSessionService.Start();
+        _musicAppDetectorService.Start();
         _audioBrightnessService.Start();
         _systemStatusService.Start();
         _privacyIndicatorService.Start();
@@ -497,6 +562,7 @@ public partial class App : WpfApplication
                 object bootstrap = await _coordinator.BuildBootstrapPayloadAsync();
                 _islandWindow?.PostPushMessage("app:bootstrap", bootstrap);
                 _mediaSessionService?.PublishCurrentState();
+                _musicAppDetectorService?.PublishCurrentState();
                 _lyricsService?.PublishCurrentState();
                 _audioBrightnessService?.PublishCurrentState();
                 _privacyIndicatorService?.PublishCurrentState();
@@ -527,6 +593,7 @@ public partial class App : WpfApplication
         {
             _isSummonedOverFullscreen = false;
             _islandWindow.SetFullscreenHidden(true);
+            _islandAuraWindow?.SetHiddenState(true);
         }
     }
 
@@ -674,10 +741,16 @@ public partial class App : WpfApplication
                 !_isSummonedOverFullscreen);
         }
 
+        bool isFullscreenHidden = _fullscreenDetector?.IsFullscreen == true &&
+                                  settings.FullscreenAutoHide &&
+                                  !_isSummonedOverFullscreen;
+        _islandAuraWindow?.UpdateSettings(settings, _isManuallyHidden, isFullscreenHidden);
+
         _ = _hotkeyManager?.RegisterBindings(settings.ToHotkeyBindings());
         _trayIconManager?.UpdateState(_isManuallyHidden, settings.DndMode, settings.PrivacyMode);
 
         _mediaSessionService?.UpdateSettings(settings);
+        _audioBeatAnalyzerService?.UpdateSettings(settings);
         _lyricsService?.UpdateSettings(settings);
         _audioBrightnessService?.UpdateSettings(settings);
         _audioBrightnessService?.SetTargetMonitorHandle(_targetMonitor?.Handle ?? nint.Zero);
@@ -710,6 +783,7 @@ public partial class App : WpfApplication
         _fullscreenDetector.SetExcludedHandles(
             _islandWindow.WindowHandle,
             _islandWindow.DropOverlayHandle,
+            _islandAuraWindow?.WindowHandle ?? nint.Zero,
             _settingsWindow?.WindowHandle ?? nint.Zero,
             _aiStudioWindow?.WindowHandle ?? nint.Zero);
     }
@@ -729,7 +803,9 @@ public partial class App : WpfApplication
 
         _isSummonedOverFullscreen = false;
         _schedulerService?.SetVisibilityFlags(isFullscreen, _isManuallyHidden);
-        _islandWindow?.SetFullscreenHidden(isFullscreen && _currentSettings.FullscreenAutoHide);
+        bool fullscreenHidden = isFullscreen && _currentSettings.FullscreenAutoHide;
+        _islandWindow?.SetFullscreenHidden(fullscreenHidden);
+        _islandAuraWindow?.SetHiddenState(_isManuallyHidden || fullscreenHidden);
         _islandWindow?.PostPushMessage("fullscreen:state", new { isFullscreen });
     }
 
@@ -893,6 +969,7 @@ public partial class App : WpfApplication
         {
             _isSummonedOverFullscreen = true;
             _islandWindow?.SetFullscreenHidden(false);
+            _islandAuraWindow?.SetHiddenState(_isManuallyHidden);
             _islandWindow?.PostPushMessage("island:command", new { command = "summonOverFullscreen" });
         }
     }
@@ -943,6 +1020,10 @@ public partial class App : WpfApplication
     private void ToggleManualHideFromHost()
     {
         _isManuallyHidden = !_isManuallyHidden;
+        bool fullscreenHidden = _fullscreenDetector?.IsFullscreen == true &&
+                                _currentSettings.FullscreenAutoHide &&
+                                !_isSummonedOverFullscreen;
+        _islandAuraWindow?.SetHiddenState(_isManuallyHidden || fullscreenHidden);
         _schedulerService?.SetVisibilityFlags(_fullscreenDetector?.IsFullscreen == true, _isManuallyHidden);
         _trayIconManager?.UpdateState(_isManuallyHidden, _currentSettings.DndMode, _currentSettings.PrivacyMode);
         _islandWindow?.PostPushMessage("island:command", new { command = "toggleHide" });

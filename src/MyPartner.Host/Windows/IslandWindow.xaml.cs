@@ -81,6 +81,9 @@ internal partial class IslandWindow : Window
     public nint WindowHandle => _hwnd;
     public nint DropOverlayHandle => _dropOverlay.WindowHandle;
 
+    public event Action<IReadOnlyList<HitRectDip>>? HitRectsUpdated;
+    public event Action<Win32Interop.RECT, double>? MonitorPlacementUpdated;
+
     public async Task InitializeBridgeAsync(
         CoreWebView2Environment environment,
         string uiDistPath,
@@ -126,6 +129,7 @@ internal partial class IslandWindow : Window
         _hitRects = rects ?? [];
         ApplyWindowHitRegion();
         UpdateCursorHitTest();
+        HitRectsUpdated?.Invoke(_hitRects);
 
         bool expandedNow = !_isFullscreenHidden && _hitRects.Any(static r => r.Height >= 110);
         if (expandedNow != _isExpandedCard)
@@ -196,6 +200,7 @@ internal partial class IslandWindow : Window
             Win32Interop.SWP_NOACTIVATE);
 
         ApplyWindowHitRegion();
+        MonitorPlacementUpdated?.Invoke(bounds, _currentDpiScale);
     }
 
     public void RequestFocus()
@@ -495,8 +500,8 @@ internal partial class IslandWindow : Window
             return;
         }
 
-        var keyBuilder = new System.Text.StringBuilder(_hitRects.Count * 24);
-        var pxRects = new List<(int Left, int Top, int Right, int Bottom, int Ellipse)>(_hitRects.Count);
+        var keyBuilder = new System.Text.StringBuilder(_hitRects.Count * 32);
+        var pxRects = new List<(int Left, int Top, int Right, int Bottom, int Ellipse, bool FlatTop, int EarPx)>(_hitRects.Count);
         const int padPx = 2;
         for (int i = 0; i < _hitRects.Count; i++)
         {
@@ -507,7 +512,9 @@ internal partial class IslandWindow : Window
             }
 
             int left = Math.Max(0, (int)Math.Floor(rect.X * _currentDpiScale) - padPx);
-            int top = Math.Max(0, (int)Math.Floor(rect.Y * _currentDpiScale) - padPx);
+            int top = rect.FlatTop
+                ? Math.Max(0, (int)Math.Floor(rect.Y * _currentDpiScale))
+                : Math.Max(0, (int)Math.Floor(rect.Y * _currentDpiScale) - padPx);
             int right = (int)Math.Ceiling((rect.X + rect.Width) * _currentDpiScale) + padPx;
             int bottom = (int)Math.Ceiling((rect.Y + rect.Height) * _currentDpiScale) + padPx;
             if (right <= left || bottom <= top)
@@ -516,8 +523,18 @@ internal partial class IslandWindow : Window
             }
 
             int ellipse = Math.Max(0, (int)Math.Round(rect.CornerRadius * _currentDpiScale * 2));
-            pxRects.Add((left, top, right, bottom, ellipse));
-            keyBuilder.Append(left).Append(',').Append(top).Append(',').Append(right).Append(',').Append(bottom).Append(',').Append(ellipse).Append(';');
+            int earPx = rect.FlatTop && rect.NotchEarDip > 0
+                ? Math.Max(2, (int)Math.Ceiling(rect.NotchEarDip * _currentDpiScale))
+                : 0;
+            pxRects.Add((left, top, right, bottom, ellipse, rect.FlatTop, earPx));
+            keyBuilder
+                .Append(left).Append(',')
+                .Append(top).Append(',')
+                .Append(right).Append(',')
+                .Append(bottom).Append(',')
+                .Append(ellipse).Append(',')
+                .Append(rect.FlatTop ? '1' : '0').Append(',')
+                .Append(earPx).Append(';');
         }
 
         string nextKey = pxRects.Count == 0 ? "EMPTY" : keyBuilder.ToString();
@@ -527,12 +544,9 @@ internal partial class IslandWindow : Window
         }
 
         nint combined = 0;
-        foreach ((int left, int top, int right, int bottom, int ellipse) in pxRects)
+        foreach ((int left, int top, int right, int bottom, int ellipse, bool flatTop, int earPx) in pxRects)
         {
-            nint part = ellipse > 0
-                ? Win32Interop.CreateRoundRectRgn(left, top, right, bottom, ellipse, ellipse)
-                : Win32Interop.CreateRectRgn(left, top, right, bottom);
-
+            nint part = CreateSingleHitRegion(left, top, right, bottom, ellipse, flatTop, earPx);
             if (part == 0)
             {
                 continue;
@@ -565,6 +579,77 @@ internal partial class IslandWindow : Window
                 _lastRegionKey = nextKey;
             }
         }
+    }
+
+    private static nint CreateSingleHitRegion(
+        int left,
+        int top,
+        int right,
+        int bottom,
+        int ellipse,
+        bool flatTop,
+        int earPx)
+    {
+        nint part = ellipse > 0
+            ? Win32Interop.CreateRoundRectRgn(left, top, right, bottom, ellipse, ellipse)
+            : Win32Interop.CreateRectRgn(left, top, right, bottom);
+        if (part == 0 || !flatTop)
+        {
+            return part;
+        }
+
+        // Square off top-left and top-right corners so notch sits flush at y=0.
+        if (ellipse > 0)
+        {
+            int capHeight = Math.Max(1, Math.Min(bottom - top, (ellipse / 2) + 2));
+            nint topCap = Win32Interop.CreateRectRgn(left, top, right, top + capHeight);
+            if (topCap != 0)
+            {
+                _ = Win32Interop.CombineRgn(part, part, topCap, Win32Interop.RGN_OR);
+                _ = Win32Interop.DeleteObject(topCap);
+            }
+        }
+
+        if (earPx > 0)
+        {
+            int earBottom = Math.Min(bottom, top + earPx);
+
+            // Left concave shoulder ear.
+            if (left > 0)
+            {
+                int earLeft = Math.Max(0, left - earPx);
+                nint earBox = Win32Interop.CreateRectRgn(earLeft, top, left + 2, earBottom);
+                if (earBox != 0)
+                {
+                    nint cutout = Win32Interop.CreateEllipticRgn(left - (earPx * 2), top, left, top + (earPx * 2));
+                    if (cutout != 0)
+                    {
+                        _ = Win32Interop.CombineRgn(earBox, earBox, cutout, Win32Interop.RGN_DIFF);
+                        _ = Win32Interop.DeleteObject(cutout);
+                    }
+
+                    _ = Win32Interop.CombineRgn(part, part, earBox, Win32Interop.RGN_OR);
+                    _ = Win32Interop.DeleteObject(earBox);
+                }
+            }
+
+            // Right concave shoulder ear.
+            nint rightEarBox = Win32Interop.CreateRectRgn(right - 2, top, right + earPx, earBottom);
+            if (rightEarBox != 0)
+            {
+                nint cutout = Win32Interop.CreateEllipticRgn(right, top, right + (earPx * 2), top + (earPx * 2));
+                if (cutout != 0)
+                {
+                    _ = Win32Interop.CombineRgn(rightEarBox, rightEarBox, cutout, Win32Interop.RGN_DIFF);
+                    _ = Win32Interop.DeleteObject(cutout);
+                }
+
+                _ = Win32Interop.CombineRgn(part, part, rightEarBox, Win32Interop.RGN_OR);
+                _ = Win32Interop.DeleteObject(rightEarBox);
+            }
+        }
+
+        return part;
     }
 
     private void SetClickThrough(bool clickThrough)

@@ -216,13 +216,17 @@ public sealed class HostCommandDispatcher
             }
 
             if (!TryGetOptionalNonNegativeDoubleStrict(item, "cornerRadius", out double? cr) ||
-                !TryGetOptionalNonNegativeDoubleStrict(item, "radius", out double? rAlias))
+                !TryGetOptionalNonNegativeDoubleStrict(item, "radius", out double? rAlias) ||
+                !TryGetOptionalBoolStrict(item, "flatTop", out bool? flatTopOpt) ||
+                !TryGetOptionalNonNegativeDoubleStrict(item, "notchEarDip", out double? earDipOpt))
             {
-                return InvalidPayload(envelope, "Hit rect corner radius must be a non-negative finite number.");
+                return InvalidPayload(envelope, "Hit rect corner radius, flatTop, and notchEarDip must have valid types.");
             }
 
             double cornerRadius = cr ?? rAlias ?? 0.0;
-            rects.Add(new HitRectDip(x, y, width, height, cornerRadius));
+            bool flatTop = flatTopOpt ?? false;
+            double notchEarDip = Math.Clamp(earDipOpt ?? 0.0, 0.0, 40.0);
+            rects.Add(new HitRectDip(x, y, width, height, cornerRadius, flatTop, notchEarDip));
         }
 
         await _systemWindowActions.SetHitRectsAsync(rects, cancellationToken).ConfigureAwait(false);

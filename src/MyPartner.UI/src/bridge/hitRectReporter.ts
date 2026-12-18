@@ -50,13 +50,26 @@ export function haveHitRectsChanged(prev: readonly HitRectDip[], next: readonly 
       Math.abs(a.y - b.y) >= 1 ||
       Math.abs(a.width - b.width) >= 1 ||
       Math.abs(a.height - b.height) >= 1 ||
-      Math.abs((a.cornerRadius ?? 0) - (b.cornerRadius ?? 0)) >= 1
+      Math.abs((a.cornerRadius ?? 0) - (b.cornerRadius ?? 0)) >= 1 ||
+      Boolean(a.flatTop) !== Boolean(b.flatTop) ||
+      Math.abs((a.notchEarDip ?? 0) - (b.notchEarDip ?? 0)) >= 1
     ) {
       return true;
     }
   }
 
   return false;
+}
+
+function readNotchEarDip(el: Element): number {
+  const attr = el.getAttribute('data-island-ear');
+  if (attr !== null) {
+    const parsed = Number.parseFloat(attr);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.round(parsed);
+    }
+  }
+  return 0;
 }
 
 function collectHitRects(root: ParentNode): HitRectDip[] {
@@ -75,12 +88,16 @@ function collectHitRects(root: ParentNode): HitRectDip[] {
       continue;
     }
 
+    const flatTop = el.getAttribute('data-island-style') === 'notch';
+    const notchEarDip = flatTop ? readNotchEarDip(el) : 0;
+
     rects.push({
       x: Math.round(domRect.left),
       y: Math.round(domRect.top),
       width,
       height,
       cornerRadius: readCornerRadius(el),
+      ...(flatTop ? { flatTop: true, notchEarDip } : {}),
     });
   }
 
@@ -183,7 +200,7 @@ export function startHitRectReporting(
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['data-island-hit', 'data-island-radius', 'class', 'style'],
+      attributeFilter: ['data-island-hit', 'data-island-radius', 'data-island-style', 'data-island-ear', 'class', 'style'],
     });
   }
 
