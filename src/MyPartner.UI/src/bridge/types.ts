@@ -70,6 +70,15 @@ export const ALLOWED_BRIDGE_COMMANDS = [
   'notebook:revealSource',
   'notebook:pickCover',
   'notebook:readPreview',
+  'captions:getState',
+  'captions:start',
+  'captions:stop',
+  'captions:updateConfig',
+  'captions:downloadModel',
+  'captions:deleteModel',
+  'captions:saveApiKey',
+  'captions:clearHistory',
+  'captions:sendTest',
 ] as const;
 
 export type BridgeCommandType = (typeof ALLOWED_BRIDGE_COMMANDS)[number];
@@ -365,7 +374,91 @@ export type AiModelTier = 'auto' | 'everyday' | 'deep' | 'complex' | 'custom';
 export type AiThinkingLevel = 'off' | 'low' | 'medium' | 'high';
 export type AiSystemPersona = 'default' | 'concise' | 'tutor' | 'coder' | 'academic' | 'japanese';
 export type AiOverlayMode = 'ai' | 'translate' | 'snip';
-export type AiStudioView = 'weather' | 'notebooks' | 'agenda' | 'translate' | 'document' | 'chat';
+export type AiStudioView = 'weather' | 'notebooks' | 'agenda' | 'translate' | 'captions' | 'document' | 'chat';
+
+export type CaptionEngineKind = 'whisperLocal' | 'groqCloud' | 'deepgramCloud';
+export type CaptionAudioSourceKind = 'mic' | 'system' | 'both';
+export type CaptionOverlayTheme = 'spotify' | 'karaoke' | 'minimal';
+
+export interface CaptionOverlayStyle {
+  theme: CaptionOverlayTheme;
+  fontSizePx: number;
+  maxVisibleLines: number;
+  highlightColor: string;
+  accentColor: string;
+  translationColor: string;
+  backgroundOpacity: number;
+  verticalPosition: 'bottom' | 'center' | 'top';
+  textAlign: 'center' | 'left' | 'right';
+  showLanguageBadge: boolean;
+  showTranslation: boolean;
+  fontFamily: string;
+  textShadowIntensity: number;
+}
+
+export interface CaptionConfig {
+  engine: CaptionEngineKind;
+  whisperModel: string;
+  audioSource: CaptionAudioSourceKind;
+  inputDeviceId?: string | null;
+  languageMode: string;
+  bilingualEnabled: boolean;
+  targetLanguage: string;
+  customVocabularyPrompt: string;
+  silenceThresholdDb: number;
+  chunkPauseMs: number;
+  maxSegmentSeconds: number;
+  overlayPort: number;
+  style: CaptionOverlayStyle;
+}
+
+export interface CaptionWhisperModelInfo {
+  id: string;
+  displayName: string;
+  approxSizeMb: number;
+  recommended: boolean;
+  installed: boolean;
+  fileSizeBytes: number;
+}
+
+export interface CaptionAudioInputDevice {
+  id: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export interface CaptionLineEntry {
+  id: string;
+  timestampMs: number;
+  originalText: string;
+  translatedText?: string | null;
+  detectedLanguage: string;
+  detectedLanguageLabel: string;
+  isFinal: boolean;
+  durationMs: number;
+  confidence: number;
+}
+
+export interface CaptionStatusSnapshot {
+  isRunning: boolean;
+  state: 'idle' | 'starting' | 'downloadingModel' | 'listening' | 'transcribing' | 'error' | string;
+  statusMessage?: string | null;
+  engine: CaptionEngineKind | string;
+  activeBackend: string;
+  audioSource: CaptionAudioSourceKind | string;
+  audioLevel: number;
+  detectedLanguage: string;
+  overlayUrl: string;
+  overlayConnectedClients: number;
+  modelDownloadProgress?: number | null;
+  modelDownloadingId?: string | null;
+  hasGroqApiKey: boolean;
+  hasDeepgramApiKey: boolean;
+  config: CaptionConfig;
+  models: CaptionWhisperModelInfo[];
+  inputDevices: CaptionAudioInputDevice[];
+  recentLines: CaptionLineEntry[];
+}
 
 export type WeatherConditionKind =
   | 'clear'
@@ -992,6 +1085,15 @@ export interface BridgeCommandPayloadMap {
   'notebook:revealSource': { sourceId: string };
   'notebook:pickCover': { notebookId: string };
   'notebook:readPreview': { sourceId: string };
+  'captions:getState': Record<string, never>;
+  'captions:start': Record<string, never>;
+  'captions:stop': Record<string, never>;
+  'captions:updateConfig': { config: CaptionConfig };
+  'captions:downloadModel': { modelId: string };
+  'captions:deleteModel': { modelId: string };
+  'captions:saveApiKey': { provider: 'groq' | 'deepgram'; apiKey: string };
+  'captions:clearHistory': Record<string, never>;
+  'captions:sendTest': Record<string, never>;
 }
 
 export interface BridgeCommandResponseMap {
@@ -1066,6 +1168,15 @@ export interface BridgeCommandResponseMap {
   'notebook:revealSource': undefined;
   'notebook:pickCover': NotebookSummary | null;
   'notebook:readPreview': NotebookFilePreview;
+  'captions:getState': CaptionStatusSnapshot;
+  'captions:start': CaptionStatusSnapshot;
+  'captions:stop': CaptionStatusSnapshot;
+  'captions:updateConfig': CaptionStatusSnapshot;
+  'captions:downloadModel': CaptionStatusSnapshot;
+  'captions:deleteModel': CaptionStatusSnapshot;
+  'captions:saveApiKey': CaptionStatusSnapshot;
+  'captions:clearHistory': CaptionStatusSnapshot;
+  'captions:sendTest': CaptionLineEntry;
 }
 
 export type IslandHostCommandName =
@@ -1141,6 +1252,8 @@ export type HostPushMessage =
   | { type: 'system:audioBrightness'; payload: SystemAudioBrightnessPayload }
   | { type: 'system:audioOutputs'; payload: { devices: AudioOutputDeviceInfo[] } }
   | { type: 'system:bluetooth'; payload: { devices: BluetoothDevicePayload[] } }
+  | { type: 'captions:state'; payload: CaptionStatusSnapshot }
+  | { type: 'captions:line'; payload: CaptionLineEntry }
   | { type: 'shelf:dragState'; payload: { isDraggingOverDesktopTop: boolean } }
   | { type: 'shelf:updated'; payload: { items: FileShelfItem[] } }
   | { type: 'clipboard:updated'; payload: { items: ClipboardEntry[] } }

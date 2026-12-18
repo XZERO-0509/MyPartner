@@ -181,6 +181,18 @@ export function CommandPalettePanel({ onClose }: { onClose: () => void }) {
           onClose();
         },
       },
+      {
+        id: 'open-live-captions',
+        title: tr('palette.actionCaptions'),
+        subtitle: 'OBS · TikTok LIVE · Spotify Subtitle',
+        keywords: 'subtitle transcript caption obs tiktok live spotify whisper transkrip',
+        badge: 'OBS',
+        icon: 'tab',
+        run: async () => {
+          await hostBridge.send('app:openAiStudio', { initialView: 'captions' }).catch(() => {});
+          onClose();
+        },
+      },
     ];
 
     if (moduleAiEnabled) {

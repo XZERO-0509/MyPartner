@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using MyPartner.Core.Ai;
 using MyPartner.Core.Calendar;
+using MyPartner.Core.Captions;
 using MyPartner.Core.Island;
 using MyPartner.Core.Repositories;
 using MyPartner.Core.Security;
@@ -37,6 +38,7 @@ public sealed class HostCommandDispatcher
     private IStudioWindowActions? _studioWindowActions;
     private IWeatherHostService? _weatherHostService;
     private INotebookHostService? _notebookHostService;
+    private ILiveCaptionService? _liveCaptionService;
 
     public HostCommandDispatcher(
         SettingsRepository settingsRepository,
@@ -100,6 +102,9 @@ public sealed class HostCommandDispatcher
 
     public void BindNotebookHostService(INotebookHostService notebookHostService) =>
         _notebookHostService = notebookHostService ?? throw new ArgumentNullException(nameof(notebookHostService));
+
+    public void BindLiveCaptionService(ILiveCaptionService liveCaptionService) =>
+        _liveCaptionService = liveCaptionService ?? throw new ArgumentNullException(nameof(liveCaptionService));
 
     /// <summary>
     /// Validates and routes <paramref name="envelope"/> against <see cref="BridgeSecurityGuard"/>,
@@ -170,6 +175,10 @@ public sealed class HostCommandDispatcher
                 "notebook:pickFiles" or "notebook:addNote" or "notebook:updateNote" or "notebook:addLink" or
                 "notebook:deleteSource" or "notebook:openSource" or "notebook:revealSource" or "notebook:pickCover" or "notebook:readPreview"
                     => await HandleNotebookCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
+                "captions:getState" or "captions:start" or "captions:stop" or "captions:updateConfig" or
+                "captions:downloadModel" or "captions:deleteModel" or "captions:saveApiKey" or
+                "captions:clearHistory" or "captions:sendTest"
+                    => await HandleCaptionCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
                 _ => BridgeResponse.Failure(envelope.Id, envelope.Type, "forbidden_command", "Unsupported command."),
             };
         }
@@ -2243,6 +2252,118 @@ public sealed class HostCommandDispatcher
 
             default:
                 return InvalidPayload(envelope, "Unsupported notebook command.");
+        }
+    }
+
+    private async Task<BridgeResponse> HandleCaptionCommandAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)
+    {
+        if (_liveCaptionService is null)
+        {
+            return ServiceUnavailable(envelope, nameof(ILiveCaptionService));
+        }
+
+        switch (envelope.Type)
+        {
+            case "captions:getState":
+                return BridgeResponse.Success(
+                    envelope.Id,
+                    envelope.Type,
+                    await _liveCaptionService.GetStateAsync(cancellationToken).ConfigureAwait(false));
+
+            case "captions:start":
+                return BridgeResponse.Success(
+                    envelope.Id,
+                    envelope.Type,
+                    await _liveCaptionService.StartAsync(cancellationToken).ConfigureAwait(false));
+
+            case "captions:stop":
+                return BridgeResponse.Success(
+                    envelope.Id,
+                    envelope.Type,
+                    await _liveCaptionService.StopAsync(cancellationToken).ConfigureAwait(false));
+
+            case "captions:updateConfig":
+            {
+                if (!envelope.Payload.TryGetProperty("config", out JsonElement cfgElem) ||
+                    cfgElem.ValueKind != JsonValueKind.Object)
+                {
+                    return InvalidPayload(envelope, "captions:updateConfig requires a 'config' JSON object.");
+                }
+
+                CaptionConfig? parsed = JsonSerializer.Deserialize<CaptionConfig>(
+                    cfgElem.GetRawText(),
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (parsed is null)
+                {
+                    return InvalidPayload(envelope, "Unable to parse caption configuration.");
+                }
+
+                CaptionStatusSnapshot snapshot = await _liveCaptionService
+                    .UpdateConfigAsync(parsed.Normalize(), cancellationToken)
+                    .ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, snapshot);
+            }
+
+            case "captions:downloadModel":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "modelId", out string modelId))
+                {
+                    return InvalidPayload(envelope, "captions:downloadModel requires 'modelId'.");
+                }
+
+                CaptionStatusSnapshot snapshot = await _liveCaptionService
+                    .DownloadModelAsync(modelId, cancellationToken)
+                    .ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, snapshot);
+            }
+
+            case "captions:deleteModel":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "modelId", out string modelId))
+                {
+                    return InvalidPayload(envelope, "captions:deleteModel requires 'modelId'.");
+                }
+
+                CaptionStatusSnapshot snapshot = await _liveCaptionService
+                    .DeleteModelAsync(modelId, cancellationToken)
+                    .ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, snapshot);
+            }
+
+            case "captions:saveApiKey":
+            {
+                if (!TryGetRequiredString(envelope.Payload, "provider", out string provider) ||
+                    !TryGetOptionalStringStrict(envelope.Payload, "apiKey", out string? apiKey))
+                {
+                    return InvalidPayload(envelope, "captions:saveApiKey requires 'provider'.");
+                }
+
+                string normalizedProvider = provider.Trim().ToLowerInvariant();
+                if (normalizedProvider is not ("groq" or "deepgram"))
+                {
+                    return InvalidPayload(envelope, "captions:saveApiKey 'provider' must be 'groq' or 'deepgram'.");
+                }
+
+                CaptionStatusSnapshot snapshot = await _liveCaptionService
+                    .SaveApiKeyAsync(normalizedProvider, apiKey ?? string.Empty, cancellationToken)
+                    .ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, snapshot);
+            }
+
+            case "captions:clearHistory":
+                return BridgeResponse.Success(
+                    envelope.Id,
+                    envelope.Type,
+                    await _liveCaptionService.ClearHistoryAsync(cancellationToken).ConfigureAwait(false));
+
+            case "captions:sendTest":
+                return BridgeResponse.Success(
+                    envelope.Id,
+                    envelope.Type,
+                    await _liveCaptionService.SendTestCaptionAsync(cancellationToken).ConfigureAwait(false));
+
+            default:
+                return InvalidPayload(envelope, "Unsupported caption command.");
         }
     }
 

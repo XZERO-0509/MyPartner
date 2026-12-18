@@ -10,6 +10,7 @@ import {
   Play,
   SkipBack,
   SkipForward,
+  Subtitles,
   Timer,
 } from 'lucide-react';
 import { WeatherConditionIcon } from '../../studio/WeatherWorkspaceView';
@@ -47,6 +48,8 @@ export function LiveTab() {
   const weather = useIslandStore((s) => s.weather);
   const weatherUnit = useIslandStore((s) => s.settings.weatherUnit);
   const language = useIslandStore((s) => s.settings.language);
+  const liveCaptionsRunning = useIslandStore((s) => s.liveCaptionsRunning);
+  const liveCaptionsDetectedLang = useIslandStore((s) => s.liveCaptionsDetectedLang);
   const setActiveTab = useIslandStore((s) => s.setActiveTab);
 
   const [showLyrics, setShowLyrics] = useState(false);
@@ -349,16 +352,40 @@ export function LiveTab() {
           </div>
         </button>
 
-        <button
-          type="button"
-          onClick={() =>
-            void hostBridge.send('app:openAiStudio', { initialView: 'notebooks' }).catch(() => {})
-          }
-          className="inline-flex items-center gap-1 rounded-lg bg-[#0A84FF]/20 border border-[#0A84FF]/35 px-2 py-1 text-[10.5px] font-medium text-[#64D2FF] hover:bg-[#0A84FF]/30 shrink-0"
-        >
-          <span>MP Workspace</span>
-          <ArrowUpRight className="h-3 w-3" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-testid="live-captions-shortcut"
+            onClick={() =>
+              void hostBridge.send('app:openAiStudio', { initialView: 'captions' }).catch(() => {})
+            }
+            className={`cursor-pointer inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-medium transition-colors ${
+              liveCaptionsRunning
+                ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30'
+                : 'bg-white/[0.06] border-white/15 text-white/85 hover:bg-white/12'
+            }`}
+          >
+            {liveCaptionsRunning && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />}
+            <Subtitles className="h-3 w-3" />
+            <span>
+              {tr('live.captions')}
+              {liveCaptionsRunning && liveCaptionsDetectedLang !== 'auto'
+                ? ` · ${liveCaptionsDetectedLang.toUpperCase()}`
+                : ''}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              void hostBridge.send('app:openAiStudio', { initialView: 'notebooks' }).catch(() => {})
+            }
+            className="inline-flex items-center gap-1 rounded-lg bg-[#0A84FF]/20 border border-[#0A84FF]/35 px-2 py-1 text-[10.5px] font-medium text-[#64D2FF] hover:bg-[#0A84FF]/30 shrink-0"
+          >
+            <span>MP Workspace</span>
+            <ArrowUpRight className="h-3 w-3" />
+          </button>
+        </div>
       </div>
 
       {/* Privacy Sensor Summary */}

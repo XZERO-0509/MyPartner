@@ -194,7 +194,11 @@ internal sealed class HostSessionCoordinator
                 "weather:get" or
                 "weather:searchCities" or
                 "weather:setLocation" or
-                "notebook:list",
+                "notebook:list" or
+                "captions:getState" or
+                "captions:start" or
+                "captions:stop" or
+                "captions:sendTest",
             HostOriginWindow.Settings => commandType is
                 "data:crud" or
                 "app:setStartup" or
@@ -250,7 +254,16 @@ internal sealed class HostSessionCoordinator
                 "notebook:openSource" or
                 "notebook:revealSource" or
                 "notebook:pickCover" or
-                "notebook:readPreview",
+                "notebook:readPreview" or
+                "captions:getState" or
+                "captions:start" or
+                "captions:stop" or
+                "captions:updateConfig" or
+                "captions:downloadModel" or
+                "captions:deleteModel" or
+                "captions:saveApiKey" or
+                "captions:clearHistory" or
+                "captions:sendTest",
             _ => false,
         };
 

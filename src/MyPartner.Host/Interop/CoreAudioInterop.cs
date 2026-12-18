@@ -194,21 +194,66 @@ internal sealed class CoreAudioEndpointClient : IDisposable
             enumeratorSnapshot = _enumerator;
         }
 
-        var devices = new List<MyPartner.Core.Bridge.AudioOutputDeviceInfo>();
+        return EnumerateEndpoints(enumeratorSnapshot, _dataFlow, _role)
+            .Select(static d => new MyPartner.Core.Bridge.AudioOutputDeviceInfo(
+                d.Id,
+                d.Name,
+                d.IsDefault,
+                ClassifyAudioOutputKind(d.Name)))
+            .ToArray();
+    }
+
+    public static IReadOnlyList<MyPartner.Core.Captions.CaptionAudioInputDevice> EnumerateActiveCaptureEndpoints()
+    {
+        IMMDeviceEnumerator? enumerator = null;
+        try
+        {
+            Type? enumeratorType = Type.GetTypeFromCLSID(ClsidMmDeviceEnumerator);
+            if (enumeratorType is null)
+            {
+                return [];
+            }
+
+            enumerator = Activator.CreateInstance(enumeratorType) as IMMDeviceEnumerator;
+            if (enumerator is null)
+            {
+                return [];
+            }
+
+            return EnumerateEndpoints(enumerator, EDataFlow.Capture, ERole.Communications)
+                .Select(static d => new MyPartner.Core.Captions.CaptionAudioInputDevice(d.Id, d.Name, d.IsDefault))
+                .ToArray();
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return [];
+        }
+        finally
+        {
+            ReleaseComObjectSafely(enumerator);
+        }
+    }
+
+    private static List<(string Id, string Name, bool IsDefault)> EnumerateEndpoints(
+        IMMDeviceEnumerator enumeratorSnapshot,
+        EDataFlow dataFlow,
+        ERole role)
+    {
+        var devices = new List<(string Id, string Name, bool IsDefault)>();
         string? defaultId = null;
         IMMDevice? defaultDevice = null;
         IMMDeviceCollection? collection = null;
 
         try
         {
-            if (enumeratorSnapshot.GetDefaultAudioEndpoint((int)_dataFlow, (int)_role, out defaultDevice) >= 0 &&
+            if (enumeratorSnapshot.GetDefaultAudioEndpoint((int)dataFlow, (int)role, out defaultDevice) >= 0 &&
                 defaultDevice is not null &&
                 defaultDevice.GetId(out string id) >= 0)
             {
                 defaultId = id;
             }
 
-            int hrEnum = enumeratorSnapshot.EnumAudioEndpoints((int)_dataFlow, DeviceStateActive, out collection);
+            int hrEnum = enumeratorSnapshot.EnumAudioEndpoints((int)dataFlow, DeviceStateActive, out collection);
             if (hrEnum < 0 || collection is null || collection.GetCount(out uint count) < 0)
             {
                 return [];
@@ -248,11 +293,7 @@ internal sealed class CoreAudioEndpointClient : IDisposable
                     }
 
                     bool isDefault = string.Equals(devId, defaultId, StringComparison.OrdinalIgnoreCase);
-                    devices.Add(new MyPartner.Core.Bridge.AudioOutputDeviceInfo(
-                        devId,
-                        name,
-                        isDefault,
-                        ClassifyAudioOutputKind(name)));
+                    devices.Add((devId, name, isDefault));
                 }
                 catch (COMException)
                 {

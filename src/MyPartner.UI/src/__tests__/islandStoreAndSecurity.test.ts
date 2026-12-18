@@ -83,8 +83,17 @@ describe('bridge contract & hostBridge', () => {
       'notebook:revealSource',
       'notebook:pickCover',
       'notebook:readPreview',
+      'captions:getState',
+      'captions:start',
+      'captions:stop',
+      'captions:updateConfig',
+      'captions:downloadModel',
+      'captions:deleteModel',
+      'captions:saveApiKey',
+      'captions:clearHistory',
+      'captions:sendTest',
     ];
-    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(66);
+    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(75);
     expect([...ALLOWED_BRIDGE_COMMANDS].sort()).toEqual([...expected].sort());
   });
 

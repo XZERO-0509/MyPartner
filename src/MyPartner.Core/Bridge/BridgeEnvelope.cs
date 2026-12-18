@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MyPartner.Core.Ai;
+using MyPartner.Core.Captions;
 using MyPartner.Core.Island;
 using MyPartner.Core.Repositories;
 using MyPartner.Core.Security;
@@ -329,4 +330,20 @@ public interface INotebookHostService
     Task RevealSourceAsync(string sourceId, CancellationToken cancellationToken = default);
     Task<NotebookSummary?> PickCoverImageAsync(string notebookId, CancellationToken cancellationToken = default);
     Task<NotebookFilePreview> ReadPreviewAsync(string sourceId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Live Auto-Transcript, Bilingual Auto-Subtitle, and OBS/TikTok Overlay host service contract.
+/// </summary>
+public interface ILiveCaptionService
+{
+    Task<CaptionStatusSnapshot> GetStateAsync(CancellationToken cancellationToken = default);
+    Task<CaptionStatusSnapshot> StartAsync(CancellationToken cancellationToken = default);
+    Task<CaptionStatusSnapshot> StopAsync(CancellationToken cancellationToken = default);
+    Task<CaptionStatusSnapshot> UpdateConfigAsync(CaptionConfig config, CancellationToken cancellationToken = default);
+    Task<CaptionStatusSnapshot> DownloadModelAsync(string modelId, CancellationToken cancellationToken = default);
+    Task<CaptionStatusSnapshot> DeleteModelAsync(string modelId, CancellationToken cancellationToken = default);
+    Task<CaptionStatusSnapshot> SaveApiKeyAsync(string provider, string apiKey, CancellationToken cancellationToken = default);
+    Task<CaptionStatusSnapshot> ClearHistoryAsync(CancellationToken cancellationToken = default);
+    Task<CaptionLineEntry> SendTestCaptionAsync(CancellationToken cancellationToken = default);
 }

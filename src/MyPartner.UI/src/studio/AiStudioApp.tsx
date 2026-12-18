@@ -15,6 +15,7 @@ import {
   Settings,
   SlidersHorizontal,
   Square,
+  Subtitles,
   Sun,
   X,
 } from 'lucide-react';
@@ -32,12 +33,13 @@ import { AgendaWorkspaceView } from './AgendaWorkspaceView';
 import { DocumentStudioView } from './DocumentStudioView';
 import { GlassAppearancePopover } from './GlassAppearancePopover';
 import { NotebooksWorkspaceView } from './NotebooksWorkspaceView';
+import { LiveCaptionsWorkspaceView } from './LiveCaptionsWorkspaceView';
 import { TranslatorStudioView } from './TranslatorStudioView';
 import { WeatherConditionIcon, WeatherWorkspaceView } from './WeatherWorkspaceView';
 import { wt } from '../i18n/workspaceTranslations';
 import { useSmoothWheelScroll } from '../utils/smoothScroll';
 
-type WorkspaceTabId = 'weather' | 'notebooks' | 'agenda' | 'translate' | 'document';
+type WorkspaceTabId = 'weather' | 'notebooks' | 'agenda' | 'translate' | 'captions' | 'document';
 
 function normalizeWorkspaceView(view?: string | null): WorkspaceTabId {
   switch (view) {
@@ -45,6 +47,7 @@ function normalizeWorkspaceView(view?: string | null): WorkspaceTabId {
     case 'notebooks':
     case 'agenda':
     case 'translate':
+    case 'captions':
     case 'document':
       return view;
     case 'chat':
@@ -83,7 +86,7 @@ export function AiStudioApp() {
   }, [settings.language]);
 
   useEffect(() => {
-    const tabOrder: WorkspaceTabId[] = ['weather', 'notebooks', 'agenda', 'translate', 'document'];
+    const tabOrder: WorkspaceTabId[] = ['weather', 'notebooks', 'agenda', 'translate', 'captions', 'document'];
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && glassPopoverOpen) {
         setGlassPopoverOpen(false);
@@ -96,7 +99,7 @@ export function AiStudioApp() {
           return;
         }
         const digit = Number.parseInt(e.key, 10);
-        if (digit >= 1 && digit <= 5) {
+        if (digit >= 1 && digit <= 6) {
           const target = tabOrder[digit - 1];
           if (target) {
             e.preventDefault();
@@ -282,6 +285,7 @@ export function AiStudioApp() {
     { id: 'notebooks', label: wt(settings.language, 'ws.tab.notebooks'), Icon: BookOpen },
     { id: 'agenda', label: wt(settings.language, 'ws.tab.agenda'), Icon: CalendarDays },
     { id: 'translate', label: wt(settings.language, 'ws.tab.translate'), Icon: Languages },
+    { id: 'captions', label: wt(settings.language, 'ws.tab.captions'), Icon: Subtitles },
     { id: 'document', label: wt(settings.language, 'ws.tab.documents'), Icon: FileText },
   ];
 
@@ -615,6 +619,14 @@ export function AiStudioApp() {
                 defaultTargetLanguage={settings.aiDefaultTargetLanguage}
                 defaultTone={settings.aiDefaultTone}
                 initialText={translatePrefill}
+                onSendToDocument={(t, c) => handleSendToDocument(t, c)}
+              />
+            )}
+
+            {activeView === 'captions' && (
+              <LiveCaptionsWorkspaceView
+                language={settings.language}
+                surfaceTheme={settings.aiStudioTheme}
                 onSendToDocument={(t, c) => handleSendToDocument(t, c)}
               />
             )}

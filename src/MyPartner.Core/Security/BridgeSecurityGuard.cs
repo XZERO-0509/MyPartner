@@ -75,6 +75,15 @@ public static class BridgeSecurityGuard
             "notebook:revealSource",
             "notebook:pickCover",
             "notebook:readPreview",
+            "captions:getState",
+            "captions:start",
+            "captions:stop",
+            "captions:updateConfig",
+            "captions:downloadModel",
+            "captions:deleteModel",
+            "captions:saveApiKey",
+            "captions:clearHistory",
+            "captions:sendTest",
         ],
         StringComparer.Ordinal);
 

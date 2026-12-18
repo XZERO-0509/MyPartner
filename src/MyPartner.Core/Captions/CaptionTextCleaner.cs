@@ -1,0 +1,354 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace MyPartner.Core.Captions;
+
+/// <summary>
+/// Cleans live STT outputs (hallucination removal, repetition filtering), normalizes ISO language
+/// codes across Whisper/Groq/Deepgram/Translator, and exports valid SubRip (.srt) transcripts.
+/// </summary>
+public static partial class CaptionTextCleaner
+{
+    private static readonly Regex BracketedTagPattern = new(@"\[[^\]]{1,48}\]|\([^\)]{1,48}\)", RegexOptions.Compiled);
+    private static readonly Regex MultiWhitespacePattern = new(@"\s+", RegexOptions.Compiled);
+    private static readonly Regex MusicSymbolPattern = new(@"[♪♫♬]+", RegexOptions.Compiled);
+
+    private static readonly HashSet<string> SilenceHallucinations = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "thank you for watching",
+        "thanks for watching",
+        "thank you very much for watching",
+        "subscribe",
+        "please subscribe",
+        "like and subscribe",
+        "subtitles by",
+        "captions by",
+        "amara.org",
+        "you",
+        "thank you",
+        "thanks",
+        "bye",
+        "bye bye",
+        "terima kasih telah menonton",
+        "terima kasih sudah menonton",
+        "terima kasih banyak telah menonton",
+        "jangan lupa subscribe",
+        "selamat menonton",
+        "ご視聴ありがとうございました",
+        "ご視聴ありがとうございます",
+        "字幕",
+        "チャンネル登録お願いします",
+        "시청해 주셔서 감사합니다",
+        "구독과 좋아요 부탁드립니다",
+        "谢谢观看",
+        "感谢收看",
+        "请订阅",
+        "gracias por ver",
+        "merci d'avoir regardé",
+        "danke fürs zuschauen",
+    };
+
+    private static readonly Dictionary<string, string> LanguageAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["auto"] = "auto",
+        ["auto-detect"] = "auto",
+        ["id"] = "id",
+        ["ind"] = "id",
+        ["indonesian"] = "id",
+        ["bahasa indonesia"] = "id",
+        ["en"] = "en",
+        ["eng"] = "en",
+        ["english"] = "en",
+        ["ja"] = "ja",
+        ["jpn"] = "ja",
+        ["japanese"] = "ja",
+        ["ko"] = "ko",
+        ["kor"] = "ko",
+        ["korean"] = "ko",
+        ["zh"] = "zh",
+        ["zho"] = "zh",
+        ["chi"] = "zh",
+        ["chinese"] = "zh",
+        ["zh-cn"] = "zh-CN",
+        ["zh-tw"] = "zh-TW",
+        ["mandarin"] = "zh",
+        ["ms"] = "ms",
+        ["msa"] = "ms",
+        ["malay"] = "ms",
+        ["jv"] = "jv",
+        ["javanese"] = "jv",
+        ["su"] = "su",
+        ["sundanese"] = "su",
+        ["vi"] = "vi",
+        ["vie"] = "vi",
+        ["vietnamese"] = "vi",
+        ["th"] = "th",
+        ["tha"] = "th",
+        ["thai"] = "th",
+        ["tl"] = "tl",
+        ["fil"] = "tl",
+        ["tagalog"] = "tl",
+        ["filipino"] = "tl",
+        ["es"] = "es",
+        ["spa"] = "es",
+        ["spanish"] = "es",
+        ["fr"] = "fr",
+        ["fra"] = "fr",
+        ["french"] = "fr",
+        ["de"] = "de",
+        ["deu"] = "de",
+        ["german"] = "de",
+        ["ar"] = "ar",
+        ["ara"] = "ar",
+        ["arabic"] = "ar",
+        ["pt"] = "pt",
+        ["por"] = "pt",
+        ["portuguese"] = "pt",
+        ["ru"] = "ru",
+        ["rus"] = "ru",
+        ["russian"] = "ru",
+        ["hi"] = "hi",
+        ["hin"] = "hi",
+        ["hindi"] = "hi",
+        ["it"] = "it",
+        ["ita"] = "it",
+        ["italian"] = "it",
+        ["nl"] = "nl",
+        ["nld"] = "nl",
+        ["dutch"] = "nl",
+        ["tr"] = "tr",
+        ["tur"] = "tr",
+        ["turkish"] = "tr",
+    };
+
+    public static string SanitizeTranscript(string? raw, double rmsEnergy = 0.05)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        string text = BracketedTagPattern.Replace(raw, " ");
+        text = MusicSymbolPattern.Replace(text, " ");
+        text = MultiWhitespacePattern.Replace(text, " ").Trim();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        bool hasLetterOrDigit = text.Any(char.IsLetterOrDigit);
+        if (!hasLetterOrDigit)
+        {
+            return string.Empty;
+        }
+
+        string strippedPunct = text.Trim().Trim('.', ',', '!', '?', ';', ':', '-', '—', '"', '\'', '。', '、', '！', '？');
+        if (string.IsNullOrWhiteSpace(strippedPunct))
+        {
+            return string.Empty;
+        }
+
+        if (SilenceHallucinations.Contains(strippedPunct) &&
+            (rmsEnergy < 0.032 || strippedPunct.Length <= 28))
+        {
+            return string.Empty;
+        }
+
+        if (HasPathologicalRepetition(strippedPunct))
+        {
+            return string.Empty;
+        }
+
+        return text;
+    }
+
+    public static string NormalizeLanguageCode(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        string trimmed = raw.Trim();
+        if (LanguageAliases.TryGetValue(trimmed, out string? mapped))
+        {
+            return mapped;
+        }
+
+        string lower = trimmed.ToLowerInvariant();
+        if (LanguageAliases.TryGetValue(lower, out string? mappedLower))
+        {
+            return mappedLower;
+        }
+
+        int dashIdx = lower.IndexOf('-');
+        if (dashIdx > 0)
+        {
+            string basePart = lower[..dashIdx];
+            if (LanguageAliases.TryGetValue(basePart, out string? baseMapped))
+            {
+                return trimmed;
+            }
+        }
+
+        return lower.Length <= 8 ? lower : lower[..2];
+    }
+
+    public static string ToLanguageBadge(string? raw)
+    {
+        string normalized = NormalizeLanguageCode(raw);
+        if (string.IsNullOrWhiteSpace(normalized) || string.Equals(normalized, "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            return "AUTO";
+        }
+
+        int dashIdx = normalized.IndexOf('-');
+        string code = dashIdx > 0 ? normalized[..dashIdx] : normalized;
+        return code.ToUpperInvariant();
+    }
+
+    public static bool AreSameBaseLanguage(string? sourceLang, string? targetLang)
+    {
+        string src = NormalizeLanguageCode(sourceLang);
+        string tgt = NormalizeLanguageCode(targetLang);
+        if (string.IsNullOrWhiteSpace(src) ||
+            string.IsNullOrWhiteSpace(tgt) ||
+            string.Equals(src, "auto", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(tgt, "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string srcBase = ExtractBase(src);
+        string tgtBase = ExtractBase(tgt);
+        return string.Equals(srcBase, tgtBase, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string FormatSrt(IReadOnlyList<CaptionLineEntry> lines)
+    {
+        if (lines is null || lines.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        List<CaptionLineEntry> ordered = lines
+            .Where(static l => l.IsFinal && !string.IsNullOrWhiteSpace(l.OriginalText))
+            .OrderBy(static l => l.TimestampMs)
+            .ToList();
+        if (ordered.Count == 0)
+        {
+            ordered = lines
+                .Where(static l => !string.IsNullOrWhiteSpace(l.OriginalText))
+                .OrderBy(static l => l.TimestampMs)
+                .ToList();
+        }
+
+        if (ordered.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        long baseTs = ordered[0].TimestampMs;
+        var sb = new StringBuilder();
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            CaptionLineEntry line = ordered[i];
+            long startMs = Math.Max(0L, line.TimestampMs - baseTs);
+            int duration = Math.Clamp(line.DurationMs > 0 ? line.DurationMs : 2500, 800, 12000);
+            long endMs = startMs + duration;
+
+            if (i + 1 < ordered.Count)
+            {
+                long nextStartMs = Math.Max(startMs + 500, ordered[i + 1].TimestampMs - baseTs);
+                if (endMs > nextStartMs)
+                {
+                    endMs = nextStartMs;
+                }
+            }
+
+            sb.Append(CultureInfo.InvariantCulture, $"{i + 1}\r\n");
+            sb.Append(FormatSrtTimestamp(startMs));
+            sb.Append(" --> ");
+            sb.Append(FormatSrtTimestamp(endMs));
+            sb.Append("\r\n");
+            sb.Append(line.OriginalText.Trim());
+            sb.Append("\r\n");
+            if (!string.IsNullOrWhiteSpace(line.TranslatedText))
+            {
+                sb.Append(line.TranslatedText.Trim());
+                sb.Append("\r\n");
+            }
+            sb.Append("\r\n");
+        }
+
+        return sb.ToString();
+    }
+
+    private static string ExtractBase(string code)
+    {
+        int dashIdx = code.IndexOf('-');
+        return dashIdx > 0 ? code[..dashIdx] : code;
+    }
+
+    private static bool HasPathologicalRepetition(string text)
+    {
+        string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length >= 5)
+        {
+            int streak = 1;
+            for (int i = 1; i < words.Length; i++)
+            {
+                if (string.Equals(words[i], words[i - 1], StringComparison.OrdinalIgnoreCase))
+                {
+                    streak++;
+                    if (streak >= 4)
+                    {
+                        return true;
+                    }
+                }
+                else
+                {
+                    streak = 1;
+                }
+            }
+        }
+
+        // Check repeated 2-word bigram loops (e.g. "thank you thank you thank you thank you")
+        if (words.Length >= 8)
+        {
+            for (int i = 0; i <= words.Length - 8; i++)
+            {
+                string w0 = words[i];
+                string w1 = words[i + 1];
+                int pairStreak = 1;
+                for (int j = i + 2; j <= words.Length - 2; j += 2)
+                {
+                    if (string.Equals(words[j], w0, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(words[j + 1], w1, StringComparison.OrdinalIgnoreCase))
+                    {
+                        pairStreak++;
+                        if (pairStreak >= 4)
+                        {
+                            return true;
+                        }
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static string FormatSrtTimestamp(long totalMs)
+    {
+        TimeSpan ts = TimeSpan.FromMilliseconds(Math.Max(0, totalMs));
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{(int)ts.TotalHours:00}:{ts.Minutes:00}:{ts.Seconds:00},{ts.Milliseconds:000}");
+    }
+}

@@ -12,6 +12,7 @@ using MyPartner.Core.Storage;
 using MyPartner.Host.Interop;
 using MyPartner.Host.Services;
 using MyPartner.Host.Services.Ai;
+using MyPartner.Host.Services.Captions;
 using MyPartner.Host.Tray;
 using MyPartner.Host.Windows;
 using WpfApplication = System.Windows.Application;
@@ -66,6 +67,7 @@ public partial class App : WpfApplication
     private KeylessTranslatorService? _translatorService;
     private WeatherService? _weatherService;
     private NotebookHostService? _notebookHostService;
+    private LiveCaptionCoordinatorService? _liveCaptionService;
     private SelectToTranslateService? _selectToTranslateService;
 
     private IReadOnlyList<DisplayMonitorInfo> _monitors = [];
@@ -204,6 +206,9 @@ public partial class App : WpfApplication
         _translatorService?.Dispose();
         _translatorService = null;
         _notebookHostService = null;
+
+        _liveCaptionService?.Dispose();
+        _liveCaptionService = null;
 
         _aiProviderRouter?.Dispose();
         _aiProviderRouter = null;
@@ -416,9 +421,26 @@ public partial class App : WpfApplication
             GetActiveDialogOwner,
             _dbGate);
 
+        _liveCaptionService = new LiveCaptionCoordinatorService(
+            settingsRepo,
+            _dbGate,
+            _translatorService,
+            storagePaths);
+        _liveCaptionService.StateChanged += captionState =>
+        {
+            PostToIslandSafely("captions:state", captionState);
+            PostToWindowSafely(() => _aiStudioWindow, (w, t, p) => w.PostPushMessage(t, p), "captions:state", captionState);
+        };
+        _liveCaptionService.LineEmitted += captionLine =>
+        {
+            PostToIslandSafely("captions:line", captionLine);
+            PostToWindowSafely(() => _aiStudioWindow, (w, t, p) => w.PostPushMessage(t, p), "captions:line", captionLine);
+        };
+
         dispatcher.BindAiHostService(_aiOrchestratorService);
         dispatcher.BindWeatherHostService(_weatherService);
         dispatcher.BindNotebookHostService(_notebookHostService);
+        dispatcher.BindLiveCaptionService(_liveCaptionService);
         dispatcher.BindStudioWindowActions(new StudioWindowActionsAdapter(
             Dispatcher,
             () => _aiStudioWindow,
@@ -548,6 +570,10 @@ public partial class App : WpfApplication
         _schedulerService.Start();
         _weatherService.Start();
         RunGuardedAsync(() => _weatherService.GetWeatherAsync(forceRefresh: false, _shutdownCts.Token));
+        if (_liveCaptionService is not null)
+        {
+            RunGuardedAsync(() => _liveCaptionService.InitializeAsync(_shutdownCts.Token));
+        }
         _fullscreenDetector.Start();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
@@ -574,6 +600,12 @@ public partial class App : WpfApplication
                 if (_aiOrchestratorService is not null)
                 {
                     await _aiOrchestratorService.BroadcastStatusAsync(_shutdownCts.Token);
+                }
+
+                if (_liveCaptionService is not null)
+                {
+                    var captionState = await _liveCaptionService.GetStateAsync(_shutdownCts.Token);
+                    _islandWindow?.PostPushMessage("captions:state", captionState);
                 }
 
                 if (_fullscreenDetector?.IsFullscreen == true)
@@ -706,6 +738,11 @@ public partial class App : WpfApplication
                     initialText,
                     _shutdownCts.Token);
                 studioWindow.PostPushMessage("app:bootstrap", bootstrap);
+                if (_liveCaptionService is not null)
+                {
+                    var captionState = await _liveCaptionService.GetStateAsync(_shutdownCts.Token);
+                    studioWindow.PostPushMessage("captions:state", captionState);
+                }
             },
             shutdownToken: _shutdownCts.Token);
     }

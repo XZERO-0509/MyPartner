@@ -1,0 +1,352 @@
+using System.IO;
+using System.Text;
+using MyPartner.Core.Captions;
+using Whisper.net;
+using Whisper.net.Ggml;
+using Whisper.net.LibraryLoader;
+
+namespace MyPartner.Host.Services.Captions;
+
+internal readonly record struct TranscribeSegmentResult(
+    string Text,
+    string DetectedLanguage,
+    double Confidence);
+
+/// <summary>
+/// Manages local GGML Whisper models (download with progress, install status, deletion)
+/// and executes Vulkan GPU (with CPU fallback) speech-to-text with auto-language detection.
+/// </summary>
+internal sealed class WhisperLocalTranscriber : IDisposable
+{
+    private readonly string _modelsDir;
+    private readonly SemaphoreSlim _factoryGate = new(1, 1);
+
+    private WhisperFactory? _factory;
+    private string? _loadedModelId;
+    private string _activeBackend = "Auto (Vulkan / CPU)";
+    private bool _disposed;
+
+    public WhisperLocalTranscriber(string modelsDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelsDirectory);
+        _modelsDir = Path.GetFullPath(modelsDirectory);
+        Directory.CreateDirectory(_modelsDir);
+    }
+
+    public string ActiveBackend => _activeBackend;
+
+    public string GetModelPath(string modelId)
+    {
+        string fileName = CaptionModelCatalog.TryGetById(modelId, out CaptionModelDescriptor? desc) && desc is not null
+            ? desc.FileName
+            : CaptionModelCatalog.All[3].FileName;
+        return Path.Combine(_modelsDir, fileName);
+    }
+
+    public bool IsModelInstalled(string modelId)
+    {
+        string path = GetModelPath(modelId);
+        return File.Exists(path) && new FileInfo(path).Length > 1024 * 1024;
+    }
+
+    public string? FindFirstInstalledModelId()
+    {
+        foreach (CaptionModelDescriptor desc in CaptionModelCatalog.All)
+        {
+            if (IsModelInstalled(desc.Id))
+            {
+                return desc.Id;
+            }
+        }
+
+        return null;
+    }
+
+    public IReadOnlyList<CaptionWhisperModelInfo> ListModels()
+    {
+        var list = new List<CaptionWhisperModelInfo>(CaptionModelCatalog.All.Count);
+        foreach (CaptionModelDescriptor desc in CaptionModelCatalog.All)
+        {
+            string path = Path.Combine(_modelsDir, desc.FileName);
+            bool installed = File.Exists(path) && new FileInfo(path).Length > 1024 * 1024;
+            long sizeBytes = installed ? new FileInfo(path).Length : 0L;
+            list.Add(new CaptionWhisperModelInfo(
+                desc.Id,
+                desc.DisplayName,
+                desc.ApproxSizeMb,
+                desc.Recommended,
+                installed,
+                sizeBytes));
+        }
+
+        return list;
+    }
+
+    public async Task DownloadModelAsync(
+        string modelId,
+        Action<double> onProgress,
+        CancellationToken cancellationToken)
+    {
+        if (!CaptionModelCatalog.TryGetById(modelId, out CaptionModelDescriptor? desc) || desc is null)
+        {
+            throw new ArgumentException($"Unknown Whisper model '{modelId}'.", nameof(modelId));
+        }
+
+        string targetPath = Path.Combine(_modelsDir, desc.FileName);
+        if (IsModelInstalled(desc.Id))
+        {
+            onProgress(1.0);
+            return;
+        }
+
+        (GgmlType ggmlType, QuantizationType quantType) = MapGgmlModel(desc.Id);
+        string tempPath = targetPath + ".downloading";
+
+        try
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+
+            onProgress(0.01);
+            using Stream modelStream = await WhisperGgmlDownloader.Default
+                .GetGgmlModelAsync(ggmlType, quantType, cancellationToken)
+                .ConfigureAwait(false);
+
+            long expectedBytes = (long)desc.ApproxSizeMb * 1024L * 1024L;
+            try
+            {
+                if (modelStream.CanSeek && modelStream.Length > 0)
+                {
+                    expectedBytes = modelStream.Length;
+                }
+            }
+            catch (NotSupportedException)
+            {
+                // Fallback to catalog estimate when stream length is unknown.
+            }
+
+            await using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                byte[] buffer = new byte[81920];
+                long totalRead = 0;
+                double lastReported = 0;
+
+                while (true)
+                {
+                    int read = await modelStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                    if (read <= 0)
+                    {
+                        break;
+                    }
+
+                    await fs.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    totalRead += read;
+
+                    double ratio = Math.Clamp((double)totalRead / Math.Max(1L, expectedBytes), 0.01, 0.99);
+                    if (ratio - lastReported >= 0.01)
+                    {
+                        lastReported = ratio;
+                        onProgress(ratio);
+                    }
+                }
+            }
+
+            File.Move(tempPath, targetPath, overwrite: true);
+            onProgress(1.0);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tempPath))
+                {
+                    File.Delete(tempPath);
+                }
+            }
+            catch (IOException)
+            {
+                // Best-effort cleanup of partial download.
+            }
+
+            throw;
+        }
+    }
+
+    public async Task<bool> DeleteModelAsync(string modelId, CancellationToken cancellationToken = default)
+    {
+        if (!CaptionModelCatalog.TryGetById(modelId, out CaptionModelDescriptor? desc) || desc is null)
+        {
+            return false;
+        }
+
+        await _factoryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (string.Equals(_loadedModelId, desc.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                _factory?.Dispose();
+                _factory = null;
+                _loadedModelId = null;
+            }
+
+            string path = Path.Combine(_modelsDir, desc.FileName);
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+
+            File.Delete(path);
+            return true;
+        }
+        finally
+        {
+            _factoryGate.Release();
+        }
+    }
+
+    public async Task<TranscribeSegmentResult> TranscribeAsync(
+        string modelId,
+        float[] samples16k,
+        string languageMode,
+        string customPrompt,
+        CancellationToken cancellationToken)
+    {
+        if (samples16k.Length == 0 || _disposed)
+        {
+            return new TranscribeSegmentResult(string.Empty, string.Empty, 0);
+        }
+
+        await _factoryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            string resolvedModelId = IsModelInstalled(modelId)
+                ? modelId
+                : throw new FileNotFoundException($"Whisper model '{modelId}' is not downloaded yet.");
+
+            if (_factory is null || !string.Equals(_loadedModelId, resolvedModelId, StringComparison.OrdinalIgnoreCase))
+            {
+                _factory?.Dispose();
+                _factory = null;
+                _loadedModelId = null;
+
+                string modelPath = GetModelPath(resolvedModelId);
+                _factory = WhisperFactory.FromPath(modelPath);
+                _loadedModelId = resolvedModelId;
+                _activeBackend = DetectLoadedBackendLabel();
+            }
+
+            int threads = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
+            WhisperProcessorBuilder builder = _factory.CreateBuilder()
+                .WithThreads(threads)
+                .WithProbabilities()
+                .WithNoSpeechThreshold(0.55f);
+
+            string normalizedLang = CaptionTextCleaner.NormalizeLanguageCode(languageMode);
+            if (string.IsNullOrWhiteSpace(normalizedLang) ||
+                string.Equals(normalizedLang, "auto", StringComparison.OrdinalIgnoreCase))
+            {
+                builder = builder.WithLanguageDetection();
+            }
+            else
+            {
+                string whisperLang = normalizedLang.Split('-')[0];
+                builder = builder.WithLanguage(whisperLang);
+            }
+
+            if (!string.IsNullOrWhiteSpace(customPrompt))
+            {
+                builder = builder.WithPrompt(customPrompt.Trim());
+            }
+
+            using WhisperProcessor processor = builder.Build();
+            var sb = new StringBuilder();
+            string detectedLang = normalizedLang == "auto" ? string.Empty : normalizedLang;
+            double probSum = 0;
+            int probCount = 0;
+
+            await foreach (SegmentData segment in processor.ProcessAsync(samples16k, cancellationToken).ConfigureAwait(false))
+            {
+                if (!string.IsNullOrWhiteSpace(segment.Text))
+                {
+                    if (sb.Length > 0)
+                    {
+                        sb.Append(' ');
+                    }
+
+                    sb.Append(segment.Text.Trim());
+                }
+
+                if (!string.IsNullOrWhiteSpace(segment.Language))
+                {
+                    detectedLang = CaptionTextCleaner.NormalizeLanguageCode(segment.Language);
+                }
+
+                if (segment.Probability > 0)
+                {
+                    probSum += segment.Probability;
+                    probCount++;
+                }
+            }
+
+            double confidence = probCount > 0 ? Math.Clamp(probSum / probCount, 0.0, 1.0) : 0.85;
+            return new TranscribeSegmentResult(sb.ToString(), detectedLang, Math.Round(confidence, 2));
+        }
+        finally
+        {
+            _factoryGate.Release();
+        }
+    }
+
+    public async Task ReleaseLoadedModelAsync()
+    {
+        await _factoryGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            _factory?.Dispose();
+            _factory = null;
+            _loadedModelId = null;
+        }
+        finally
+        {
+            _factoryGate.Release();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _factory?.Dispose();
+        _factory = null;
+        _factoryGate.Dispose();
+    }
+
+    private static (GgmlType Type, QuantizationType Quantization) MapGgmlModel(string modelId) =>
+        modelId.Trim().ToLowerInvariant() switch
+        {
+            "base" => (GgmlType.Base, QuantizationType.NoQuantization),
+            "small" => (GgmlType.Small, QuantizationType.NoQuantization),
+            "medium" => (GgmlType.Medium, QuantizationType.NoQuantization),
+            "large-v3-turbo" => (GgmlType.LargeV3Turbo, QuantizationType.NoQuantization),
+            _ => (GgmlType.LargeV3Turbo, QuantizationType.Q5_0),
+        };
+
+    private static string DetectLoadedBackendLabel() =>
+        RuntimeOptions.LoadedLibrary switch
+        {
+            RuntimeLibrary.Vulkan => "Vulkan GPU",
+            RuntimeLibrary.Cuda or RuntimeLibrary.Cuda12 => "CUDA GPU",
+            RuntimeLibrary.CoreML => "CoreML",
+            RuntimeLibrary.OpenVino => "OpenVINO",
+            RuntimeLibrary.Cpu or RuntimeLibrary.CpuNoAvx => "CPU",
+            _ => "Whisper Local",
+        };
+}
