@@ -221,9 +221,11 @@ public sealed class MediaSessionServiceTests
     [InlineData("always", true, true, true, false, false)]
     [InlineData("idleAndMusic", true, true, true, false, false)]
     [InlineData("musicOnly", false, true, true, false, false)]
-    [InlineData("always", true, true, false, true, false)]
-    [InlineData("idleAndMusic", true, true, false, true, false)]
-    [InlineData("musicOnly", true, true, false, true, false)]
+    [InlineData("always", true, true, false, true, true)]
+    [InlineData("idleAndMusic", true, true, false, true, true)]
+    [InlineData("musicOnly", true, true, false, true, true)]
+    [InlineData("always", true, false, false, true, false)]
+    [InlineData("idleAndMusic", true, false, false, true, false)]
     public void IslandAuraWindow_ShouldRenderRgbHalo_MatchesModes(
         string mode,
         bool isIdle,
@@ -233,6 +235,21 @@ public sealed class MediaSessionServiceTests
         bool expected)
     {
         Assert.Equal(expected, IslandAuraWindow.ShouldRenderRgbHalo(mode, isIdle, musicAppDetected, isExpanded, isIdleFaded));
+    }
+
+    [Theory]
+    [InlineData("Spotify - Google Chrome", "Spotify")]
+    [InlineData("YouTube Music - Microsoft Edge", "YouTube Music")]
+    [InlineData("Apple Music Web Player", "Apple Music")]
+    [InlineData("MyPartner - Spotify", null)]
+    [InlineData("Visual Studio Code", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void MusicAppDetectorService_MatchMusicWindowTitle_HandlesBrowserAndIgnoresMyPartner(
+        string? windowTitle,
+        string? expected)
+    {
+        Assert.Equal(expected, MusicAppDetectorService.MatchMusicWindowTitle(windowTitle));
     }
 
     [Fact]

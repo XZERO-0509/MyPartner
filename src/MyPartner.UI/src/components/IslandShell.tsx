@@ -212,10 +212,11 @@ export function IslandShell() {
   const isIdleFaded = mode === 'idle' && settings.idleFadeEnabled && !isHovered;
   const isMediaPlaying = media?.status === 'playing';
   const showBeatAura = isMediaPlaying && settings.musicBeatAuraEnabled;
+  const hideRgbForFullIdle = isIdleFaded && !musicAppDetected;
   const showRgbHalo =
     !isHidden &&
     !isExpanded &&
-    !isIdleFaded &&
+    !hideRgbForFullIdle &&
     !showBeatAura &&
     (settings.rgbHaloMode === 'always' ||
       (settings.rgbHaloMode === 'idleAndMusic' && (mode === 'idle' || musicAppDetected)) ||
@@ -227,7 +228,9 @@ export function IslandShell() {
   const boxShadow = isNotch ? 'none' : getIslandShadow(accent, settings.ambientGlow, isMediaPlaying);
   const activeOpacity = Math.max(0.2, Math.min(1, settings.activeOpacityPercent / 100));
   const idleOpacity = Math.max(0.05, Math.min(1, settings.idleOpacityPercent / 100));
-  const targetOpacity = isIdleFaded ? idleOpacity : activeOpacity;
+  const targetOpacity = isIdleFaded
+    ? (showRgbHalo && musicAppDetected ? Math.max(idleOpacity, 0.45) : idleOpacity)
+    : activeOpacity;
 
   const cornerRadius =
     mode === 'expanded' ? (isNotch ? 22 : 28) : isNotch ? 15 : 22;

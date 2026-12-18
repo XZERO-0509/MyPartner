@@ -57,6 +57,7 @@ internal sealed class IslandAuraWindow : Window
     private bool _idleFadeEnabled = true;
     private bool _isPointerHovered;
     private bool _isPlaying;
+    private bool _hasMediaSession;
     private bool _musicAppDetected;
     private bool _musicBeatAuraEnabled = true;
     private bool _ambientGlow = true;
@@ -273,7 +274,7 @@ internal sealed class IslandAuraWindow : Window
         _primaryRect = primary;
         _isExpanded = primary is not null && primary.Height >= 110;
         bool likelyIdle = primary is not null && !_isExpanded && primary.Width <= 240 && primary.Height <= 50;
-        _isIdle = likelyIdle && !_isPlaying;
+        _isIdle = likelyIdle && !_hasMediaSession;
         _isNotch = primary?.FlatTop ?? _isNotch;
 
         if (_primaryRect is { } activeRect)
@@ -322,6 +323,11 @@ internal sealed class IslandAuraWindow : Window
         ArgumentNullException.ThrowIfNull(payload);
 
         _isPlaying = string.Equals(payload.Status, "playing", StringComparison.Ordinal);
+        _hasMediaSession = !string.Equals(payload.Status, "stopped", StringComparison.Ordinal);
+        if (_primaryRect is { } rect)
+        {
+            _isIdle = !_isExpanded && rect.Width <= 240 && rect.Height <= 50 && !_hasMediaSession;
+        }
         _primaryColor = ParseHexColor(payload.AccentColor, GeminiStops[0]);
         _secondaryColor = ParseHexColor(payload.SecondaryAccentColor, GeminiStops[3]);
 
@@ -360,7 +366,7 @@ internal sealed class IslandAuraWindow : Window
         bool isExpanded = false,
         bool isIdleFaded = false)
     {
-        if (isExpanded || isIdleFaded)
+        if (isExpanded || (isIdleFaded && !musicAppDetected))
         {
             return false;
         }

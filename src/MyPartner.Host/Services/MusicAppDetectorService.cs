@@ -197,19 +197,65 @@ internal sealed class MusicAppDetectorService : IDisposable
         return new MusicPlayerPresencePayload(false, null);
     }
 
+    private static readonly string[] KnownMusicWindowKeywords =
+    [
+        "YouTube Music",
+        "Spotify",
+        "Apple Music",
+        "SoundCloud",
+        "TIDAL",
+        "Deezer",
+        "Amazon Music",
+        "Qobuz",
+    ];
+
+    internal static string? MatchMusicWindowTitle(string? windowTitle)
+    {
+        if (string.IsNullOrWhiteSpace(windowTitle) ||
+            windowTitle.Contains("MyPartner", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        for (int i = 0; i < KnownMusicWindowKeywords.Length; i++)
+        {
+            if (windowTitle.Contains(KnownMusicWindowKeywords[i], StringComparison.OrdinalIgnoreCase))
+            {
+                return KnownMusicWindowKeywords[i];
+            }
+        }
+
+        return null;
+    }
+
     private static string? FindRunningMusicPlayerName()
     {
         try
         {
             Process[] processes = Process.GetProcesses();
             string? matched = null;
+            string? windowMatched = null;
             try
             {
                 for (int i = 0; i < processes.Length; i++)
                 {
-                    if (matched is null && IsKnownMusicPlayerProcess(processes[i].ProcessName))
+                    Process process = processes[i];
+                    if (matched is null && IsKnownMusicPlayerProcess(process.ProcessName))
                     {
-                        matched = processes[i].ProcessName;
+                        matched = process.ProcessName;
+                        break;
+                    }
+
+                    if (windowMatched is null && process.MainWindowHandle != 0)
+                    {
+                        try
+                        {
+                            windowMatched = MatchMusicWindowTitle(process.MainWindowTitle);
+                        }
+                        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                        {
+                            // Ignore exited or inaccessible processes during window title fallback.
+                        }
                     }
                 }
             }
@@ -221,7 +267,7 @@ internal sealed class MusicAppDetectorService : IDisposable
                 }
             }
 
-            return NormalizeDisplayName(matched);
+            return NormalizeDisplayName(matched) ?? windowMatched;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
         {

@@ -1855,36 +1855,52 @@ describe('Dynamic Island UI Components', () => {
     expect(paths.strokePath).not.toContain('Z');
   });
 
-  it('auto-hides RGB halo during full faded idle and when Dynamic Island expands', () => {
+  it('auto-hides RGB halo during plain full faded idle, shows on idle when music app is open, and hides when expanded', () => {
     render(<IslandShell />);
     act(() => {
-      islandStore.getState().updateSettings({ rgbHaloMode: 'always', idleFadeEnabled: true });
+      islandStore.getState().updateSettings({ rgbHaloMode: 'idleAndMusic', idleFadeEnabled: true });
+      islandStore.getState().applyHostMessage({
+        type: 'media:playerPresence',
+        payload: { musicAppDetected: false, appName: null },
+      });
+    });
+
+    // Plain full faded idle (not hovered, no music app) hides RGB halo completely
+    expect(screen.queryByTestId('island-rgb-ring')).toBeNull();
+
+    // Hovering reveals the pill and shows the RGB halo; mouse leave hides again in plain idle
+    const primaryHit = document.querySelector('[data-island-hit="primary"]')!;
+    fireEvent.mouseEnter(primaryHit);
+    expect(screen.getByTestId('island-rgb-ring')).toBeTruthy();
+    fireEvent.mouseLeave(primaryHit);
+    expect(screen.queryByTestId('island-rgb-ring')).toBeNull();
+
+    // Opening a music player keeps Gemini RGB halo visible even in idle without hover
+    act(() => {
       islandStore.getState().applyHostMessage({
         type: 'media:playerPresence',
         payload: { musicAppDetected: true, appName: 'Spotify' },
       });
     });
-
-    // Full faded idle (not hovered, idleFadeEnabled: true) hides RGB halo completely
-    expect(screen.queryByTestId('island-rgb-ring')).toBeNull();
-
-    // Hovering reveals the pill and shows the RGB halo
-    const primaryHit = document.querySelector('[data-island-hit="primary"]')!;
-    fireEvent.mouseEnter(primaryHit);
     expect(screen.getByTestId('island-rgb-ring')).toBeTruthy();
 
-    // Expanding hides RGB halo even while active
+    // Expanding hides RGB halo even while music app is detected
     act(() => {
       islandStore.getState().expand('live');
     });
     expect(screen.queryByTestId('island-rgb-ring')).toBeNull();
 
-    // Collapsing back while still hovered restores RGB halo; mouse leave hides again in full idle
+    // Collapsing back restores RGB halo while music app is still open; closing app hides again
     act(() => {
       islandStore.getState().collapse();
     });
     expect(screen.getByTestId('island-rgb-ring')).toBeTruthy();
-    fireEvent.mouseLeave(primaryHit);
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'media:playerPresence',
+        payload: { musicAppDetected: false, appName: null },
+      });
+    });
     expect(screen.queryByTestId('island-rgb-ring')).toBeNull();
   });
 
