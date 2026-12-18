@@ -143,6 +143,18 @@ public interface IMediaControlService
     Task SeekAsync(double positionSeconds, CancellationToken cancellationToken = default);
 }
 
+public sealed record AudioOutputDeviceInfo(
+    string Id,
+    string Name,
+    bool IsDefault,
+    string Kind);
+
+public sealed record QuickSystemActionResult(
+    bool Executed,
+    string Action,
+    string Message,
+    bool? DarkModeEnabled = null);
+
 /// <summary>
 /// Native system audio endpoint controls (Core Audio in Phase 1 Host).
 /// </summary>
@@ -150,6 +162,10 @@ public interface IAudioControlService
 {
     Task SetVolumeAsync(double normalizedVolume, CancellationToken cancellationToken = default);
     Task ToggleMuteAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<AudioOutputDeviceInfo>> ListOutputDevicesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<AudioOutputDeviceInfo>>([]);
+    Task<bool> SetDefaultOutputDeviceAsync(string deviceId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
 }
 
 /// <summary>
@@ -229,6 +245,9 @@ public interface ISystemWindowActions
 
     Task<AppUpdateLaunchResult> RunUpdateAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new AppUpdateLaunchResult(false, "unsupported", null));
+
+    Task<QuickSystemActionResult> ExecuteQuickSystemActionAsync(string action, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new QuickSystemActionResult(false, action, "Unsupported quick system action."));
 }
 
 /// <summary>

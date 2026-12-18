@@ -66,6 +66,9 @@ function resetStore() {
     isPinned: false,
     isModalDialogOpen: false,
     isCalculatorOpen: false,
+    isCommandPaletteOpen: false,
+    audioOutputs: [],
+    bluetoothDevices: [],
     agendaScanBusy: false,
     agendaScanStatus: null,
     agendaScanReview: null,
@@ -2077,5 +2080,223 @@ describe('Dynamic Island UI Components', () => {
       islandStore.getState().updateSettings({ ambientGlow: true });
     });
     expect(screen.getByTestId('media-dynamic-backdrop')).toBeTruthy();
+  });
+
+  it('switches audio outputs and displays connected Bluetooth battery in SystemTab', async () => {
+    const sendSpy = vi.spyOn(hostBridge, 'send').mockImplementation(async (type, payload) => {
+      if (type === 'audio:listOutputs') {
+        return {
+          id: 'ao-list',
+          type,
+          ok: true,
+          data: {
+            devices: [
+              { id: 'spk-1', name: 'Laptop Speakers', isDefault: true, kind: 'speaker' },
+              { id: 'bt-1', name: 'Sony WH-1000XM5', isDefault: false, kind: 'bluetooth' },
+            ],
+          } as never,
+        };
+      }
+      if (type === 'audio:setDefaultOutput') {
+        const deviceId = (payload as { deviceId: string }).deviceId;
+        return {
+          id: 'ao-set',
+          type,
+          ok: true,
+          data: {
+            switched: true,
+            devices: [
+              { id: 'spk-1', name: 'Laptop Speakers', isDefault: deviceId === 'spk-1', kind: 'speaker' },
+              { id: 'bt-1', name: 'Sony WH-1000XM5', isDefault: deviceId === 'bt-1', kind: 'bluetooth' },
+            ],
+          } as never,
+        };
+      }
+      return { id: 'ok', type, ok: true, data: undefined as never };
+    });
+
+    act(() => {
+      islandStore.getState().applyHostMessage({
+        type: 'system:bluetooth',
+        payload: {
+          devices: [{ id: 'dev-1', name: 'AirPods Pro', isConnected: true, batteryPercent: 92 }],
+        },
+      });
+    });
+
+    render(<SystemTab />);
+    await waitFor(() => {
+      expect(screen.getByText('Sony WH-1000XM5')).toBeTruthy();
+    });
+    expect(screen.getByText('AirPods Pro')).toBeTruthy();
+    expect(screen.getByText('92%')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Sony WH-1000XM5/i }));
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith('audio:setDefaultOutput', { deviceId: 'bt-1' });
+    });
+  });
+
+  it('controls Focus Soundscape presets, volume, and auto-sync with Pomodoro in FocusTab', () => {
+    render(<FocusTab />);
+    expect(screen.getByTestId('focus-soundscape-card')).toBeTruthy();
+
+    // Selecting a preset starts soundscape, pausing Pomodoro stops it when auto-sync is active
+    fireEvent.click(screen.getByRole('button', { name: 'Café' }));
+    expect(focusEngineStore.getState().soundscapePreset).toBe('cafe');
+    expect(focusEngineStore.getState().soundscapePlaying).toBe(true);
+
+    const slider = screen.getByLabelText('Soundscape volume') as HTMLInputElement;
+    fireEvent.change(slider, { target: { value: '70' } });
+    expect(focusEngineStore.getState().soundscapeVolume).toBe(70);
+
+    fireEvent.click(screen.getByRole('button', { name: /Stop soundscape/i }));
+    expect(focusEngineStore.getState().soundscapePlaying).toBe(false);
+
+    // Starting Pomodoro auto-starts Focus Soundscape and pausing stops it
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(focusEngineStore.getState().soundscapePlaying).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(focusEngineStore.getState().soundscapePlaying).toBe(false);
+  });
+
+  it('opens Command Palette in ExpandedCard, evaluates conversions, and runs Windows Quick Actions', async () => {
+    const sendSpy = vi.spyOn(hostBridge, 'send').mockImplementation(async (type, payload) => {
+      if (type === 'data:crud') {
+        const p = payload as { entity: string };
+        if (p.entity === 'notes') {
+          return {
+            id: 'n1',
+            type,
+            ok: true,
+            data: [{ id: 1, title: 'Exam Prep Notes', content: 'Review TCP/IP', pinned: false, updatedAt: '' }] as never,
+          };
+        }
+        return { id: 'c1', type, ok: true, data: [] as never };
+      }
+      if (type === 'notebook:list') {
+        return { id: 'nb1', type, ok: true, data: [] as never };
+      }
+      if (type === 'system:quickAction') {
+        return {
+          id: 'qa1',
+          type,
+          ok: true,
+          data: { executed: true, action: 'toggleDarkMode', message: 'Windows Dark Mode enabled.', darkModeEnabled: true } as never,
+        };
+      }
+      return { id: 'ok', type, ok: true, data: undefined as never };
+    });
+
+    act(() => {
+      islandStore.getState().expand('live');
+    });
+    render(<ExpandedCard />);
+
+    fireEvent.click(screen.getByTestId('command-palette-trigger'));
+    expect(screen.getByTestId('command-palette-panel')).toBeTruthy();
+
+    const searchInput = screen.getByRole('textbox') as HTMLInputElement;
+    fireEvent.change(searchInput, { target: { value: '5 km to mi' } });
+    expect(screen.getByTestId('palette-conversion-result').textContent).toContain('3.1069 mi');
+
+    fireEvent.change(searchInput, { target: { value: 'Dark Mode' } });
+    fireEvent.click(screen.getByRole('button', { name: /Toggle Dark Mode/i }));
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith('system:quickAction', { action: 'toggleDarkMode' });
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Windows Dark Mode enabled.')).toBeTruthy();
+    });
+  });
+
+  it('renders Morning Briefing Card with rain alert, today agenda, 1-click task check-off, and dismiss/reopen', async () => {
+    window.localStorage.clear();
+    const sendSpy = vi.spyOn(hostBridge, 'send').mockImplementation(async (type, payload) => {
+      if (type === 'data:crud') {
+        const p = payload as { entity: string; action: string };
+        if (p.entity === 'calendar' && p.action === 'occurrences') {
+          const todayIso = new Date().toISOString();
+          return {
+            id: 'cal1',
+            type,
+            ok: true,
+            data: [
+              {
+                event: { id: 10, title: 'Morning Standup', notes: '', startAt: todayIso, endAt: todayIso, recurrence: 'none', reminderMinutes: 15, source: 'local' },
+                startAt: todayIso,
+                endAt: todayIso,
+              },
+            ] as never,
+          };
+        }
+        if (p.entity === 'checklist' && p.action === 'list') {
+          return {
+            id: 'chk1',
+            type,
+            ok: true,
+            data: [{ id: 7, text: 'Submit lab report', completed: false, isFocusTask: true, sortOrder: 1, createdAt: '' }] as never,
+          };
+        }
+      }
+      return { id: 'ok', type, ok: true, data: undefined as never };
+    });
+
+    act(() => {
+      islandStore.setState({
+        weather: {
+          location: { city: 'Tokyo', region: 'Tokyo', country: 'Japan', latitude: 35.68, longitude: 139.69, timezone: 'Asia/Tokyo' },
+          temperatureC: 12,
+          apparentTemperatureC: 10,
+          tempMaxC: 14,
+          tempMinC: 7,
+          weatherCode: 61,
+          conditionKind: 'rain',
+          conditionLabel: 'Rain',
+          isDay: true,
+          humidityPercent: 80,
+          cloudCoverPercent: 90,
+          windSpeedKmh: 15,
+          windDirectionDeg: 180,
+          windGustsKmh: 25,
+          pressureHpa: 1012,
+          precipitationMm: 2.4,
+          rainMm: 2.4,
+          visibilityKm: 8,
+          uvIndex: 1,
+          sunriseIso: '',
+          sunsetIso: '',
+          hourly: [],
+          daily: [{ dateIso: '2026-12-18', weatherCode: 61, conditionKind: 'rain', conditionLabel: 'Rain', tempMaxC: 14, tempMinC: 7, precipitationProbabilityMax: 85, uvIndexMax: 1, sunriseIso: '', sunsetIso: '' }],
+          updatedAt: new Date().toISOString(),
+        },
+      });
+    });
+
+    render(<LiveTab />);
+    expect(screen.getByTestId('morning-briefing-card')).toBeTruthy();
+    expect(screen.getByTestId('briefing-rain-alert')).toBeTruthy();
+
+    await waitFor(() => {
+      expect(screen.getByText('Morning Standup')).toBeTruthy();
+      expect(screen.getByText('Submit lab report')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Complete briefing task Submit lab report/i }));
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith('data:crud', {
+        entity: 'checklist',
+        action: 'update',
+        id: 7,
+        text: 'Submit lab report',
+        completed: true,
+        sortOrder: 1,
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide briefing' }));
+    expect(screen.queryByTestId('morning-briefing-card')).toBeNull();
+    fireEvent.click(screen.getByTestId('briefing-reopen-btn'));
+    expect(screen.getByTestId('morning-briefing-card')).toBeTruthy();
   });
 });

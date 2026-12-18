@@ -334,6 +334,74 @@ internal sealed class HostSystemActions : ISystemWindowActions
         return Task.FromResult(new AppUpdateLaunchResult(Started: true, Reason: "started", RepoPath: repoRoot));
     }
 
+    public Task<QuickSystemActionResult> ExecuteQuickSystemActionAsync(string action, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        switch (action)
+        {
+            case "lockPc":
+            {
+                bool ok = Win32Interop.LockWorkStation();
+                return Task.FromResult(new QuickSystemActionResult(ok, action, ok ? "PC locked." : "Failed to lock workstation."));
+            }
+            case "sleepPc":
+            {
+                bool ok = Win32Interop.SetSuspendState(hibernate: false, forceCritical: false, disableWakeEvent: false);
+                return Task.FromResult(new QuickSystemActionResult(ok, action, ok ? "Entering sleep mode." : "Failed to enter sleep mode."));
+            }
+            case "toggleDarkMode":
+            {
+                bool darkEnabled = ToggleWindowsDarkMode();
+                return Task.FromResult(new QuickSystemActionResult(
+                    true,
+                    action,
+                    darkEnabled ? "Windows Dark Mode enabled." : "Windows Light Mode enabled.",
+                    darkEnabled));
+            }
+            case "openSoundSettings":
+            {
+                StartShellProcess(
+                    new ProcessStartInfo("ms-settings:sound") { UseShellExecute = true },
+                    "Unable to open Windows Sound Settings");
+                return Task.FromResult(new QuickSystemActionResult(true, action, "Opened Windows Sound Settings."));
+            }
+            default:
+                throw new ArgumentException($"Unsupported quick system action '{action}'.", nameof(action));
+        }
+    }
+
+    private static bool ToggleWindowsDarkMode()
+    {
+        const string personalizeSubKey = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+        using Microsoft.Win32.RegistryKey key =
+            Microsoft.Win32.Registry.CurrentUser.CreateSubKey(personalizeSubKey, writable: true)
+            ?? throw new InvalidOperationException("Cannot access Windows Personalize registry key.");
+
+        object? rawAppsLight = key.GetValue("AppsUseLightTheme");
+        bool currentlyLight = rawAppsLight switch
+        {
+            int i => i != 0,
+            long l => l != 0,
+            _ => true,
+        };
+
+        int nextLightVal = currentlyLight ? 0 : 1;
+        key.SetValue("AppsUseLightTheme", nextLightVal, Microsoft.Win32.RegistryValueKind.DWord);
+        key.SetValue("SystemUsesLightTheme", nextLightVal, Microsoft.Win32.RegistryValueKind.DWord);
+
+        _ = Win32Interop.SendMessageTimeoutW(
+            Win32Interop.HWND_BROADCAST,
+            Win32Interop.WM_SETTINGCHANGE,
+            0,
+            "ImmersiveColorSet",
+            Win32Interop.SMTO_ABORTIFHUNG,
+            250,
+            out _);
+
+        return nextLightVal == 0;
+    }
+
     internal static (string? RepoRoot, string? CustomInstallDir) ResolveRepoRoot(string baseDirectory)
     {
         if (string.IsNullOrWhiteSpace(baseDirectory))

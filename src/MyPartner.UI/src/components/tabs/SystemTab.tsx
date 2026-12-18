@@ -1,14 +1,21 @@
 import {
   ArrowDownUp,
   BatteryCharging,
+  Bluetooth,
   Camera,
+  Check,
   Cpu,
   HardDrive,
+  Headphones,
   Mic,
+  MonitorSpeaker,
+  RefreshCw,
+  Speaker,
   Sun,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { hostBridge } from '../../bridge/hostBridge';
 import { useI18n } from '../../i18n/translations';
 import { useIslandStore } from '../../state/islandStore';
@@ -22,10 +29,43 @@ export function SystemTab() {
   const muted = useIslandStore((s) => s.isMuted);
   const brightnessPct = useIslandStore((s) => s.brightnessPercent);
   const brightnessSupported = useIslandStore((s) => s.brightnessSupported);
+  const audioOutputs = useIslandStore((s) => s.audioOutputs);
+  const bluetoothDevices = useIslandStore((s) => s.bluetoothDevices);
   const setVolumeState = useIslandStore((s) => s.setVolumeState);
   const setMutedState = useIslandStore((s) => s.setMutedState);
   const setBrightnessState = useIslandStore((s) => s.setBrightnessState);
   const setBrightnessSupported = useIslandStore((s) => s.setBrightnessSupported);
+  const setAudioOutputs = useIslandStore((s) => s.setAudioOutputs);
+  const [switchingDeviceId, setSwitchingDeviceId] = useState<string | null>(null);
+
+  const refreshOutputs = () => {
+    void hostBridge
+      .send('audio:listOutputs', {})
+      .then((res) => {
+        if (res.ok && res.data && Array.isArray(res.data.devices)) {
+          setAudioOutputs(res.data.devices);
+        }
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    refreshOutputs();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const renderDeviceIcon = (kind: string) => {
+    switch (kind) {
+      case 'bluetooth':
+        return <Bluetooth className="h-3 w-3 text-[#64D2FF] shrink-0" />;
+      case 'headphones':
+        return <Headphones className="h-3 w-3 text-[#BF5AF2] shrink-0" />;
+      case 'hdmi':
+        return <MonitorSpeaker className="h-3 w-3 text-[#FFD60A] shrink-0" />;
+      default:
+        return <Speaker className="h-3 w-3 text-[#30D158] shrink-0" />;
+    }
+  };
 
   const cpuPct = pulse ? Math.round(pulse.cpuPercent) : 0;
   const ramPct =
@@ -168,6 +208,91 @@ export function SystemTab() {
           <div className="flex items-center gap-2 text-[11px] text-white/45 pt-0.5">
             <Sun className="h-3.5 w-3.5 text-white/35 shrink-0" />
             <span>{tr('system.brightnessUnavailable')}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Quick Audio Output Switcher & Bluetooth Battery */}
+      <div
+        data-testid="system-audio-outputs-card"
+        className="rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 space-y-2"
+      >
+        <div className="flex items-center justify-between">
+          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-white/50">
+            {tr('system.audioOutput')}
+          </span>
+          <button
+            type="button"
+            aria-label="Refresh audio outputs"
+            onClick={refreshOutputs}
+            className="rounded-md p-1 text-white/45 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            <RefreshCw className="h-3 w-3" />
+          </button>
+        </div>
+
+        {audioOutputs.length > 0 ? (
+          <div className="grid grid-cols-1 gap-1">
+            {audioOutputs.map((dev) => (
+              <button
+                key={dev.id}
+                type="button"
+                disabled={switchingDeviceId === dev.id}
+                onClick={() => {
+                  setSwitchingDeviceId(dev.id);
+                  setAudioOutputs(
+                    audioOutputs.map((item) => ({ ...item, isDefault: item.id === dev.id })),
+                  );
+                  void hostBridge
+                    .send('audio:setDefaultOutput', { deviceId: dev.id })
+                    .then((res) => {
+                      if (res.ok && res.data && Array.isArray(res.data.devices)) {
+                        setAudioOutputs(res.data.devices);
+                      }
+                    })
+                    .catch(() => {})
+                    .finally(() => setSwitchingDeviceId(null));
+                }}
+                className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-left text-[11px] transition-colors ${
+                  dev.isDefault
+                    ? 'border-[#0A84FF]/55 bg-[#0A84FF]/15 text-white'
+                    : 'border-white/10 bg-black/25 text-white/75 hover:bg-white/[0.08] hover:text-white'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  {renderDeviceIcon(dev.kind)}
+                  <span className="truncate">{dev.name}</span>
+                </span>
+                {dev.isDefault && <Check className="h-3.5 w-3.5 text-[#64D2FF] shrink-0" />}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="text-[11px] text-white/40">{tr('system.noAudioOutputs')}</div>
+        )}
+
+        {bluetoothDevices.length > 0 && (
+          <div className="pt-1.5 border-t border-white/10 space-y-1">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-white/45">
+              {tr('system.bluetoothDevices')}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {bluetoothDevices.map((bt) => (
+                <span
+                  key={bt.id}
+                  data-testid="bluetooth-device-chip"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/25 bg-sky-500/10 px-2.5 py-0.5 text-[10.5px] text-sky-100"
+                >
+                  <Bluetooth className="h-3 w-3 text-[#64D2FF]" />
+                  <span className="truncate max-w-[145px]">{bt.name}</span>
+                  {typeof bt.batteryPercent === 'number' && (
+                    <span className="font-semibold text-[#30D158] tabular-nums">
+                      {bt.batteryPercent}%
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
           </div>
         )}
       </div>

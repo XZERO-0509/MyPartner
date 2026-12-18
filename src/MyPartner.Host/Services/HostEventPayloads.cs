@@ -90,6 +90,16 @@ internal sealed record SystemAudioBrightnessPayload(
     bool BrightnessSupported);
 
 /// <summary>
+/// Typed <c>system:bluetooth</c> device payload reporting connected Bluetooth accessories and battery percentage.
+/// </summary>
+internal sealed record BluetoothDevicePayload(
+    string Id,
+    string Name,
+    bool IsConnected,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? BatteryPercent = null);
+
+/// <summary>
 /// Typed <c>privacy:state</c> push payload matching <c>PrivacyStatePayload</c> in <c>types.ts</c>.
 /// </summary>
 internal sealed record PrivacyStatePayload(

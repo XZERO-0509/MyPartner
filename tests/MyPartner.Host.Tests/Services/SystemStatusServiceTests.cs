@@ -155,15 +155,15 @@ public sealed class SystemStatusServiceTests
 
         service.PublishCurrentState();
 
-        Assert.Single(pushes);
-        Assert.Equal("system:pulse", pushes[0].Type);
-        SystemPulsePayload pulse = Assert.IsType<SystemPulsePayload>(pushes[0].Payload);
+        (string Type, object Payload) pulsePush = Assert.Single(pushes, p => p.Type == "system:pulse");
+        SystemPulsePayload pulse = Assert.IsType<SystemPulsePayload>(pulsePush.Payload);
         Assert.InRange(pulse.CpuPercent, 0.0, 100.0);
         Assert.True(pulse.RamTotalGb >= 0.0);
         Assert.True(pulse.RamUsedGb >= 0.0);
         Assert.InRange(pulse.BatteryPercent, 0, 100);
         Assert.True(pulse.NetUpKbps >= 0.0);
         Assert.True(pulse.NetDownKbps >= 0.0);
+        Assert.Contains(pushes, p => p.Type == "system:bluetooth");
     }
 
     [Fact]
@@ -227,5 +227,23 @@ public sealed class SystemStatusServiceTests
         service.PublishCurrentState();
         service.Dispose();
         service.Dispose();
+    }
+
+    [Fact]
+    public void BuildConnectedBluetoothList_FiltersAndSortsConnectedAccessoriesWithBattery()
+    {
+        var map = new Dictionary<string, SystemStatusService.BluetoothDeviceState>
+        {
+            ["bt-1"] = new("Sony WH-1000XM5", IsConnected: true, ContainerId: Guid.NewGuid(), BatteryPercent: 85),
+            ["bt-2"] = new("Offline Buds", IsConnected: false, ContainerId: Guid.NewGuid(), BatteryPercent: 40),
+            ["bt-3"] = new("AirPods Pro", IsConnected: true, ContainerId: null, BatteryPercent: null),
+        };
+
+        IReadOnlyList<BluetoothDevicePayload> list = SystemStatusService.BuildConnectedBluetoothList(map);
+        Assert.Equal(2, list.Count);
+        Assert.Equal("AirPods Pro", list[0].Name);
+        Assert.Null(list[0].BatteryPercent);
+        Assert.Equal("Sony WH-1000XM5", list[1].Name);
+        Assert.Equal(85, list[1].BatteryPercent);
     }
 }

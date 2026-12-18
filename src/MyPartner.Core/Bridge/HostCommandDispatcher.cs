@@ -144,6 +144,9 @@ public sealed class HostCommandDispatcher
                 "media:control" => await HandleMediaControlAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "audio:setVolume" => await HandleSetVolumeAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "audio:toggleMute" => await HandleToggleMuteAsync(envelope, cancellationToken).ConfigureAwait(false),
+                "audio:listOutputs" => await HandleListAudioOutputsAsync(envelope, cancellationToken).ConfigureAwait(false),
+                "audio:setDefaultOutput" => await HandleSetDefaultAudioOutputAsync(envelope, cancellationToken).ConfigureAwait(false),
+                "system:quickAction" => await HandleQuickSystemActionAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "display:setBrightness" => await HandleSetBrightnessAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "shelf:startDragOut" or "shelf:openFile" or "shelf:revealFile" or "shelf:removeItem" or "shelf:pickFiles"
                     => await HandleShelfCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
@@ -317,6 +320,55 @@ public sealed class HostCommandDispatcher
 
         await _audioControlService.ToggleMuteAsync(cancellationToken).ConfigureAwait(false);
         return BridgeResponse.Success(envelope.Id, envelope.Type);
+    }
+
+    private async Task<BridgeResponse> HandleListAudioOutputsAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)
+    {
+        if (_audioControlService is null)
+        {
+            return ServiceUnavailable(envelope, nameof(IAudioControlService));
+        }
+
+        IReadOnlyList<AudioOutputDeviceInfo> devices = await _audioControlService.ListOutputDevicesAsync(cancellationToken).ConfigureAwait(false);
+        return BridgeResponse.Success(envelope.Id, envelope.Type, new { devices });
+    }
+
+    private async Task<BridgeResponse> HandleSetDefaultAudioOutputAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)
+    {
+        if (_audioControlService is null)
+        {
+            return ServiceUnavailable(envelope, nameof(IAudioControlService));
+        }
+
+        if (!TryGetRequiredString(envelope.Payload, "deviceId", out string deviceId))
+        {
+            return InvalidPayload(envelope, "Missing required string 'deviceId'.");
+        }
+
+        bool switched = await _audioControlService.SetDefaultOutputDeviceAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<AudioOutputDeviceInfo> devices = await _audioControlService.ListOutputDevicesAsync(cancellationToken).ConfigureAwait(false);
+        return BridgeResponse.Success(envelope.Id, envelope.Type, new { switched, devices });
+    }
+
+    private async Task<BridgeResponse> HandleQuickSystemActionAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)
+    {
+        if (_systemWindowActions is null)
+        {
+            return ServiceUnavailable(envelope, nameof(ISystemWindowActions));
+        }
+
+        if (!TryGetRequiredString(envelope.Payload, "action", out string action))
+        {
+            return InvalidPayload(envelope, "Missing required string 'action'.");
+        }
+
+        if (action is not ("lockPc" or "sleepPc" or "toggleDarkMode" or "openSoundSettings"))
+        {
+            return InvalidPayload(envelope, $"Unsupported quick system action '{action}'.");
+        }
+
+        QuickSystemActionResult result = await _systemWindowActions.ExecuteQuickSystemActionAsync(action, cancellationToken).ConfigureAwait(false);
+        return BridgeResponse.Success(envelope.Id, envelope.Type, result);
     }
 
     private async Task<BridgeResponse> HandleSetBrightnessAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)

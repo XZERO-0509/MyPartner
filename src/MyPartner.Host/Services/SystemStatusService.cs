@@ -157,6 +157,7 @@ internal sealed class SystemStatusService : IDisposable
 
         snapshot ??= SampleSystemPulse();
         SafePush("system:pulse", snapshot);
+        PublishConnectedBluetoothSnapshot();
     }
 
     internal static double ComputeCpuPercent(
@@ -342,9 +343,24 @@ internal sealed class SystemStatusService : IDisposable
 
     private void OnBluetoothEnumerationCompleted(DeviceWatcher sender, object args)
     {
+        List<(string Id, Guid? ContainerId)> toLookup = [];
         lock (_stateLock)
         {
             _bluetoothInitialEnumerationDone = true;
+            foreach ((string id, BluetoothDeviceState st) in _bluetoothDevices)
+            {
+                if (st.IsConnected && !st.BatteryPercent.HasValue && st.ContainerId.HasValue)
+                {
+                    toLookup.Add((id, st.ContainerId));
+                }
+            }
+        }
+
+        PublishConnectedBluetoothSnapshot();
+
+        foreach ((string id, Guid? containerId) in toLookup)
+        {
+            _ = LookupAndStoreBatteryAsync(id, containerId!.Value, notifyHudName: null, _lifeToken);
         }
     }
 
@@ -363,6 +379,7 @@ internal sealed class SystemStatusService : IDisposable
             string name = string.IsNullOrWhiteSpace(deviceInfo.Name) ? "Bluetooth Device" : deviceInfo.Name.Trim();
 
             bool shouldNotify;
+            bool shouldPublishList;
             lock (_stateLock)
             {
                 if (_disposed)
@@ -370,13 +387,23 @@ internal sealed class SystemStatusService : IDisposable
                     return;
                 }
 
-                _bluetoothDevices[deviceInfo.Id] = new BluetoothDeviceState(name, isConnected, containerId);
+                _bluetoothDevices[deviceInfo.Id] = new BluetoothDeviceState(name, isConnected, containerId, batteryPct);
                 shouldNotify = _bluetoothInitialEnumerationDone && isConnected && _systemHudEnabled;
+                shouldPublishList = _bluetoothInitialEnumerationDone && isConnected;
+            }
+
+            if (shouldPublishList)
+            {
+                PublishConnectedBluetoothSnapshot();
             }
 
             if (shouldNotify)
             {
-                _ = EmitBluetoothHudWithBatteryLookupAsync(name, isConnected: true, batteryPct, containerId, _lifeToken);
+                _ = EmitBluetoothHudWithBatteryLookupAsync(deviceInfo.Id, name, isConnected: true, batteryPct, containerId, _lifeToken);
+            }
+            else if (isConnected && !batteryPct.HasValue && containerId.HasValue)
+            {
+                _ = LookupAndStoreBatteryAsync(deviceInfo.Id, containerId.Value, notifyHudName: null, _lifeToken);
             }
         }
         catch (Exception ex)
@@ -401,6 +428,7 @@ internal sealed class SystemStatusService : IDisposable
             string? notifyName = null;
             bool notifyConnected = false;
             Guid? containerId = null;
+            bool changedSnapshot = false;
 
             lock (_stateLock)
             {
@@ -415,13 +443,20 @@ internal sealed class SystemStatusService : IDisposable
                 }
 
                 Guid? effectiveContainer = updatedContainer ?? existing.ContainerId;
+                int? effectiveBattery = nextConnected == false
+                    ? null
+                    : (batteryPct ?? existing.BatteryPercent);
+                bool effectiveConnected = nextConnected ?? existing.IsConnected;
+
                 if (nextConnected.HasValue && nextConnected.Value != existing.IsConnected)
                 {
                     _bluetoothDevices[deviceUpdate.Id] = existing with
                     {
                         IsConnected = nextConnected.Value,
                         ContainerId = effectiveContainer,
+                        BatteryPercent = effectiveBattery,
                     };
+                    changedSnapshot = true;
 
                     if (_bluetoothInitialEnumerationDone && _systemHudEnabled)
                     {
@@ -430,15 +465,25 @@ internal sealed class SystemStatusService : IDisposable
                         containerId = effectiveContainer;
                     }
                 }
-                else if (effectiveContainer != existing.ContainerId)
+                else if (effectiveContainer != existing.ContainerId || effectiveBattery != existing.BatteryPercent)
                 {
-                    _bluetoothDevices[deviceUpdate.Id] = existing with { ContainerId = effectiveContainer };
+                    _bluetoothDevices[deviceUpdate.Id] = existing with
+                    {
+                        ContainerId = effectiveContainer,
+                        BatteryPercent = effectiveBattery,
+                    };
+                    changedSnapshot = effectiveConnected;
                 }
+            }
+
+            if (changedSnapshot)
+            {
+                PublishConnectedBluetoothSnapshot();
             }
 
             if (notifyName is not null)
             {
-                _ = EmitBluetoothHudWithBatteryLookupAsync(notifyName, notifyConnected, batteryPct, containerId, _lifeToken);
+                _ = EmitBluetoothHudWithBatteryLookupAsync(deviceUpdate.Id, notifyName, notifyConnected, batteryPct, containerId, _lifeToken);
             }
         }
         catch (Exception ex)
@@ -457,6 +502,7 @@ internal sealed class SystemStatusService : IDisposable
         try
         {
             string? notifyName = null;
+            bool removedConnected = false;
             lock (_stateLock)
             {
                 if (_disposed)
@@ -464,13 +510,21 @@ internal sealed class SystemStatusService : IDisposable
                     return;
                 }
 
-                if (_bluetoothDevices.Remove(deviceUpdate.Id, out BluetoothDeviceState? existing) &&
-                    existing.IsConnected &&
-                    _bluetoothInitialEnumerationDone &&
-                    _systemHudEnabled)
+                if (_bluetoothDevices.Remove(deviceUpdate.Id, out BluetoothDeviceState? existing))
                 {
-                    notifyName = existing.Name;
+                    removedConnected = existing.IsConnected;
+                    if (existing.IsConnected &&
+                        _bluetoothInitialEnumerationDone &&
+                        _systemHudEnabled)
+                    {
+                        notifyName = existing.Name;
+                    }
                 }
+            }
+
+            if (removedConnected)
+            {
+                PublishConnectedBluetoothSnapshot();
             }
 
             if (notifyName is not null)
@@ -484,7 +538,94 @@ internal sealed class SystemStatusService : IDisposable
         }
     }
 
+    private void PublishConnectedBluetoothSnapshot()
+    {
+        IReadOnlyList<BluetoothDevicePayload> list;
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            list = BuildConnectedBluetoothList(_bluetoothDevices);
+        }
+
+        SafePush("system:bluetooth", new { devices = list });
+    }
+
+    internal static IReadOnlyList<BluetoothDevicePayload> BuildConnectedBluetoothList(
+        IReadOnlyDictionary<string, BluetoothDeviceState> devices)
+    {
+        if (devices.Count == 0)
+        {
+            return [];
+        }
+
+        var connected = new List<BluetoothDevicePayload>();
+        foreach ((string id, BluetoothDeviceState state) in devices)
+        {
+            if (!state.IsConnected)
+            {
+                continue;
+            }
+
+            connected.Add(new BluetoothDevicePayload(id, state.Name, true, state.BatteryPercent));
+        }
+
+        connected.Sort(static (a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
+        return connected;
+    }
+
+    private async Task LookupAndStoreBatteryAsync(
+        string deviceId,
+        Guid containerId,
+        string? notifyHudName,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            int? batteryPct = await TryLookupContainerBatteryPercentAsync(containerId, cancellationToken).ConfigureAwait(false);
+            if (_disposed || cancellationToken.IsCancellationRequested || !batteryPct.HasValue)
+            {
+                return;
+            }
+
+            bool updated = false;
+            lock (_stateLock)
+            {
+                if (!_disposed &&
+                    _bluetoothDevices.TryGetValue(deviceId, out BluetoothDeviceState? existing) &&
+                    existing.IsConnected &&
+                    existing.BatteryPercent != batteryPct)
+                {
+                    _bluetoothDevices[deviceId] = existing with { BatteryPercent = batteryPct };
+                    updated = true;
+                }
+            }
+
+            if (updated)
+            {
+                PublishConnectedBluetoothSnapshot();
+            }
+
+            if (notifyHudName is not null && _systemHudEnabled)
+            {
+                SafePush("hud:transient", FormatBluetoothHudItem(notifyHudName, isConnected: true, batteryPct));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown.
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Bluetooth battery lookup failed: {ex.Message}");
+        }
+    }
+
     private async Task EmitBluetoothHudWithBatteryLookupAsync(
+        string deviceId,
         string deviceName,
         bool isConnected,
         int? inlineBatteryPct,
@@ -497,6 +638,18 @@ internal sealed class SystemStatusService : IDisposable
             if (isConnected && !batteryPct.HasValue && containerId.HasValue)
             {
                 batteryPct = await TryLookupContainerBatteryPercentAsync(containerId.Value, cancellationToken).ConfigureAwait(false);
+                if (batteryPct.HasValue)
+                {
+                    lock (_stateLock)
+                    {
+                        if (!_disposed && _bluetoothDevices.TryGetValue(deviceId, out BluetoothDeviceState? existing))
+                        {
+                            _bluetoothDevices[deviceId] = existing with { BatteryPercent = batteryPct };
+                        }
+                    }
+
+                    PublishConnectedBluetoothSnapshot();
+                }
             }
 
             if (_disposed || cancellationToken.IsCancellationRequested)
@@ -1178,5 +1331,5 @@ internal sealed class SystemStatusService : IDisposable
         }
     }
 
-    private sealed record BluetoothDeviceState(string Name, bool IsConnected, Guid? ContainerId);
+    internal sealed record BluetoothDeviceState(string Name, bool IsConnected, Guid? ContainerId, int? BatteryPercent = null);
 }

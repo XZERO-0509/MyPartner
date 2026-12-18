@@ -164,6 +164,9 @@ internal sealed class HostSessionCoordinator
                 "media:control" or
                 "audio:setVolume" or
                 "audio:toggleMute" or
+                "audio:listOutputs" or
+                "audio:setDefaultOutput" or
+                "system:quickAction" or
                 "display:setBrightness" or
                 "shelf:startDragOut" or
                 "shelf:openFile" or

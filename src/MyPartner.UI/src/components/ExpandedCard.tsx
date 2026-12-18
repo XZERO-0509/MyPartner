@@ -7,6 +7,7 @@ import {
   Languages,
   Pin,
   PinOff,
+  Search,
   Settings,
   Shield,
 } from 'lucide-react';
@@ -45,6 +46,7 @@ function isEditableTextElement(target: EventTarget | null): boolean {
 }
 import { AiQuickOverlay } from './AiQuickOverlay';
 import { CalculatorPanel } from './CalculatorPanel';
+import { CommandPalettePanel } from './CommandPalettePanel';
 import { PrivacyDots } from './shared/IslandPrimitives';
 import { AgendaTab } from './tabs/AgendaTab';
 import { FocusTab } from './tabs/FocusTab';
@@ -76,6 +78,9 @@ export function ExpandedCard() {
   const isCalculatorOpen = useIslandStore((s) => s.isCalculatorOpen);
   const openCalculator = useIslandStore((s) => s.openCalculator);
   const closeCalculator = useIslandStore((s) => s.closeCalculator);
+  const isCommandPaletteOpen = useIslandStore((s) => s.isCommandPaletteOpen);
+  const openCommandPalette = useIslandStore((s) => s.openCommandPalette);
+  const closeCommandPalette = useIslandStore((s) => s.closeCommandPalette);
   const isAiOverlayOpen = useIslandStore((s) => s.isAiOverlayOpen);
   const openAiOverlay = useIslandStore((s) => s.openAiOverlay);
   const closeAiOverlay = useIslandStore((s) => s.closeAiOverlay);
@@ -91,6 +96,17 @@ export function ExpandedCard() {
       setActiveTab(effectiveTab);
     }
   }, [activeTab, effectiveTab, setActiveTab]);
+
+  useEffect(() => {
+    const handleShortcut = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        islandStore.getState().toggleCommandPalette();
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, []);
 
   const handleTogglePrivacyMode = () => {
     const next = !privacyMode;
@@ -173,6 +189,20 @@ export function ExpandedCard() {
           <PrivacyDots privacy={privacy} size="sm" />
           <button
             type="button"
+            data-testid="command-palette-trigger"
+            aria-label={tr('palette.title')}
+            title={`${tr('palette.title')} (Ctrl+K)`}
+            onClick={() => (isCommandPaletteOpen ? closeCommandPalette() : openCommandPalette())}
+            className={`cursor-pointer p-1.5 rounded-full transition-all active:scale-95 ${
+              isCommandPaletteOpen
+                ? 'bg-sky-500/25 text-[#64D2FF]'
+                : 'text-white/55 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <Search className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
             aria-label={privacyMode ? 'Disable privacy mode' : 'Enable privacy mode'}
             title={`${tr('summary.privacyMode')}: ${privacyMode ? tr('summary.on') : tr('summary.off')}`}
             onClick={handleTogglePrivacyMode}
@@ -218,9 +248,18 @@ export function ExpandedCard() {
         </div>
       </div>
 
-      {/* Tab Content or Quick Overlays (AI / Calculator) */}
+      {/* Tab Content or Quick Overlays (AI / Calculator / Command Palette) */}
       <div className="pt-2.5 max-h-[345px] overflow-y-auto island-scroll pr-0.5">
-        {isAiOverlayOpen && settings.moduleAiEnabled ? (
+        {isCommandPaletteOpen ? (
+          <motion.div
+            key="command-palette"
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.12, ease: 'easeOut' }}
+          >
+            <CommandPalettePanel onClose={closeCommandPalette} />
+          </motion.div>
+        ) : isAiOverlayOpen && settings.moduleAiEnabled ? (
           <motion.div
             key="ai-overlay"
             initial={{ opacity: 0, y: 4 }}
@@ -253,7 +292,7 @@ export function ExpandedCard() {
         )}
       </div>
 
-      {!isCalculatorOpen && !isAiOverlayOpen && (settings.moduleAiEnabled || settings.moduleCalculatorEnabled) && (
+      {!isCalculatorOpen && !isAiOverlayOpen && !isCommandPaletteOpen && (settings.moduleAiEnabled || settings.moduleCalculatorEnabled) && (
         <div className="absolute bottom-2 right-2 flex items-center gap-1">
           {settings.moduleAiEnabled && (
             <button

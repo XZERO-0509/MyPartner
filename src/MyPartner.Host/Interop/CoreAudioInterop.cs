@@ -30,6 +30,16 @@ internal sealed class CoreAudioEndpointClient : IDisposable
     private const uint ClsCtxAll = 0x17;
     private static readonly Guid ClsidMmDeviceEnumerator = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
     private static readonly Guid IidIAudioEndpointVolume = new("5CDF2C82-841E-4546-9722-0CF74078229A");
+    private static readonly Guid ClsidPolicyConfig = new("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9");
+    private static readonly PROPERTYKEY PkeyDeviceFriendlyName = new()
+    {
+        fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"),
+        pid = 14,
+    };
+
+    private const uint DeviceStateActive = 0x00000001;
+    private const uint StgmRead = 0x00000000;
+    private const ushort VtLpwstr = 31;
 
     private readonly EDataFlow _dataFlow;
     private readonly ERole _role;
@@ -51,6 +61,7 @@ internal sealed class CoreAudioEndpointClient : IDisposable
 
     public event Action<CoreAudioVolumeNotification>? VolumeChanged;
     public event Action? DefaultDeviceChanged;
+    public event Action? DevicesChanged;
 
     public bool Initialize()
     {
@@ -141,6 +152,204 @@ internal sealed class CoreAudioEndpointClient : IDisposable
             {
                 return false;
             }
+        }
+    }
+
+    internal static string ClassifyAudioOutputKind(string? deviceName)
+    {
+        if (string.IsNullOrWhiteSpace(deviceName))
+        {
+            return "speaker";
+        }
+
+        string lower = deviceName.ToLowerInvariant();
+        if (lower.Contains("bluetooth") || lower.Contains("hands-free") || lower.Contains("airpods") || lower.Contains("buds") || lower.Contains("tws") || lower.Contains("bose") || lower.Contains("wh-1000"))
+        {
+            return "bluetooth";
+        }
+
+        if (lower.Contains("headphone") || lower.Contains("headset") || lower.Contains("earphone"))
+        {
+            return "headphones";
+        }
+
+        if (lower.Contains("hdmi") || lower.Contains("displayport") || lower.Contains("nvidia") || lower.Contains("amd") || lower.Contains("monitor"))
+        {
+            return "hdmi";
+        }
+
+        return "speaker";
+    }
+
+    public IReadOnlyList<MyPartner.Core.Bridge.AudioOutputDeviceInfo> ListActiveRenderEndpoints()
+    {
+        IMMDeviceEnumerator? enumeratorSnapshot;
+        lock (_sync)
+        {
+            if (_disposed || _enumerator is null)
+            {
+                return [];
+            }
+
+            enumeratorSnapshot = _enumerator;
+        }
+
+        var devices = new List<MyPartner.Core.Bridge.AudioOutputDeviceInfo>();
+        string? defaultId = null;
+        IMMDevice? defaultDevice = null;
+        IMMDeviceCollection? collection = null;
+
+        try
+        {
+            if (enumeratorSnapshot.GetDefaultAudioEndpoint((int)_dataFlow, (int)_role, out defaultDevice) >= 0 &&
+                defaultDevice is not null &&
+                defaultDevice.GetId(out string id) >= 0)
+            {
+                defaultId = id;
+            }
+
+            int hrEnum = enumeratorSnapshot.EnumAudioEndpoints((int)_dataFlow, DeviceStateActive, out collection);
+            if (hrEnum < 0 || collection is null || collection.GetCount(out uint count) < 0)
+            {
+                return [];
+            }
+
+            for (uint i = 0; i < count; i++)
+            {
+                IMMDevice? dev = null;
+                IPropertyStore? props = null;
+                try
+                {
+                    if (collection.Item(i, out dev) < 0 || dev is null || dev.GetId(out string devId) < 0 || string.IsNullOrWhiteSpace(devId))
+                    {
+                        continue;
+                    }
+
+                    string name = "Audio Device";
+                    if (dev.OpenPropertyStore(StgmRead, out props) >= 0 && props is not null)
+                    {
+                        PROPERTYKEY key = PkeyDeviceFriendlyName;
+                        PROPVARIANT pv = default;
+                        try
+                        {
+                            if (props.GetValue(ref key, out pv) >= 0 && pv.vt == VtLpwstr && pv.pointerValue != 0)
+                            {
+                                string? readName = Marshal.PtrToStringUni(pv.pointerValue);
+                                if (!string.IsNullOrWhiteSpace(readName))
+                                {
+                                    name = readName.Trim();
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            _ = PropVariantClear(ref pv);
+                        }
+                    }
+
+                    bool isDefault = string.Equals(devId, defaultId, StringComparison.OrdinalIgnoreCase);
+                    devices.Add(new MyPartner.Core.Bridge.AudioOutputDeviceInfo(
+                        devId,
+                        name,
+                        isDefault,
+                        ClassifyAudioOutputKind(name)));
+                }
+                catch (COMException)
+                {
+                    // Skip unavailable or transient audio endpoint.
+                }
+                finally
+                {
+                    ReleaseComObjectSafely(props);
+                    ReleaseComObjectSafely(dev);
+                }
+            }
+        }
+        catch (COMException)
+        {
+            return [];
+        }
+        finally
+        {
+            ReleaseComObjectSafely(collection);
+            ReleaseComObjectSafely(defaultDevice);
+        }
+
+        devices.Sort(static (a, b) =>
+        {
+            int defCmp = b.IsDefault.CompareTo(a.IsDefault);
+            return defCmp != 0 ? defCmp : StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
+        });
+
+        return devices;
+    }
+
+    public bool TrySetDefaultRenderEndpoint(string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return false;
+        }
+
+        lock (_sync)
+        {
+            if (_disposed)
+            {
+                return false;
+            }
+        }
+
+        object? policyObj = null;
+        try
+        {
+            Type? policyType = Type.GetTypeFromCLSID(ClsidPolicyConfig);
+            if (policyType is null)
+            {
+                return false;
+            }
+
+            policyObj = Activator.CreateInstance(policyType);
+            if (policyObj is not IPolicyConfig policy)
+            {
+                return false;
+            }
+
+            int hr1 = policy.SetDefaultEndpoint(deviceId, (int)ERole.Console);
+            int hr2 = policy.SetDefaultEndpoint(deviceId, (int)ERole.Multimedia);
+            int hr3 = policy.SetDefaultEndpoint(deviceId, (int)ERole.Communications);
+
+            if (hr1 < 0 && hr2 < 0 && hr3 < 0)
+            {
+                return false;
+            }
+
+            lock (_sync)
+            {
+                if (!_disposed)
+                {
+                    _ = BindCurrentEndpointLocked();
+                }
+            }
+
+            try
+            {
+                DefaultDeviceChanged?.Invoke();
+                DevicesChanged?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Audio output switch notify failed: {ex.Message}");
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return false;
+        }
+        finally
+        {
+            ReleaseComObjectSafely(policyObj);
         }
     }
 
@@ -252,10 +461,37 @@ internal sealed class CoreAudioEndpointClient : IDisposable
             try
             {
                 client.DefaultDeviceChanged?.Invoke();
+                client.DevicesChanged?.Invoke();
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"CoreAudio DefaultDeviceChanged callback failed: {ex.Message}");
+            }
+        }, this);
+    }
+
+    private void OnDeviceTopologyChangedAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = ThreadPool.QueueUserWorkItem(static state =>
+        {
+            var client = (CoreAudioEndpointClient)state!;
+            if (client._disposed)
+            {
+                return;
+            }
+
+            try
+            {
+                client.DevicesChanged?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"CoreAudio DevicesChanged callback failed: {ex.Message}");
             }
         }, this);
     }
@@ -330,9 +566,23 @@ internal sealed class CoreAudioEndpointClient : IDisposable
 
     private sealed class NotificationClientSink(CoreAudioEndpointClient owner) : IMMNotificationClient
     {
-        public int OnDeviceStateChanged(string pwstrDeviceId, uint dwNewState) => 0;
-        public int OnDeviceAdded(string pwstrDeviceId) => 0;
-        public int OnDeviceRemoved(string pwstrDeviceId) => 0;
+        public int OnDeviceStateChanged(string pwstrDeviceId, uint dwNewState)
+        {
+            owner.OnDeviceTopologyChangedAsync();
+            return 0;
+        }
+
+        public int OnDeviceAdded(string pwstrDeviceId)
+        {
+            owner.OnDeviceTopologyChangedAsync();
+            return 0;
+        }
+
+        public int OnDeviceRemoved(string pwstrDeviceId)
+        {
+            owner.OnDeviceTopologyChangedAsync();
+            return 0;
+        }
 
         public int OnDefaultDeviceChanged(int flow, int role, string? pwstrDefaultDeviceId)
         {
@@ -341,6 +591,20 @@ internal sealed class CoreAudioEndpointClient : IDisposable
         }
 
         public int OnPropertyValueChanged(string pwstrDeviceId, PROPERTYKEY key) => 0;
+    }
+
+    [DllImport("ole32.dll", ExactSpelling = true)]
+    private static extern int PropVariantClear(ref PROPVARIANT pvar);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PROPVARIANT
+    {
+        public ushort vt;
+        public ushort wReserved1;
+        public ushort wReserved2;
+        public ushort wReserved3;
+        public nint pointerValue;
+        public nint pointerValue2;
     }
 
     private sealed class VolumeCallbackSink(CoreAudioEndpointClient owner) : IAudioEndpointVolumeCallback
@@ -377,7 +641,7 @@ internal sealed class CoreAudioEndpointClient : IDisposable
     internal interface IMMDeviceEnumerator
     {
         [PreserveSig]
-        int EnumAudioEndpoints(int dataFlow, uint dwStateMask, out nint ppDevices);
+        int EnumAudioEndpoints(int dataFlow, uint dwStateMask, out IMMDeviceCollection? ppDevices);
 
         [PreserveSig]
         int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice? ppEndpoint);
@@ -390,6 +654,81 @@ internal sealed class CoreAudioEndpointClient : IDisposable
 
         [PreserveSig]
         int UnregisterEndpointNotificationCallback(IMMNotificationClient pClient);
+    }
+
+    [ComImport]
+    [Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IMMDeviceCollection
+    {
+        [PreserveSig]
+        int GetCount(out uint pcDevices);
+
+        [PreserveSig]
+        int Item(uint nDevice, out IMMDevice? ppDevice);
+    }
+
+    [ComImport]
+    [Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IPropertyStore
+    {
+        [PreserveSig]
+        int GetCount(out uint cProps);
+
+        [PreserveSig]
+        int GetAt(uint iProp, out PROPERTYKEY pkey);
+
+        [PreserveSig]
+        int GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);
+
+        [PreserveSig]
+        int SetValue(ref PROPERTYKEY key, ref PROPVARIANT propvar);
+
+        [PreserveSig]
+        int Commit();
+    }
+
+    [ComImport]
+    [Guid("F8679F50-850A-41CF-9C72-430F290290C8")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IPolicyConfig
+    {
+        [PreserveSig]
+        int GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, out nint ppFormat);
+
+        [PreserveSig]
+        int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, [MarshalAs(UnmanagedType.Bool)] bool bDefault, out nint ppFormat);
+
+        [PreserveSig]
+        int ResetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName);
+
+        [PreserveSig]
+        int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, nint pEndpointFormat, nint mixFormat);
+
+        [PreserveSig]
+        int GetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, [MarshalAs(UnmanagedType.Bool)] bool bDefault, out long pmftDefaultPeriod, out long pmftMinimumPeriod);
+
+        [PreserveSig]
+        int SetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, ref long pmftPeriod);
+
+        [PreserveSig]
+        int GetShareMode([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, nint pMode);
+
+        [PreserveSig]
+        int SetShareMode([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, nint mode);
+
+        [PreserveSig]
+        int GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, [MarshalAs(UnmanagedType.Bool)] bool bFxStore, ref PROPERTYKEY key, out PROPVARIANT pv);
+
+        [PreserveSig]
+        int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, [MarshalAs(UnmanagedType.Bool)] bool bFxStore, ref PROPERTYKEY key, ref PROPVARIANT propvar);
+
+        [PreserveSig]
+        int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string wszDeviceId, int role);
+
+        [PreserveSig]
+        int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string wszDeviceId, [MarshalAs(UnmanagedType.Bool)] bool bVisible);
     }
 
     [ComImport]
@@ -422,7 +761,7 @@ internal sealed class CoreAudioEndpointClient : IDisposable
         int Activate(ref Guid iid, uint dwClsCtx, nint pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
 
         [PreserveSig]
-        int OpenPropertyStore(uint stgmAccess, out nint ppProperties);
+        int OpenPropertyStore(uint stgmAccess, out IPropertyStore? ppProperties);
 
         [PreserveSig]
         int GetId([MarshalAs(UnmanagedType.LPWStr)] out string ppstrId);

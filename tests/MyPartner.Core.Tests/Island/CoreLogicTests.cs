@@ -331,6 +331,30 @@ public sealed class CoreLogicTests : IDisposable
             Assert.False((await dispatcher.DispatchAsync(
                 Envelope("i3", "island:setHitRects", """{"rects":[{"x":150,"y":0,"width":200,"height":36,"flatTop":"yes"}]}"""),
                 CommandSource.WebViewUi)).Ok);
+
+            // Audio output switcher & Quick Windows System Actions
+            BridgeResponse listOutputs = await dispatcher.DispatchAsync(
+                Envelope("ao0", "audio:listOutputs", "{}"),
+                CommandSource.WebViewUi);
+            Assert.True(listOutputs.Ok);
+
+            Assert.Equal("invalid_payload", (await dispatcher.DispatchAsync(
+                Envelope("ao1", "audio:setDefaultOutput", """{"deviceId":""}"""),
+                CommandSource.WebViewUi)).ErrorCode);
+            BridgeResponse switchOutput = await dispatcher.DispatchAsync(
+                Envelope("ao2", "audio:setDefaultOutput", """{"deviceId":"dev-bt-1"}"""),
+                CommandSource.WebViewUi);
+            Assert.True(switchOutput.Ok);
+            Assert.Equal("dev-bt-1", audio.DefaultOutputId);
+
+            Assert.Equal("invalid_payload", (await dispatcher.DispatchAsync(
+                Envelope("qa0", "system:quickAction", """{"action":"formatCDrive"}"""),
+                CommandSource.WebViewUi)).ErrorCode);
+            BridgeResponse quickOk = await dispatcher.DispatchAsync(
+                Envelope("qa1", "system:quickAction", """{"action":"toggleDarkMode"}"""),
+                CommandSource.WebViewUi);
+            Assert.True(quickOk.Ok);
+            Assert.Equal(["toggleDarkMode"], window.QuickActions);
         }
     }
 
@@ -936,8 +960,20 @@ public sealed class CoreLogicTests : IDisposable
     {
         public double? LastVolume { get; private set; }
         public int MuteToggles { get; private set; }
+        public string DefaultOutputId { get; private set; } = "dev-spk-1";
         public Task SetVolumeAsync(double normalizedVolume, CancellationToken cancellationToken = default) { LastVolume = normalizedVolume; return Task.CompletedTask; }
         public Task ToggleMuteAsync(CancellationToken cancellationToken = default) { MuteToggles++; return Task.CompletedTask; }
+        public Task<IReadOnlyList<AudioOutputDeviceInfo>> ListOutputDevicesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AudioOutputDeviceInfo>>(
+            [
+                new("dev-spk-1", "Laptop Speakers", DefaultOutputId == "dev-spk-1", "speaker"),
+                new("dev-bt-1", "Sony WH-1000XM5", DefaultOutputId == "dev-bt-1", "bluetooth"),
+            ]);
+        public Task<bool> SetDefaultOutputDeviceAsync(string deviceId, CancellationToken cancellationToken = default)
+        {
+            DefaultOutputId = deviceId;
+            return Task.FromResult(true);
+        }
     }
 
     private sealed class FakeDisplayBrightnessService : IDisplayBrightnessService
@@ -971,6 +1007,7 @@ public sealed class CoreLogicTests : IDisposable
         public int FocusRequestedCount { get; private set; }
         public int FocusReleasedCount { get; private set; }
         public int SettingsOpenedCount { get; private set; }
+        public List<string> QuickActions { get; } = [];
         public Task SetHitRectsAsync(IReadOnlyList<HitRectDip> rects, CancellationToken cancellationToken = default) { LastHitRects = rects; return Task.CompletedTask; }
         public Task RequestFocusAsync(CancellationToken cancellationToken = default) { FocusRequestedCount++; return Task.CompletedTask; }
         public Task ReleaseFocusAsync(CancellationToken cancellationToken = default) { FocusReleasedCount++; return Task.CompletedTask; }
@@ -981,5 +1018,10 @@ public sealed class CoreLogicTests : IDisposable
         public Task<string?> PickIcsFilePathAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
         public Task<string?> PickBackupImportPathAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
         public Task<string?> SaveBackupExportAsync(string jsonContent, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+        public Task<QuickSystemActionResult> ExecuteQuickSystemActionAsync(string action, CancellationToken cancellationToken = default)
+        {
+            QuickActions.Add(action);
+            return Task.FromResult(new QuickSystemActionResult(true, action, "OK", DarkModeEnabled: true));
+        }
     }
 }

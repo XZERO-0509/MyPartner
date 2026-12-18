@@ -3,8 +3,10 @@ import { useStore } from 'zustand';
 import { hostBridge } from '../bridge/hostBridge';
 import type { LiveActivity } from '../bridge/types';
 import { islandStore } from './islandStore';
+import { soundscapeEngine, type SoundscapeId } from '../utils/soundscapeEngine';
 
 export type PomodoroPhase = 'focus' | 'shortBreak' | 'longBreak';
+export type SoundscapePreset = 'off' | SoundscapeId;
 
 export interface QuickTimer {
   id: string;
@@ -27,6 +29,10 @@ export interface FocusEngineState {
   stopwatchSec: number;
   stopwatchRunning: boolean;
   stopwatchLaps: number[];
+  soundscapePreset: SoundscapePreset;
+  soundscapePlaying: boolean;
+  soundscapeVolume: number;
+  soundscapeAutoWithFocus: boolean;
 
   startPomodoro: () => void;
   pausePomodoro: () => void;
@@ -40,6 +46,10 @@ export interface FocusEngineState {
   toggleStopwatch: () => void;
   lapStopwatch: () => void;
   resetStopwatch: () => void;
+  setSoundscapePreset: (preset: SoundscapePreset) => void;
+  toggleSoundscape: () => void;
+  setSoundscapeVolume: (volume: number) => void;
+  setSoundscapeAutoWithFocus: (enabled: boolean) => void;
   syncIdleSettingsDurations: () => void;
   resetAll: () => void;
   tickSecond: () => void;
@@ -187,6 +197,9 @@ export const focusEngineStore = createStore<FocusEngineState>((set, get) => {
     }
 
     const nextDuration = getPhaseDurationSec(nextPhase);
+    if (s.soundscapePlaying && s.soundscapeAutoWithFocus && nextPhase !== 'focus') {
+      soundscapeEngine.stop();
+    }
     set({
       phase: nextPhase,
       totalPhaseSec: nextDuration,
@@ -194,6 +207,9 @@ export const focusEngineStore = createStore<FocusEngineState>((set, get) => {
       running: false,
       cycleCount: nextCycleCount,
       startedAtIso: null,
+      ...(s.soundscapePlaying && s.soundscapeAutoWithFocus && nextPhase !== 'focus'
+        ? { soundscapePlaying: false }
+        : {}),
     });
     ensureTickerRunning();
     syncFocusActivitiesToIsland(get());
@@ -212,30 +228,52 @@ export const focusEngineStore = createStore<FocusEngineState>((set, get) => {
     stopwatchSec: 0,
     stopwatchRunning: false,
     stopwatchLaps: [],
+    soundscapePreset: 'rain',
+    soundscapePlaying: false,
+    soundscapeVolume: 45,
+    soundscapeAutoWithFocus: true,
 
     startPomodoro: () => {
       const s = get();
+      const shouldStartSound =
+        s.phase === 'focus' && s.soundscapeAutoWithFocus && s.soundscapePreset !== 'off';
+      if (shouldStartSound && s.soundscapePreset !== 'off') {
+        soundscapeEngine.start(s.soundscapePreset, s.soundscapeVolume);
+      }
       set({
         running: true,
         startedAtIso: s.startedAtIso ?? new Date().toISOString(),
+        ...(shouldStartSound ? { soundscapePlaying: true } : {}),
       });
       ensureTickerRunning();
       syncFocusActivitiesToIsland(get());
     },
 
     pausePomodoro: () => {
-      set({ running: false });
+      const s = get();
+      if (s.soundscapePlaying && s.soundscapeAutoWithFocus) {
+        soundscapeEngine.stop();
+      }
+      set({
+        running: false,
+        ...(s.soundscapePlaying && s.soundscapeAutoWithFocus ? { soundscapePlaying: false } : {}),
+      });
       ensureTickerRunning();
       syncFocusActivitiesToIsland(get());
     },
 
     resetPomodoro: () => {
-      const dur = getPhaseDurationSec(get().phase);
+      const s = get();
+      const dur = getPhaseDurationSec(s.phase);
+      if (s.soundscapePlaying && s.soundscapeAutoWithFocus) {
+        soundscapeEngine.stop();
+      }
       set({
         running: false,
         totalPhaseSec: dur,
         remainingSec: dur,
         startedAtIso: null,
+        ...(s.soundscapePlaying && s.soundscapeAutoWithFocus ? { soundscapePlaying: false } : {}),
       });
       ensureTickerRunning();
       syncFocusActivitiesToIsland(get());
@@ -316,6 +354,39 @@ export const focusEngineStore = createStore<FocusEngineState>((set, get) => {
       syncFocusActivitiesToIsland(get());
     },
 
+    setSoundscapePreset: (preset) => {
+      const s = get();
+      if (preset === 'off') {
+        soundscapeEngine.stop();
+        set({ soundscapePreset: 'off', soundscapePlaying: false });
+        return;
+      }
+      soundscapeEngine.start(preset, s.soundscapeVolume);
+      set({ soundscapePreset: preset, soundscapePlaying: true });
+    },
+
+    toggleSoundscape: () => {
+      const s = get();
+      if (s.soundscapePlaying) {
+        soundscapeEngine.stop();
+        set({ soundscapePlaying: false });
+        return;
+      }
+      const preset = s.soundscapePreset === 'off' ? 'rain' : s.soundscapePreset;
+      soundscapeEngine.start(preset, s.soundscapeVolume);
+      set({ soundscapePreset: preset, soundscapePlaying: true });
+    },
+
+    setSoundscapeVolume: (volume) => {
+      const clamped = Math.round(Math.max(0, Math.min(100, volume)));
+      soundscapeEngine.setVolume(clamped);
+      set({ soundscapeVolume: clamped });
+    },
+
+    setSoundscapeAutoWithFocus: (enabled) => {
+      set({ soundscapeAutoWithFocus: enabled });
+    },
+
     syncIdleSettingsDurations: () => {
       const s = get();
       if (!s.running && s.startedAtIso === null && s.remainingSec === s.totalPhaseSec) {
@@ -327,6 +398,7 @@ export const focusEngineStore = createStore<FocusEngineState>((set, get) => {
     },
 
     resetAll: () => {
+      soundscapeEngine.stop();
       if (tickerHandle !== null) {
         clearInterval(tickerHandle);
         tickerHandle = null;
@@ -345,6 +417,7 @@ export const focusEngineStore = createStore<FocusEngineState>((set, get) => {
         stopwatchSec: 0,
         stopwatchRunning: false,
         stopwatchLaps: [],
+        soundscapePlaying: false,
       });
     },
 

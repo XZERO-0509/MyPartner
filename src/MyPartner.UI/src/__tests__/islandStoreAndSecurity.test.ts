@@ -23,6 +23,9 @@ describe('bridge contract & hostBridge', () => {
       'media:control',
       'audio:setVolume',
       'audio:toggleMute',
+      'audio:listOutputs',
+      'audio:setDefaultOutput',
+      'system:quickAction',
       'display:setBrightness',
       'shelf:startDragOut',
       'shelf:openFile',
@@ -81,7 +84,7 @@ describe('bridge contract & hostBridge', () => {
       'notebook:pickCover',
       'notebook:readPreview',
     ];
-    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(63);
+    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(66);
     expect([...ALLOWED_BRIDGE_COMMANDS].sort()).toEqual([...expected].sort());
   });
 

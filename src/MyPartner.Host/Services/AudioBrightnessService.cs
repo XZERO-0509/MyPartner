@@ -96,7 +96,89 @@ internal sealed class AudioBrightnessService :
 
         SystemAudioBrightnessPayload snapshot = GetCurrentSnapshot();
         SafePushMessage("system:audioBrightness", snapshot);
+        PublishAudioOutputsState();
     }
+
+    public Task<IReadOnlyList<AudioOutputDeviceInfo>> ListOutputDevicesAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        CoreAudioEndpointClient? client;
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return Task.FromResult<IReadOnlyList<AudioOutputDeviceInfo>>([]);
+            }
+
+            client = _audioClient;
+        }
+
+        IReadOnlyList<AudioOutputDeviceInfo> devices = client?.ListActiveRenderEndpoints() ?? [];
+        return Task.FromResult(devices);
+    }
+
+    public Task<bool> SetDefaultOutputDeviceAsync(string deviceId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return Task.FromResult(false);
+        }
+
+        CoreAudioEndpointClient? client;
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return Task.FromResult(false);
+            }
+
+            client = _audioClient;
+        }
+
+        if (client is null)
+        {
+            return Task.FromResult(false);
+        }
+
+        bool switched = client.TrySetDefaultRenderEndpoint(deviceId);
+        if (switched && client.TryGetVolumeState(out double vol, out bool muted))
+        {
+            lock (_stateLock)
+            {
+                _lastVolume = vol;
+                _lastMuted = muted;
+            }
+
+            NotifyStateUpdated();
+        }
+
+        return Task.FromResult(switched);
+    }
+
+    private void PublishAudioOutputsState()
+    {
+        CoreAudioEndpointClient? client;
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            client = _audioClient;
+        }
+
+        if (client is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<AudioOutputDeviceInfo> devices = client.ListActiveRenderEndpoints();
+        SafePushMessage("system:audioOutputs", new { devices });
+    }
+
+    private void OnAudioDevicesChanged() => PublishAudioOutputsState();
 
     public void Start()
     {
@@ -117,6 +199,7 @@ internal sealed class AudioBrightnessService :
                 var client = new CoreAudioEndpointClient(EDataFlow.Render, ERole.Multimedia);
                 client.VolumeChanged += OnCoreAudioVolumeChanged;
                 client.DefaultDeviceChanged += OnDefaultRenderDeviceChanged;
+                client.DevicesChanged += OnAudioDevicesChanged;
 
                 if (client.Initialize() && client.TryGetVolumeState(out double vol, out bool muted))
                 {
@@ -772,6 +855,7 @@ internal sealed class AudioBrightnessService :
         {
             client.VolumeChanged -= OnCoreAudioVolumeChanged;
             client.DefaultDeviceChanged -= OnDefaultRenderDeviceChanged;
+            client.DevicesChanged -= OnAudioDevicesChanged;
             client.Dispose();
         }
 

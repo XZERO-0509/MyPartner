@@ -25,6 +25,7 @@ import {
   useResolvedMediaAccent,
 } from '../shared/IslandPrimitives';
 import { SyncedLyricsView } from './SyncedLyricsView';
+import { MorningBriefingCard } from '../MorningBriefingCard';
 
 function parseAlarmIdFromActivity(activityId: string): number | null {
   const match = /^(?:host-)?alarm-(\d+)$/.exec(activityId);
@@ -99,6 +100,9 @@ export function LiveTab() {
 
   return (
     <div className="space-y-3">
+      {/* Glanceable Daily Briefing */}
+      <MorningBriefingCard />
+
       {/* Now Playing Card */}
       <div
         className="rounded-2xl border border-white/10 p-3 transition-colors"

@@ -6,6 +6,8 @@ import {
   type AiOverlayMode,
   type AiProviderStatusSnapshot,
   type AiSnipCaptureResult,
+  type AudioOutputDeviceInfo,
+  type BluetoothDevicePayload,
   type BridgeCommandPayloadMap,
   type BridgeCommandType,
   type ClipboardEntry,
@@ -102,7 +104,10 @@ export interface IslandStoreState {
   isPinned: boolean;
   isModalDialogOpen: boolean;
   isCalculatorOpen: boolean;
+  isCommandPaletteOpen: boolean;
   isAiOverlayOpen: boolean;
+  audioOutputs: AudioOutputDeviceInfo[];
+  bluetoothDevices: BluetoothDevicePayload[];
   aiOverlayMode: AiOverlayMode;
   aiOverlayPrefillText: string;
   aiOverlaySnip: AiSnipCaptureResult | null;
@@ -134,6 +139,10 @@ export interface IslandStoreState {
   openCalculator: () => void;
   closeCalculator: () => void;
   toggleCalculator: () => void;
+  openCommandPalette: () => void;
+  closeCommandPalette: () => void;
+  toggleCommandPalette: () => void;
+  setAudioOutputs: (devices: AudioOutputDeviceInfo[]) => void;
   openAiOverlay: (mode?: AiOverlayMode, prefillText?: string, snip?: AiSnipCaptureResult | null) => void;
   closeAiOverlay: () => void;
   toggleAiOverlay: () => void;
@@ -392,6 +401,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
         s.isPinned ||
         s.isModalDialogOpen ||
         s.isCalculatorOpen ||
+        s.isCommandPaletteOpen ||
         s.isAiOverlayOpen ||
         s.agendaScanReview !== null
       ) {
@@ -409,6 +419,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
           latest.isPinned ||
           latest.isModalDialogOpen ||
           latest.isCalculatorOpen ||
+          latest.isCommandPaletteOpen ||
           latest.isAiOverlayOpen ||
           latest.agendaScanReview !== null ||
           latest.isPointerInside
@@ -453,7 +464,10 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       isPinned: false,
       isModalDialogOpen: false,
       isCalculatorOpen: false,
+      isCommandPaletteOpen: false,
       isAiOverlayOpen: false,
+      audioOutputs: [],
+      bluetoothDevices: [],
       aiOverlayMode: 'ai',
       aiOverlayPrefillText: '',
       aiOverlaySnip: null,
@@ -528,8 +542,13 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
         clearHoverTimer();
         clearLeaveTimer();
         const s = get();
-        if (s.isTyping || s.isCalculatorOpen || s.isAiOverlayOpen) {
-          set({ isTyping: false, isCalculatorOpen: false, isAiOverlayOpen: false });
+        if (s.isTyping || s.isCalculatorOpen || s.isCommandPaletteOpen || s.isAiOverlayOpen) {
+          set({
+            isTyping: false,
+            isCalculatorOpen: false,
+            isCommandPaletteOpen: false,
+            isAiOverlayOpen: false,
+          });
         }
         emitFocus(false);
         if (s.isSummonedOverFullscreen) {
@@ -556,10 +575,12 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       },
 
       setActiveTab: (tab) => {
-        const wasOverlayOpen = get().isCalculatorOpen || get().isAiOverlayOpen;
+        const wasOverlayOpen =
+          get().isCalculatorOpen || get().isCommandPaletteOpen || get().isAiOverlayOpen;
         set((s) => ({
           activeTab: resolveEnabledIslandTab(tab, s.settings),
           isCalculatorOpen: false,
+          isCommandPaletteOpen: false,
           isAiOverlayOpen: false,
         }));
         if (wasOverlayOpen && !get().isTyping) {
@@ -620,7 +641,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
           return;
         }
         clearLeaveTimer();
-        set({ isCalculatorOpen: true, isAiOverlayOpen: false });
+        set({ isCalculatorOpen: true, isCommandPaletteOpen: false, isAiOverlayOpen: false });
         emitFocus(true);
       },
 
@@ -629,7 +650,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
           return;
         }
         set({ isCalculatorOpen: false });
-        if (!get().isTyping && !get().isAiOverlayOpen) {
+        if (!get().isTyping && !get().isCommandPaletteOpen && !get().isAiOverlayOpen) {
           emitFocus(false);
         }
         scheduleCollapseIfAllowed();
@@ -642,6 +663,43 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
         } else {
           s.openCalculator();
         }
+      },
+
+      openCommandPalette: () => {
+        const s = get();
+        if (s.mode !== 'expanded') {
+          s.expand();
+        }
+        if (get().mode !== 'expanded') {
+          return;
+        }
+        clearLeaveTimer();
+        set({ isCommandPaletteOpen: true, isCalculatorOpen: false, isAiOverlayOpen: false });
+        emitFocus(true);
+      },
+
+      closeCommandPalette: () => {
+        if (!get().isCommandPaletteOpen) {
+          return;
+        }
+        set({ isCommandPaletteOpen: false });
+        if (!get().isTyping && !get().isCalculatorOpen && !get().isAiOverlayOpen) {
+          emitFocus(false);
+        }
+        scheduleCollapseIfAllowed();
+      },
+
+      toggleCommandPalette: () => {
+        const s = get();
+        if (s.mode === 'expanded' && s.isCommandPaletteOpen) {
+          s.closeCommandPalette();
+        } else {
+          s.openCommandPalette();
+        }
+      },
+
+      setAudioOutputs: (devices) => {
+        set({ audioOutputs: devices });
       },
 
       openAiOverlay: (mode = 'ai', prefillText = '', snip = null) => {
@@ -661,6 +719,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
         set((curr) => ({
           isAiOverlayOpen: true,
           isCalculatorOpen: false,
+          isCommandPaletteOpen: false,
           aiOverlayMode: mode,
           aiOverlayPrefillText: trimmedPrefill,
           aiOverlaySnip: snip ?? curr.aiOverlaySnip,
@@ -674,7 +733,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
           return;
         }
         set({ isAiOverlayOpen: false });
-        if (!get().isTyping && !get().isCalculatorOpen) {
+        if (!get().isTyping && !get().isCalculatorOpen && !get().isCommandPaletteOpen) {
           emitFocus(false);
         }
         scheduleCollapseIfAllowed();
@@ -978,6 +1037,8 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
               get().summonOverFullscreen();
             } else if (command === 'toggleCalculator') {
               get().toggleCalculator();
+            } else if (command === 'toggleCommandPalette') {
+              get().toggleCommandPalette();
             } else if (command === 'toggleAiOverlay') {
               get().toggleAiOverlay();
             } else if (command === 'openAiOverlay') {
@@ -1040,6 +1101,12 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
             break;
           case 'system:audioBrightness':
             applyAudioBrightness(message.payload);
+            break;
+          case 'system:audioOutputs':
+            set({ audioOutputs: message.payload.devices });
+            break;
+          case 'system:bluetooth':
+            set({ bluetoothDevices: message.payload.devices });
             break;
           case 'shelf:dragState': {
             const wasDragging = get().isDraggingOverDesktopTop;

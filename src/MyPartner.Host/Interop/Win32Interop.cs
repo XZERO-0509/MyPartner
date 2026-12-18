@@ -35,6 +35,10 @@ internal static class Win32Interop
 
     internal static readonly nint HWND_TOPMOST = new(-1);
     internal static readonly nint HWND_MESSAGE = new(-3);
+    internal static readonly nint HWND_BROADCAST = new(0xFFFF);
+
+    internal const uint WM_SETTINGCHANGE = 0x001A;
+    internal const uint SMTO_ABORTIFHUNG = 0x0002;
 
     internal const uint SWP_NOSIZE = 0x0001;
     internal const uint SWP_NOMOVE = 0x0002;
@@ -567,6 +571,27 @@ internal static class Win32Interop
 
     [DllImport("user32.dll", ExactSpelling = true)]
     internal static extern int SetWindowRgn(nint hWnd, nint hRgn, [MarshalAs(UnmanagedType.Bool)] bool bRedraw);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool LockWorkStation();
+
+    [DllImport("powrprof.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetSuspendState(
+        [MarshalAs(UnmanagedType.Bool)] bool hibernate,
+        [MarshalAs(UnmanagedType.Bool)] bool forceCritical,
+        [MarshalAs(UnmanagedType.Bool)] bool disableWakeEvent);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    internal static extern nint SendMessageTimeoutW(
+        nint hWnd,
+        uint msg,
+        nuint wParam,
+        string lParam,
+        uint flags,
+        uint timeoutMs,
+        out nuint result);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
     private static extern nint GetWindowLongPtr64(nint hWnd, int nIndex);

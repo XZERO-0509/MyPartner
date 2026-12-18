@@ -565,4 +565,20 @@ public sealed class AudioBrightnessServiceTests
             public void Dispose() => onDispose();
         }
     }
+
+    [Theory]
+    [InlineData("Headphones (Sony WH-1000XM5)", "bluetooth")]
+    [InlineData("AirPods Pro Hands-Free AG Audio", "bluetooth")]
+    [InlineData("HyperX Cloud Headphones", "headphones")]
+    [InlineData("LG ULTRAGEAR (NVIDIA High Definition Audio)", "hdmi")]
+    [InlineData("Speakers (Realtek(R) Audio)", "speaker")]
+    [InlineData(null, "speaker")]
+    public void CoreAudioEndpointClient_ClassifyAudioOutputKind_DistinguishesOutputTypes(
+        string? deviceName,
+        string expectedKind)
+    {
+        Assert.Equal(
+            expectedKind,
+            MyPartner.Host.Interop.CoreAudioEndpointClient.ClassifyAudioOutputKind(deviceName));
+    }
 }

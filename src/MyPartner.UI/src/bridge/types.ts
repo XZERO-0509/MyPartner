@@ -10,6 +10,9 @@ export const ALLOWED_BRIDGE_COMMANDS = [
   'media:control',
   'audio:setVolume',
   'audio:toggleMute',
+  'audio:listOutputs',
+  'audio:setDefaultOutput',
+  'system:quickAction',
   'display:setBrightness',
   'shelf:startDragOut',
   'shelf:openFile',
@@ -321,6 +324,29 @@ export interface SystemPulsePayload {
   isCharging: boolean;
   netUpKbps: number;
   netDownKbps: number;
+}
+
+export interface AudioOutputDeviceInfo {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  kind: 'bluetooth' | 'headphones' | 'hdmi' | 'speaker' | string;
+}
+
+export interface BluetoothDevicePayload {
+  id: string;
+  name: string;
+  isConnected: boolean;
+  batteryPercent?: number | null;
+}
+
+export type QuickSystemActionKind = 'lockPc' | 'sleepPc' | 'toggleDarkMode' | 'openSoundSettings';
+
+export interface QuickSystemActionResult {
+  executed: boolean;
+  action: QuickSystemActionKind | string;
+  message: string;
+  darkModeEnabled?: boolean | null;
 }
 
 export type IslandStyle = 'pill' | 'notch';
@@ -847,6 +873,9 @@ export interface BridgeCommandPayloadMap {
     | { action: 'seek'; positionSec: number };
   'audio:setVolume': { volume: number };
   'audio:toggleMute': Record<string, never>;
+  'audio:listOutputs': Record<string, never>;
+  'audio:setDefaultOutput': { deviceId: string };
+  'system:quickAction': { action: QuickSystemActionKind };
   'display:setBrightness': { brightness: number };
   'shelf:startDragOut': { itemId: number };
   'shelf:openFile': { itemId: number };
@@ -972,6 +1001,9 @@ export interface BridgeCommandResponseMap {
   'media:control': undefined;
   'audio:setVolume': { volume: number };
   'audio:toggleMute': undefined;
+  'audio:listOutputs': { devices: AudioOutputDeviceInfo[] };
+  'audio:setDefaultOutput': { switched: boolean; devices: AudioOutputDeviceInfo[] };
+  'system:quickAction': QuickSystemActionResult;
   'display:setBrightness': { brightness: number; supported?: boolean };
   'shelf:startDragOut': undefined;
   'shelf:openFile': { action: string };
@@ -1046,6 +1078,7 @@ export type IslandHostCommandName =
   | 'toggleCalculator'
   | 'toggleAiOverlay'
   | 'openAiOverlay'
+  | 'toggleCommandPalette'
   | 'pointerLeave'
   | 'hostFocusLost';
 
@@ -1106,6 +1139,8 @@ export type HostPushMessage =
   | { type: 'privacy:state'; payload: PrivacyStatePayload }
   | { type: 'system:pulse'; payload: SystemPulsePayload }
   | { type: 'system:audioBrightness'; payload: SystemAudioBrightnessPayload }
+  | { type: 'system:audioOutputs'; payload: { devices: AudioOutputDeviceInfo[] } }
+  | { type: 'system:bluetooth'; payload: { devices: BluetoothDevicePayload[] } }
   | { type: 'shelf:dragState'; payload: { isDraggingOverDesktopTop: boolean } }
   | { type: 'shelf:updated'; payload: { items: FileShelfItem[] } }
   | { type: 'clipboard:updated'; payload: { items: ClipboardEntry[] } }
