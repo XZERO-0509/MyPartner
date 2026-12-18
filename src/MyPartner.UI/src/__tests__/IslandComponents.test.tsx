@@ -14,7 +14,12 @@ import {
   isSafeImageSrc,
   normalizeAccentColor,
 } from '../utils/colorExtract';
-import { IslandShell, getSpringTransition } from '../components/IslandShell';
+import {
+  IslandShell,
+  NOTCH_EAR_DIP,
+  buildUnifiedNotchPaths,
+  getSpringTransition,
+} from '../components/IslandShell';
 import { CompactView } from '../components/CompactView';
 import { SplitBubble } from '../components/SplitBubble';
 import { TransientToast } from '../components/TransientToast';
@@ -108,7 +113,7 @@ describe('Dynamic Island UI Components', () => {
     const primaryHit = container.querySelector('[data-island-hit="primary"]') as HTMLElement | null;
     expect(primaryHit).toBeTruthy();
     expect(primaryHit?.getAttribute('data-island-style')).toBe('pill');
-    expect(screen.queryByTestId('notch-ear-left')).toBeNull();
+    expect(screen.queryByTestId('notch-unified-svg')).toBeNull();
 
     act(() => {
       islandStore.getState().updateSettings({ style: 'notch', topMarginPx: 14 });
@@ -117,8 +122,7 @@ describe('Dynamic Island UI Components', () => {
 
     const notchHit = container.querySelector('[data-island-hit="primary"]') as HTMLElement | null;
     expect(notchHit?.getAttribute('data-island-style')).toBe('notch');
-    expect(screen.getByTestId('notch-ear-left')).toBeTruthy();
-    expect(screen.getByTestId('notch-ear-right')).toBeTruthy();
+    expect(screen.getByTestId('notch-unified-svg')).toBeTruthy();
 
     act(() => {
       islandStore.getState().setManuallyHidden(true);
@@ -1826,25 +1830,52 @@ describe('Dynamic Island UI Components', () => {
     expect(screen.queryByTestId('hidden-calculator-trigger')).toBeNull();
   });
 
-  it('distinguishes MacBook Notch-style geometry (18px concave ears + camera dot) from Floating Pill', () => {
-    // Pill mode: no ears, no camera dot, data-island-ear="0"
+  it('distinguishes seamless unified MacBook Notch silhouette from Floating Pill', () => {
+    // Pill mode: no unified SVG overlay, no camera dot, data-island-ear="0"
     render(<IslandShell />);
     const primaryPill = document.querySelector('[data-island-hit="primary"]');
     expect(primaryPill?.getAttribute('data-island-style')).toBe('pill');
     expect(primaryPill?.getAttribute('data-island-ear')).toBe('0');
-    expect(screen.queryByTestId('notch-ear-left')).toBeNull();
+    expect(screen.queryByTestId('notch-unified-svg')).toBeNull();
     expect(screen.queryByTestId('notch-camera-dot')).toBeNull();
 
-    // Switch to Notch mode -> 18px concave ears + camera dot + flatTop
+    // Switch to Notch mode -> single unified SVG path + 12px concave ear shoulders + camera dot
     act(() => {
       islandStore.getState().updateSettings({ style: 'notch', idleDisplay: 'minimal', idleShowWeather: false });
     });
     const primaryNotch = document.querySelector('[data-island-hit="primary"]');
     expect(primaryNotch?.getAttribute('data-island-style')).toBe('notch');
-    expect(primaryNotch?.getAttribute('data-island-ear')).toBe('18');
-    expect(screen.getByTestId('notch-ear-left')).toBeTruthy();
-    expect(screen.getByTestId('notch-ear-right')).toBeTruthy();
+    expect(primaryNotch?.getAttribute('data-island-ear')).toBe(String(NOTCH_EAR_DIP));
+    expect(screen.getByTestId('notch-unified-svg')).toBeTruthy();
     expect(screen.getByTestId('notch-camera-dot')).toBeTruthy();
+
+    const paths = buildUnifiedNotchPaths(200, 34, 12, 15);
+    expect(paths.clipPath).toContain('M 0 0');
+    expect(paths.clipPath).toContain('Z');
+    expect(paths.strokePath).not.toContain('Z');
+  });
+
+  it('auto-hides RGB halo when Dynamic Island expands and restores on collapse', () => {
+    render(<IslandShell />);
+    act(() => {
+      islandStore.getState().updateSettings({ rgbHaloMode: 'always' });
+      islandStore.getState().applyHostMessage({
+        type: 'media:playerPresence',
+        payload: { musicAppDetected: true, appName: 'Spotify' },
+      });
+    });
+
+    expect(screen.getByTestId('island-rgb-ring')).toBeTruthy();
+
+    act(() => {
+      islandStore.getState().expand('live');
+    });
+    expect(screen.queryByTestId('island-rgb-ring')).toBeNull();
+
+    act(() => {
+      islandStore.getState().collapse();
+    });
+    expect(screen.getByTestId('island-rgb-ring')).toBeTruthy();
   });
 
   it('controls RGB halo by mode & music player detection, and switches to beat ring with CSS variables while playing', () => {

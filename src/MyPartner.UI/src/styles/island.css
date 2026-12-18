@@ -41,12 +41,7 @@ body,
 
 .island-notch-surface {
   background-color: var(--island-bg);
-  border-left: 1px solid rgba(255, 255, 255, var(--island-rim-alpha));
-  border-right: 1px solid rgba(255, 255, 255, var(--island-rim-alpha));
-  border-bottom: 1px solid rgba(255, 255, 255, var(--island-rim-alpha));
-  border-top: none;
-  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08);
-  transition: border-color 180ms ease;
+  border: none;
 }
 
 @property --island-rgb-angle {
@@ -64,57 +59,108 @@ body,
   }
 }
 
-.island-rgb-ring {
+@keyframes island-rgb-breathe {
+  0%,
+  100% {
+    opacity: 0.78;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.island-rgb-glow {
   position: absolute;
-  inset: 0;
+  inset: -3px;
   pointer-events: none;
-  padding: 1.5px;
+  padding: 8px;
+  filter: blur(6px);
   background: conic-gradient(
     from var(--island-rgb-angle),
-    rgba(125, 211, 252, 0.88) 0deg,
-    rgba(167, 139, 250, 0.88) 72deg,
-    rgba(244, 114, 182, 0.84) 144deg,
-    rgba(251, 146, 60, 0.78) 216deg,
-    rgba(52, 211, 153, 0.84) 288deg,
-    rgba(125, 211, 252, 0.88) 360deg
+    rgba(56, 189, 248, 0.92) 0deg,
+    rgba(167, 139, 250, 0.92) 65deg,
+    rgba(244, 114, 182, 0.90) 130deg,
+    rgba(251, 146, 60, 0.85) 195deg,
+    rgba(52, 211, 153, 0.90) 260deg,
+    rgba(56, 189, 248, 0.92) 360deg
   );
   -webkit-mask: linear-gradient(#ffffff 0 0) content-box, linear-gradient(#ffffff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  animation: island-rgb-spin 7.2s linear infinite;
-  transition: opacity 260ms ease;
+  animation:
+    island-rgb-spin 8.5s linear infinite,
+    island-rgb-breathe 4.4s ease-in-out infinite;
+  transition: opacity 280ms ease;
 }
 
-.island-rgb-ring[data-rgb-intensity='music'] {
-  animation-duration: 5.2s;
+.island-rgb-glow[data-rgb-intensity='music'] {
+  animation-duration: 5.6s, 3.2s;
 }
 
-.island-rgb-ring[data-notch='true'] {
-  padding: 0 1.5px 1.5px 1.5px;
-}
-
-.island-beat-ring {
+.island-rgb-sheen {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  padding: 1.75px;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--island-rgb-angle),
+    rgba(125, 211, 252, 0.7) 0deg,
+    rgba(167, 139, 250, 0.7) 75deg,
+    rgba(244, 114, 182, 0.65) 150deg,
+    rgba(251, 146, 60, 0.6) 220deg,
+    rgba(52, 211, 153, 0.68) 290deg,
+    rgba(125, 211, 252, 0.7) 360deg
+  );
+  -webkit-mask: linear-gradient(#ffffff 0 0) content-box, linear-gradient(#ffffff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: island-rgb-spin 8.5s linear infinite;
+  transition: opacity 280ms ease;
+}
+
+.island-rgb-sheen[data-rgb-intensity='music'] {
+  animation-duration: 5.6s;
+}
+
+.island-beat-glow {
+  position: absolute;
+  inset: -3px;
+  pointer-events: none;
+  padding: 9px;
+  filter: blur(7px);
   background: conic-gradient(
     from var(--island-rgb-angle),
     var(--beat-c1, #38bdf8) 0deg,
-    var(--beat-c2, #a78bfa) 140deg,
+    var(--beat-c2, #a78bfa) 145deg,
     var(--beat-c1, #38bdf8) 280deg,
     var(--beat-c2, #a78bfa) 360deg
   );
-  opacity: calc(0.42 + (var(--island-beat, 0) * 0.58));
+  opacity: calc(0.32 + (var(--island-beat, 0) * 0.62));
   -webkit-mask: linear-gradient(#ffffff 0 0) content-box, linear-gradient(#ffffff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  animation: island-rgb-spin 6.2s linear infinite;
+  animation: island-rgb-spin 6.5s linear infinite;
   transition: opacity 90ms linear;
 }
 
-.island-beat-ring[data-notch='true'] {
-  padding: 0 1.75px 1.75px 1.75px;
+.island-beat-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  padding: 1.25px;
+  background: conic-gradient(
+    from var(--island-rgb-angle),
+    var(--beat-c1, #38bdf8) 0deg,
+    var(--beat-c2, #a78bfa) 145deg,
+    var(--beat-c1, #38bdf8) 280deg,
+    var(--beat-c2, #a78bfa) 360deg
+  );
+  opacity: calc(0.28 + (var(--island-beat, 0) * 0.48));
+  -webkit-mask: linear-gradient(#ffffff 0 0) content-box, linear-gradient(#ffffff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: island-rgb-spin 6.5s linear infinite;
+  transition: opacity 90ms linear;
 }
 
 button:focus-visible,
@@ -245,8 +291,10 @@ input[type='range'].island-slider::-webkit-slider-thumb:hover {
   .lyric-typing-cursor {
     animation: none !important;
   }
-  .island-rgb-ring,
-  .island-beat-ring {
+  .island-rgb-glow,
+  .island-rgb-sheen,
+  .island-beat-glow,
+  .island-beat-sheen {
     animation: none !important;
   }
 }

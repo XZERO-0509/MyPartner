@@ -511,12 +511,18 @@ internal partial class IslandWindow : Window
                 continue;
             }
 
-            int left = Math.Max(0, (int)Math.Floor(rect.X * _currentDpiScale) - padPx);
+            int left = rect.FlatTop
+                ? Math.Max(0, (int)Math.Floor(rect.X * _currentDpiScale))
+                : Math.Max(0, (int)Math.Floor(rect.X * _currentDpiScale) - padPx);
             int top = rect.FlatTop
                 ? Math.Max(0, (int)Math.Floor(rect.Y * _currentDpiScale))
                 : Math.Max(0, (int)Math.Floor(rect.Y * _currentDpiScale) - padPx);
-            int right = (int)Math.Ceiling((rect.X + rect.Width) * _currentDpiScale) + padPx;
-            int bottom = (int)Math.Ceiling((rect.Y + rect.Height) * _currentDpiScale) + padPx;
+            int right = rect.FlatTop
+                ? (int)Math.Ceiling((rect.X + rect.Width) * _currentDpiScale)
+                : (int)Math.Ceiling((rect.X + rect.Width) * _currentDpiScale) + padPx;
+            int bottom = rect.FlatTop
+                ? (int)Math.Ceiling((rect.Y + rect.Height) * _currentDpiScale) + 1
+                : (int)Math.Ceiling((rect.Y + rect.Height) * _currentDpiScale) + padPx;
             if (right <= left || bottom <= top)
             {
                 continue;
@@ -590,19 +596,38 @@ internal partial class IslandWindow : Window
         bool flatTop,
         int earPx)
     {
-        nint part = ellipse > 0
-            ? Win32Interop.CreateRoundRectRgn(left, top, right, bottom, ellipse, ellipse)
-            : Win32Interop.CreateRectRgn(left, top, right, bottom);
-        if (part == 0 || !flatTop)
+        if (!flatTop)
         {
-            return part;
+            return ellipse > 0
+                ? Win32Interop.CreateRoundRectRgn(left, top, right, bottom, ellipse, ellipse)
+                : Win32Interop.CreateRectRgn(left, top, right, bottom);
         }
 
-        // Square off top-left and top-right corners so notch sits flush at y=0.
+        int clampedEar = earPx > 0
+            ? Math.Min(earPx, Math.Max(0, Math.Min((right - left) / 3, bottom - top)))
+            : 0;
+        int bodyLeft = left + clampedEar;
+        int bodyRight = right - clampedEar;
+        if (bodyRight <= bodyLeft)
+        {
+            bodyLeft = left;
+            bodyRight = right;
+            clampedEar = 0;
+        }
+
+        nint part = ellipse > 0
+            ? Win32Interop.CreateRoundRectRgn(bodyLeft, top, bodyRight, bottom + 1, ellipse, ellipse)
+            : Win32Interop.CreateRectRgn(bodyLeft, top, bodyRight, bottom + 1);
+        if (part == 0)
+        {
+            return 0;
+        }
+
+        // Square off top-left and top-right corners of the notch body so it sits flush at y=0.
         if (ellipse > 0)
         {
             int capHeight = Math.Max(1, Math.Min(bottom - top, (ellipse / 2) + 2));
-            nint topCap = Win32Interop.CreateRectRgn(left, top, right, top + capHeight);
+            nint topCap = Win32Interop.CreateRectRgn(bodyLeft, top, bodyRight, top + capHeight);
             if (topCap != 0)
             {
                 _ = Win32Interop.CombineRgn(part, part, topCap, Win32Interop.RGN_OR);
@@ -610,34 +635,30 @@ internal partial class IslandWindow : Window
             }
         }
 
-        if (earPx > 0)
+        if (clampedEar > 0)
         {
-            int earBottom = Math.Min(bottom, top + earPx);
+            int earBottom = Math.Min(bottom, top + clampedEar) + 1;
 
-            // Left concave shoulder ear.
-            if (left > 0)
+            // Left unified concave shoulder ear (carved inside [left, bodyLeft]).
+            nint leftEarBox = Win32Interop.CreateRectRgn(left, top, bodyLeft + 2, earBottom);
+            if (leftEarBox != 0)
             {
-                int earLeft = Math.Max(0, left - earPx);
-                nint earBox = Win32Interop.CreateRectRgn(earLeft, top, left + 2, earBottom);
-                if (earBox != 0)
+                nint cutout = Win32Interop.CreateEllipticRgn(left - clampedEar, top, left + clampedEar, top + (clampedEar * 2));
+                if (cutout != 0)
                 {
-                    nint cutout = Win32Interop.CreateEllipticRgn(left - (earPx * 2), top, left, top + (earPx * 2));
-                    if (cutout != 0)
-                    {
-                        _ = Win32Interop.CombineRgn(earBox, earBox, cutout, Win32Interop.RGN_DIFF);
-                        _ = Win32Interop.DeleteObject(cutout);
-                    }
-
-                    _ = Win32Interop.CombineRgn(part, part, earBox, Win32Interop.RGN_OR);
-                    _ = Win32Interop.DeleteObject(earBox);
+                    _ = Win32Interop.CombineRgn(leftEarBox, leftEarBox, cutout, Win32Interop.RGN_DIFF);
+                    _ = Win32Interop.DeleteObject(cutout);
                 }
+
+                _ = Win32Interop.CombineRgn(part, part, leftEarBox, Win32Interop.RGN_OR);
+                _ = Win32Interop.DeleteObject(leftEarBox);
             }
 
-            // Right concave shoulder ear.
-            nint rightEarBox = Win32Interop.CreateRectRgn(right - 2, top, right + earPx, earBottom);
+            // Right unified concave shoulder ear (carved inside [bodyRight, right]).
+            nint rightEarBox = Win32Interop.CreateRectRgn(bodyRight - 2, top, right, earBottom);
             if (rightEarBox != 0)
             {
-                nint cutout = Win32Interop.CreateEllipticRgn(right, top, right + (earPx * 2), top + (earPx * 2));
+                nint cutout = Win32Interop.CreateEllipticRgn(right - clampedEar, top, right + clampedEar, top + (clampedEar * 2));
                 if (cutout != 0)
                 {
                     _ = Win32Interop.CombineRgn(rightEarBox, rightEarBox, cutout, Win32Interop.RGN_DIFF);

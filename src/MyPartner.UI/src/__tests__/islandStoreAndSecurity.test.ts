@@ -655,8 +655,8 @@ describe('hitRectReporter', () => {
     const el = document.createElement('div');
     el.setAttribute('data-island-hit', 'primary');
     el.setAttribute('data-island-style', 'notch');
-    el.setAttribute('data-island-radius', '16');
-    el.setAttribute('data-island-ear', '18');
+    el.setAttribute('data-island-radius', '15');
+    el.setAttribute('data-island-ear', '12');
     document.body.appendChild(el);
 
     el.getBoundingClientRect = () =>
@@ -683,9 +683,9 @@ describe('hitRectReporter', () => {
           y: 0,
           width: 200,
           height: 34,
-          cornerRadius: 16,
+          cornerRadius: 15,
           flatTop: true,
-          notchEarDip: 18,
+          notchEarDip: 12,
         },
       ],
     });

@@ -210,20 +210,24 @@ public sealed class MediaSessionServiceTests
     }
 
     [Theory]
-    [InlineData("off", true, true, false)]
-    [InlineData("idleAndMusic", true, false, true)]
-    [InlineData("idleAndMusic", false, true, true)]
-    [InlineData("idleAndMusic", false, false, false)]
-    [InlineData("musicOnly", true, false, false)]
-    [InlineData("musicOnly", false, true, true)]
-    [InlineData("always", false, false, true)]
+    [InlineData("off", true, true, false, false)]
+    [InlineData("idleAndMusic", true, false, false, true)]
+    [InlineData("idleAndMusic", false, true, false, true)]
+    [InlineData("idleAndMusic", false, false, false, false)]
+    [InlineData("musicOnly", true, false, false, false)]
+    [InlineData("musicOnly", false, true, false, true)]
+    [InlineData("always", false, false, false, true)]
+    [InlineData("always", true, true, true, false)]
+    [InlineData("idleAndMusic", true, true, true, false)]
+    [InlineData("musicOnly", false, true, true, false)]
     public void IslandAuraWindow_ShouldRenderRgbHalo_MatchesModes(
         string mode,
         bool isIdle,
         bool musicAppDetected,
+        bool isExpanded,
         bool expected)
     {
-        Assert.Equal(expected, IslandAuraWindow.ShouldRenderRgbHalo(mode, isIdle, musicAppDetected));
+        Assert.Equal(expected, IslandAuraWindow.ShouldRenderRgbHalo(mode, isIdle, musicAppDetected, isExpanded));
     }
 
     [Fact]

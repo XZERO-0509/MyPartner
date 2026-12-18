@@ -36,6 +36,7 @@ internal sealed class IslandAuraWindow : Window
 
     private HitRectDip? _primaryRect;
     private bool _isHidden;
+    private bool _isExpanded;
     private bool _isNotch;
     private bool _isIdle = true;
     private bool _isPlaying;
@@ -54,12 +55,8 @@ internal sealed class IslandAuraWindow : Window
     private double _smoothPulse;
     private double _smoothBass;
     private double _rgbPhase;
+    private double _rgbHueDeg = 195.0;
     private long _lastTickMs;
-
-    private static readonly WpfColor IridescentCyan = WpfColor.FromRgb(125, 211, 252);
-    private static readonly WpfColor IridescentViolet = WpfColor.FromRgb(167, 139, 250);
-    private static readonly WpfColor IridescentRose = WpfColor.FromRgb(244, 114, 182);
-    private static readonly WpfColor IridescentMint = WpfColor.FromRgb(52, 211, 153);
 
     public IslandAuraWindow()
     {
@@ -174,7 +171,8 @@ internal sealed class IslandAuraWindow : Window
         }
 
         _primaryRect = primary;
-        bool likelyIdle = primary is not null && primary.Width <= 240 && primary.Height <= 50;
+        _isExpanded = primary is not null && primary.Height >= 110;
+        bool likelyIdle = primary is not null && !_isExpanded && primary.Width <= 240 && primary.Height <= 50;
         _isIdle = likelyIdle && !_isPlaying;
         _isNotch = primary?.FlatTop ?? _isNotch;
         RefreshAnimationLoopState();
@@ -246,14 +244,25 @@ internal sealed class IslandAuraWindow : Window
         _targetPulse = Math.Clamp(double.IsFinite(pulse) ? pulse : 0, 0, 1);
     }
 
-    internal static bool ShouldRenderRgbHalo(string rgbHaloMode, bool isIdle, bool musicAppDetected) =>
-        rgbHaloMode switch
+    internal static bool ShouldRenderRgbHalo(
+        string rgbHaloMode,
+        bool isIdle,
+        bool musicAppDetected,
+        bool isExpanded = false)
+    {
+        if (isExpanded)
+        {
+            return false;
+        }
+
+        return rgbHaloMode switch
         {
             "always" => true,
             "idleAndMusic" => isIdle || musicAppDetected,
             "musicOnly" => musicAppDetected,
             _ => false,
         };
+    }
 
     private bool IsEffectivelyVisible()
     {
@@ -267,7 +276,7 @@ internal sealed class IslandAuraWindow : Window
             return true;
         }
 
-        return ShouldRenderRgbHalo(_rgbHaloMode, _isIdle, _musicAppDetected);
+        return ShouldRenderRgbHalo(_rgbHaloMode, _isIdle, _musicAppDetected, _isExpanded);
     }
 
     private void RefreshAnimationLoopState()
@@ -310,53 +319,57 @@ internal sealed class IslandAuraWindow : Window
         _smoothBass += (_targetBass - _smoothBass) * Math.Clamp(dtSec * 12.0, 0.08, 1.0);
 
         bool beatMode = _isPlaying && _musicBeatAuraEnabled;
-        double spinSpeed = beatMode ? 1.15 : (_musicAppDetected ? 0.95 : 0.62);
+        double spinSpeed = beatMode ? 1.15 : (_musicAppDetected ? 0.92 : 0.62);
         _rgbPhase = (_rgbPhase + dtSec * spinSpeed) % (Math.PI * 2.0);
+        _rgbHueDeg = (_rgbHueDeg + dtSec * (_musicAppDetected ? 48.0 : 34.0)) % 360.0;
 
-        double earPad = _isNotch ? Math.Max(0, rect.NotchEarDip * 0.5) : 0;
+        double earPad = _isNotch ? Math.Max(0, rect.NotchEarDip * 0.4) : 0;
         double cx = rect.X + (rect.Width * 0.5);
-        double cy = rect.Y + (rect.Height * 0.5);
+        double cy = rect.Y + (rect.Height * (_isNotch ? 0.58 : 0.5));
 
         if (beatMode)
         {
-            double spread = 24.0 + (_smoothPulse * 24.0) + (_smoothBass * 10.0);
-            double verticalSpread = 16.0 + (_smoothPulse * 18.0);
+            double scaleBias = _isExpanded ? 0.72 : 1.0;
+            double spread = (24.0 + (_smoothPulse * 24.0) + (_smoothBass * 10.0)) * scaleBias;
+            double verticalSpread = (16.0 + (_smoothPulse * 18.0)) * scaleBias;
             double totalW = rect.Width + (spread * 2.0) + earPad;
             double totalH = rect.Height + (verticalSpread * 2.0);
 
-            double c1Alpha = Math.Clamp(0.24 + (_smoothPulse * 0.42) + (_targetEnergy * 0.12), 0.16, 0.78);
-            double c2Alpha = Math.Clamp(0.20 + (_smoothBass * 0.36) + (_smoothPulse * 0.18), 0.12, 0.68);
+            double c1Alpha = Math.Clamp((0.26 + (_smoothPulse * 0.44) + (_targetEnergy * 0.12)) * (_isExpanded ? 0.85 : 1.0), 0.16, 0.80);
+            double c2Alpha = Math.Clamp((0.22 + (_smoothBass * 0.36) + (_smoothPulse * 0.18)) * (_isExpanded ? 0.85 : 1.0), 0.12, 0.70);
             double driftX = Math.Cos(_rgbPhase) * Math.Min(36.0, rect.Width * 0.22);
 
-            PositionRadialEllipse(_leftLobe, _leftBrush, cx - (rect.Width * 0.22) + driftX, cy, totalW * 0.72, totalH * 1.15, _primaryColor, c1Alpha);
-            PositionRadialEllipse(_rightLobe, _rightBrush, cx + (rect.Width * 0.22) - driftX, cy, totalW * 0.72, totalH * 1.15, _secondaryColor, c2Alpha);
-            PositionRadialEllipse(_centerBloom, _centerBrush, cx, cy, totalW * 0.96, totalH * 1.05, BlendColors(_primaryColor, _secondaryColor, 0.5), c1Alpha * 0.48);
+            PositionRadialEllipse(_leftLobe, _leftBrush, cx - (rect.Width * 0.22) + driftX, cy, totalW * 0.74, totalH * 1.18, _primaryColor, c1Alpha);
+            PositionRadialEllipse(_rightLobe, _rightBrush, cx + (rect.Width * 0.22) - driftX, cy, totalW * 0.74, totalH * 1.18, _secondaryColor, c2Alpha);
+            PositionRadialEllipse(_centerBloom, _centerBrush, cx, cy, totalW * 0.98, totalH * 1.06, BlendColors(_primaryColor, _secondaryColor, 0.5), c1Alpha * 0.52);
         }
         else if (_isPlaying && _ambientGlow)
         {
             double totalW = rect.Width + 40.0 + earPad;
             double totalH = rect.Height + 28.0;
-            PositionRadialEllipse(_leftLobe, _leftBrush, cx - (rect.Width * 0.16), cy, totalW * 0.68, totalH, _primaryColor, 0.24);
-            PositionRadialEllipse(_rightLobe, _rightBrush, cx + (rect.Width * 0.16), cy, totalW * 0.68, totalH, _secondaryColor, 0.18);
-            PositionRadialEllipse(_centerBloom, _centerBrush, cx, cy, totalW * 0.85, totalH * 0.9, _primaryColor, 0.14);
+            PositionRadialEllipse(_leftLobe, _leftBrush, cx - (rect.Width * 0.16), cy, totalW * 0.68, totalH, _primaryColor, 0.26);
+            PositionRadialEllipse(_rightLobe, _rightBrush, cx + (rect.Width * 0.16), cy, totalW * 0.68, totalH, _secondaryColor, 0.20);
+            PositionRadialEllipse(_centerBloom, _centerBrush, cx, cy, totalW * 0.85, totalH * 0.9, _primaryColor, 0.16);
         }
         else
         {
-            // Subtle, elegant iridescent RGB aura orbiting during idle and when a music app is detected.
-            double baseStrength = _musicAppDetected ? 0.27 : 0.14;
-            double spread = _musicAppDetected ? 30.0 : 20.0;
-            double totalW = rect.Width + spread + earPad;
-            double totalH = rect.Height + spread * 0.82;
+            // Soft, luminous diffused RGB glow continuously rotating and fading through colors.
+            double breathe = 0.90 + 0.10 * Math.Sin(_rgbPhase * 1.3);
+            double baseStrength = (_musicAppDetected ? 0.56 : 0.38) * breathe;
+            double spread = _musicAppDetected ? 34.0 : 26.0;
+            double totalW = rect.Width + (spread * 2.0) + earPad;
+            double totalH = rect.Height + (spread * 1.5);
 
-            double orbX = Math.Cos(_rgbPhase) * Math.Max(22.0, rect.Width * 0.28);
-            double orbY = Math.Sin(_rgbPhase) * 3.5;
+            double orbX = Math.Cos(_rgbPhase) * Math.Max(24.0, rect.Width * 0.26);
+            double orbY = Math.Sin(_rgbPhase) * 4.5;
 
-            WpfColor orb1 = BlendColors(IridescentCyan, IridescentMint, 0.5 + 0.5 * Math.Sin(_rgbPhase * 0.5));
-            WpfColor orb2 = BlendColors(IridescentViolet, IridescentRose, 0.5 + 0.5 * Math.Cos(_rgbPhase * 0.5));
+            WpfColor orb1 = HslToRgb(_rgbHueDeg, 0.88, 0.72);
+            WpfColor orb2 = HslToRgb((_rgbHueDeg + 115.0) % 360.0, 0.86, 0.70);
+            WpfColor orb3 = HslToRgb((_rgbHueDeg + 230.0) % 360.0, 0.84, 0.72);
 
-            PositionRadialEllipse(_leftLobe, _leftBrush, cx - orbX, cy + orbY, totalW * 0.62, totalH, orb1, baseStrength);
-            PositionRadialEllipse(_rightLobe, _rightBrush, cx + orbX, cy - orbY, totalW * 0.62, totalH, orb2, baseStrength * 0.92);
-            PositionRadialEllipse(_centerBloom, _centerBrush, cx, cy, totalW * 0.88, totalH * 0.85, IridescentViolet, baseStrength * 0.35);
+            PositionRadialEllipse(_leftLobe, _leftBrush, cx - orbX, cy + orbY, totalW * 0.68, totalH * 1.05, orb1, baseStrength);
+            PositionRadialEllipse(_rightLobe, _rightBrush, cx + orbX, cy - orbY, totalW * 0.68, totalH * 1.05, orb2, baseStrength * 0.95);
+            PositionRadialEllipse(_centerBloom, _centerBrush, cx, cy, totalW * 0.94, totalH * 0.96, orb3, baseStrength * 0.52);
         }
 
         _rootCanvas.Opacity = _targetOpacity;
@@ -372,7 +385,8 @@ internal sealed class IslandAuraWindow : Window
             RadiusY = 0.5,
         };
         brush.GradientStops.Add(new GradientStop(Colors.Transparent, 0.0));
-        brush.GradientStops.Add(new GradientStop(Colors.Transparent, 0.45));
+        brush.GradientStops.Add(new GradientStop(Colors.Transparent, 0.28));
+        brush.GradientStops.Add(new GradientStop(Colors.Transparent, 0.60));
         brush.GradientStops.Add(new GradientStop(Colors.Transparent, 1.0));
         return brush;
     }
@@ -392,14 +406,16 @@ internal sealed class IslandAuraWindow : Window
         ellipse.Width = w;
         ellipse.Height = h;
         Canvas.SetLeft(ellipse, centerX - (w * 0.5));
-        Canvas.SetTop(ellipse, Math.Max(-h * 0.35, centerY - (h * 0.5)));
+        Canvas.SetTop(ellipse, Math.Max(-h * 0.42, centerY - (h * 0.5)));
 
         byte a0 = (byte)Math.Clamp((int)Math.Round(peakAlpha * 255), 0, 255);
-        byte aMid = (byte)Math.Clamp((int)Math.Round(peakAlpha * 110), 0, 255);
+        byte a1 = (byte)Math.Clamp((int)Math.Round(peakAlpha * 158), 0, 255);
+        byte a2 = (byte)Math.Clamp((int)Math.Round(peakAlpha * 51), 0, 255);
 
         brush.GradientStops[0].Color = WpfColor.FromArgb(a0, color.R, color.G, color.B);
-        brush.GradientStops[1].Color = WpfColor.FromArgb(aMid, color.R, color.G, color.B);
-        brush.GradientStops[2].Color = WpfColor.FromArgb(0, color.R, color.G, color.B);
+        brush.GradientStops[1].Color = WpfColor.FromArgb(a1, color.R, color.G, color.B);
+        brush.GradientStops[2].Color = WpfColor.FromArgb(a2, color.R, color.G, color.B);
+        brush.GradientStops[3].Color = WpfColor.FromArgb(0, color.R, color.G, color.B);
     }
 
     private void ApplyBoundsAndZOrder()
@@ -467,9 +483,17 @@ internal sealed class IslandAuraWindow : Window
         }
 
         h = ((h + degrees) % 360 + 360) % 360;
-        double cVal = (1 - Math.Abs(2 * Math.Clamp(l, 0.35, 0.68) - 1)) * Math.Clamp(s, 0.45, 0.92);
-        double x = cVal * (1 - Math.Abs((h / 60.0) % 2 - 1));
-        double m = Math.Clamp(l, 0.35, 0.68) - cVal / 2.0;
+        return HslToRgb(h, Math.Clamp(s, 0.45, 0.92), Math.Clamp(l, 0.35, 0.68));
+    }
+
+    private static WpfColor HslToRgb(double hueDeg, double sat, double light)
+    {
+        double h = ((hueDeg % 360.0) + 360.0) % 360.0;
+        double s = Math.Clamp(sat, 0.0, 1.0);
+        double l = Math.Clamp(light, 0.0, 1.0);
+        double cVal = (1.0 - Math.Abs((2.0 * l) - 1.0)) * s;
+        double x = cVal * (1.0 - Math.Abs(((h / 60.0) % 2.0) - 1.0));
+        double m = l - (cVal / 2.0);
 
         (double rp, double gp, double bp) = h switch
         {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { AnimatePresence, motion, type MotionStyle } from 'framer-motion';
 import type { AnimationFeel } from '../bridge/types';
 import { focusEngineStore } from '../state/focusEngine';
@@ -38,52 +38,51 @@ export function getSpringTransition(feel: AnimationFeel): SpringTransitionConfig
   return SPRING_PRESETS[feel] ?? SPRING_PRESETS.balanced;
 }
 
-const NOTCH_EAR_DIP = 18;
+export const NOTCH_EAR_DIP = 12;
 
-function NotchShoulderEars({
-  rimAlpha,
-  haloColor,
-}: {
-  rimAlpha: number;
-  haloColor?: string;
-}) {
-  const strokeColor = haloColor ?? `rgba(255, 255, 255, ${Math.min(1, rimAlpha + 0.04)})`;
-  return (
-    <>
-      <svg
-        data-testid="notch-ear-left"
-        width="18"
-        height="18"
-        viewBox="0 0 18 18"
-        aria-hidden="true"
-        className="pointer-events-none absolute top-0 -left-[18px]"
-      >
-        <path d="M 0 0 L 18 0 L 18 18 A 18 18 0 0 0 0 0 Z" fill="#000000" />
-        <path
-          d="M 0 0.75 A 17.25 17.25 0 0 1 17.25 18"
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth="1.25"
-        />
-      </svg>
-      <svg
-        data-testid="notch-ear-right"
-        width="18"
-        height="18"
-        viewBox="0 0 18 18"
-        aria-hidden="true"
-        className="pointer-events-none absolute top-0 -right-[18px]"
-      >
-        <path d="M 0 0 L 18 0 A 18 18 0 0 0 0 18 Z" fill="#000000" />
-        <path
-          d="M 18 0.75 A 17.25 17.25 0 0 0 0.75 18"
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth="1.25"
-        />
-      </svg>
-    </>
-  );
+/**
+ * Generates seamless single-piece SVG paths for the MacBook-style Notch silhouette
+ * (concave curved shoulders flowing organically into vertical sides and rounded bottom corners).
+ */
+export function buildUnifiedNotchPaths(
+  width: number,
+  height: number,
+  ear: number,
+  radius: number,
+): { clipPath: string; strokePath: string } {
+  const w = Math.max(40, width);
+  const h = Math.max(20, height);
+  const e = Math.max(0, Math.min(ear, w / 3, h / 2));
+  const r = Math.max(4, Math.min(radius, (w - 2 * e) / 2, Math.max(4, h - e)));
+
+  const clipPath = [
+    `M 0 0`,
+    `C ${(e * 0.58).toFixed(2)} 0 ${e.toFixed(2)} ${(e * 0.42).toFixed(2)} ${e.toFixed(2)} ${e.toFixed(2)}`,
+    `L ${e.toFixed(2)} ${(h - r).toFixed(2)}`,
+    `A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 0 ${(e + r).toFixed(2)} ${h.toFixed(2)}`,
+    `L ${(w - e - r).toFixed(2)} ${h.toFixed(2)}`,
+    `A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 0 ${(w - e).toFixed(2)} ${(h - r).toFixed(2)}`,
+    `L ${(w - e).toFixed(2)} ${e.toFixed(2)}`,
+    `C ${(w - e).toFixed(2)} ${(e * 0.42).toFixed(2)} ${(w - e * 0.58).toFixed(2)} 0 ${w.toFixed(2)} 0`,
+    `Z`,
+  ].join(' ');
+
+  const sh = h - 0.5;
+  const sr = Math.max(3.5, r - 0.5);
+  const sL = e + 0.5;
+  const sR = w - e - 0.5;
+  const strokePath = [
+    `M 0 0.5`,
+    `C ${(e * 0.58).toFixed(2)} 0.5 ${sL.toFixed(2)} ${(e * 0.45).toFixed(2)} ${sL.toFixed(2)} ${e.toFixed(2)}`,
+    `L ${sL.toFixed(2)} ${(sh - sr).toFixed(2)}`,
+    `A ${sr.toFixed(2)} ${sr.toFixed(2)} 0 0 0 ${(sL + sr).toFixed(2)} ${sh.toFixed(2)}`,
+    `L ${(sR - sr).toFixed(2)} ${sh.toFixed(2)}`,
+    `A ${sr.toFixed(2)} ${sr.toFixed(2)} 0 0 0 ${sR.toFixed(2)} ${(sh - sr).toFixed(2)}`,
+    `L ${sR.toFixed(2)} ${e.toFixed(2)}`,
+    `C ${sR.toFixed(2)} ${(e * 0.45).toFixed(2)} ${(w - e * 0.58).toFixed(2)} 0.5 ${w.toFixed(2)} 0.5`,
+  ].join(' ');
+
+  return { clipPath, strokePath };
 }
 
 export function formatIdleTime(date: Date): string {
@@ -112,7 +111,15 @@ export function IslandShell() {
 
   const [clockLabel, setClockLabel] = useState(() => formatIdleTime(new Date()));
   const [isHovered, setIsHovered] = useState(false);
+  const [notchSize, setNotchSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const primaryShellRef = useRef<HTMLDivElement | null>(null);
+  const notchGradRef = useRef<SVGLinearGradientElement | null>(null);
+  const notchStop0Ref = useRef<SVGStopElement | null>(null);
+  const notchStop1Ref = useRef<SVGStopElement | null>(null);
+  const notchStop2Ref = useRef<SVGStopElement | null>(null);
+  const notchStop3Ref = useRef<SVGStopElement | null>(null);
+  const notchGradId = useId();
+  const notchBlurId = useId();
 
   useEffect(() => {
     focusEngineStore.getState().syncIdleSettingsDurations();
@@ -169,10 +176,6 @@ export function IslandShell() {
     return unsub;
   }, []);
 
-  if (mode === 'hidden') {
-    return null;
-  }
-
   const isNotch = settings.style === 'notch';
   const rimAlpha = Math.max(0, Math.min(1, settings.rimIntensity / 100));
   const rimColor = `rgba(255, 255, 255, ${rimAlpha})`;
@@ -180,9 +183,13 @@ export function IslandShell() {
   const topOffset = isNotch ? 0 : Math.max(0, settings.topMarginPx);
   const spring = getSpringTransition(settings.animationFeel);
 
+  const isHidden = mode === 'hidden';
+  const isExpanded = mode === 'expanded';
   const isMediaPlaying = media?.status === 'playing';
   const showBeatAura = isMediaPlaying && settings.musicBeatAuraEnabled;
   const showRgbHalo =
+    !isHidden &&
+    !isExpanded &&
     !showBeatAura &&
     (settings.rgbHaloMode === 'always' ||
       (settings.rgbHaloMode === 'idleAndMusic' && (mode === 'idle' || musicAppDetected)) ||
@@ -191,7 +198,7 @@ export function IslandShell() {
     Boolean(media && media.status !== 'stopped') &&
     (mode === 'compact' || mode === 'split' || mode === 'expanded') &&
     (Boolean(isSafeImageSrc(media?.albumArtDataUrl)) || settings.ambientGlow);
-  const boxShadow = getIslandShadow(accent, settings.ambientGlow, isMediaPlaying);
+  const boxShadow = isNotch ? 'none' : getIslandShadow(accent, settings.ambientGlow, isMediaPlaying);
   const isIdleFaded = mode === 'idle' && settings.idleFadeEnabled && !isHovered;
   const activeOpacity = Math.max(0.2, Math.min(1, settings.activeOpacityPercent / 100));
   const idleOpacity = Math.max(0.05, Math.min(1, settings.idleOpacityPercent / 100));
@@ -202,19 +209,84 @@ export function IslandShell() {
     : activeOpacity;
 
   const cornerRadius =
-    mode === 'expanded' ? (isNotch ? 22 : 28) : isNotch ? 16 : 22;
+    mode === 'expanded' ? (isNotch ? 22 : 28) : isNotch ? 15 : 22;
 
   const borderRadiusCss = isNotch
     ? `0px 0px ${cornerRadius}px ${cornerRadius}px`
     : `${cornerRadius}px`;
 
-  const earHaloColor = showBeatAura
-    ? hexToRgba(accent, 0.65)
-    : showRgbHalo
-      ? musicAppDetected
-        ? 'rgba(167, 139, 250, 0.68)'
-        : 'rgba(125, 211, 252, 0.44)'
-      : undefined;
+  useLayoutEffect(() => {
+    if (isHidden || !isNotch) {
+      return;
+    }
+    const el = primaryShellRef.current;
+    if (!el) {
+      return;
+    }
+    const updateSize = () => {
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      setNotchSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+    };
+    updateSize();
+    if (typeof ResizeObserver !== 'function') {
+      return;
+    }
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isHidden, isNotch, mode, primaryActivity?.id, settings.idleDisplay, settings.idleShowWeather, weather?.temperatureC]);
+
+  useEffect(() => {
+    if (isHidden || !isNotch || (!showRgbHalo && !showBeatAura)) {
+      return;
+    }
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || typeof requestAnimationFrame !== 'function') {
+      return;
+    }
+
+    let rafId = 0;
+    let last = performance.now();
+    let angle = 0;
+    let hue = 195;
+
+    const tick = (now: number) => {
+      const dt = Math.max(0.008, Math.min(0.05, (now - last) / 1000));
+      last = now;
+      const speed = showBeatAura ? 68 : musicAppDetected ? 58 : 38;
+      angle = (angle + dt * speed) % 360;
+      hue = (hue + dt * (musicAppDetected ? 46 : 32)) % 360;
+
+      if (notchGradRef.current) {
+        notchGradRef.current.setAttribute('gradientTransform', `rotate(${angle.toFixed(1)} 0.5 0.5)`);
+      }
+      if (!showBeatAura && notchStop0Ref.current && notchStop1Ref.current && notchStop2Ref.current && notchStop3Ref.current) {
+        notchStop0Ref.current.setAttribute('stop-color', `hsl(${Math.round(hue)}, 92%, 72%)`);
+        notchStop1Ref.current.setAttribute('stop-color', `hsl(${Math.round((hue + 95) % 360)}, 90%, 72%)`);
+        notchStop2Ref.current.setAttribute('stop-color', `hsl(${Math.round((hue + 195) % 360)}, 90%, 72%)`);
+        notchStop3Ref.current.setAttribute('stop-color', `hsl(${Math.round((hue + 285) % 360)}, 92%, 72%)`);
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isHidden, isNotch, showRgbHalo, showBeatAura, musicAppDetected]);
+
+  if (isHidden) {
+    return null;
+  }
+
+  const effectiveNotchW = notchSize.width > 0 ? notchSize.width : isExpanded ? 420 : 196;
+  const effectiveNotchH = notchSize.height > 0 ? notchSize.height : isExpanded ? 320 : 34;
+  const notchPaths = isNotch
+    ? buildUnifiedNotchPaths(effectiveNotchW, effectiveNotchH, NOTCH_EAR_DIP, cornerRadius)
+    : null;
 
   const renderPrimaryBody = () => {
     if (mode === 'expanded') {
@@ -363,13 +435,14 @@ export function IslandShell() {
               }
             }
           }}
-          className={`pointer-events-auto relative transition-opacity duration-200 ease-out ${
+          className={`pointer-events-auto relative overflow-hidden transition-opacity duration-200 ease-out ${
             isNotch ? 'island-notch-surface' : 'island-surface'
           } ${mode !== 'expanded' ? 'cursor-pointer hover:border-white/25' : ''}`}
           style={
             {
-              borderRadius: borderRadiusCss,
-              borderColor: rimColor,
+              borderRadius: isNotch ? undefined : borderRadiusCss,
+              borderColor: isNotch ? undefined : rimColor,
+              clipPath: isNotch && notchSize.width > 0 && notchPaths ? `path('${notchPaths.clipPath}')` : undefined,
               boxShadow,
               backgroundColor: '#000000',
               opacity: targetOpacity,
@@ -378,35 +451,124 @@ export function IslandShell() {
             } as MotionStyle
           }
         >
-          {isNotch && <NotchShoulderEars rimAlpha={rimAlpha} haloColor={earHaloColor} />}
-          {showBeatAura && (
+          {isNotch && notchPaths && (
+            <svg
+              data-testid="notch-unified-svg"
+              viewBox={`0 0 ${effectiveNotchW} ${effectiveNotchH}`}
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full z-20"
+            >
+              <defs>
+                <filter id={notchBlurId} x="-25%" y="-25%" width="150%" height="150%">
+                  <feGaussianBlur stdDeviation="3.4" />
+                </filter>
+                <linearGradient
+                  ref={notchGradRef}
+                  id={notchGradId}
+                  x1="0%"
+                  y1="0%"
+                  x2="100%"
+                  y2="100%"
+                >
+                  <stop ref={notchStop0Ref} offset="0%" stopColor={showBeatAura ? accent : '#38bdf8'} />
+                  <stop ref={notchStop1Ref} offset="35%" stopColor={showBeatAura ? secondaryAccent : '#a78bfa'} />
+                  <stop ref={notchStop2Ref} offset="70%" stopColor={showBeatAura ? accent : '#f472b6'} />
+                  <stop ref={notchStop3Ref} offset="100%" stopColor={showBeatAura ? secondaryAccent : '#34d399'} />
+                </linearGradient>
+              </defs>
+              <path
+                d={notchPaths.strokePath}
+                fill="none"
+                stroke={rimColor}
+                strokeWidth="1"
+              />
+              {showBeatAura && (
+                <g data-testid="island-beat-ring" style={{ opacity: 'calc(0.45 + (var(--island-beat, 0) * 0.55))' }}>
+                  <path
+                    d={notchPaths.strokePath}
+                    fill="none"
+                    stroke={`url(#${notchGradId})`}
+                    strokeWidth="8"
+                    filter={`url(#${notchBlurId})`}
+                    opacity="0.72"
+                  />
+                  <path
+                    d={notchPaths.strokePath}
+                    fill="none"
+                    stroke={`url(#${notchGradId})`}
+                    strokeWidth="1.25"
+                    opacity="0.45"
+                  />
+                </g>
+              )}
+              {showRgbHalo && (
+                <g
+                  data-testid="island-rgb-ring"
+                  data-rgb-intensity={musicAppDetected ? 'music' : 'idle'}
+                >
+                  <path
+                    d={notchPaths.strokePath}
+                    fill="none"
+                    stroke={`url(#${notchGradId})`}
+                    strokeWidth="7.5"
+                    filter={`url(#${notchBlurId})`}
+                    opacity={musicAppDetected ? 0.78 : 0.54}
+                  />
+                  <path
+                    d={notchPaths.strokePath}
+                    fill="none"
+                    stroke={`url(#${notchGradId})`}
+                    strokeWidth="1.1"
+                    opacity={musicAppDetected ? 0.46 : 0.32}
+                  />
+                </g>
+              )}
+            </svg>
+          )}
+          {!isNotch && showBeatAura && (
             <div
               aria-hidden="true"
               data-testid="island-beat-ring"
-              data-notch={isNotch ? 'true' : 'false'}
-              className="island-beat-ring z-20"
+              className="pointer-events-none absolute inset-0 overflow-hidden z-20"
               style={{ borderRadius: borderRadiusCss }}
-            />
+            >
+              <div className="island-beat-glow" style={{ borderRadius: borderRadiusCss }} />
+              <div className="island-beat-sheen" style={{ borderRadius: borderRadiusCss }} />
+            </div>
           )}
-          {showRgbHalo && (
+          {!isNotch && showRgbHalo && (
             <div
               aria-hidden="true"
               data-testid="island-rgb-ring"
-              data-notch={isNotch ? 'true' : 'false'}
               data-rgb-intensity={musicAppDetected ? 'music' : 'idle'}
-              className="island-rgb-ring z-20"
-              style={{
-                borderRadius: borderRadiusCss,
-                opacity: musicAppDetected ? 0.92 : 0.56,
-              }}
-            />
+              className="pointer-events-none absolute inset-0 overflow-hidden z-20"
+              style={{ borderRadius: borderRadiusCss }}
+            >
+              <div
+                className="island-rgb-glow"
+                data-rgb-intensity={musicAppDetected ? 'music' : 'idle'}
+                style={{
+                  borderRadius: borderRadiusCss,
+                  opacity: musicAppDetected ? 0.88 : 0.62,
+                }}
+              />
+              <div
+                className="island-rgb-sheen"
+                data-rgb-intensity={musicAppDetected ? 'music' : 'idle'}
+                style={{
+                  borderRadius: borderRadiusCss,
+                  opacity: musicAppDetected ? 0.44 : 0.28,
+                }}
+              />
+            </div>
           )}
           {hasMediaBackdrop && (
             <div
               aria-hidden="true"
               data-testid="media-dynamic-backdrop"
               className="pointer-events-none absolute inset-0 overflow-hidden"
-              style={{ borderRadius: borderRadiusCss }}
+              style={{ borderRadius: isNotch ? undefined : borderRadiusCss }}
             >
               {isSafeImageSrc(media?.albumArtDataUrl) && (
                 <img
@@ -431,7 +593,16 @@ export function IslandShell() {
               />
             </div>
           )}
-          <div className="relative z-10">{renderPrimaryBody()}</div>
+          <div
+            className="relative z-10"
+            style={
+              isNotch
+                ? { paddingLeft: `${NOTCH_EAR_DIP}px`, paddingRight: `${NOTCH_EAR_DIP}px` }
+                : undefined
+            }
+          >
+            {renderPrimaryBody()}
+          </div>
         </motion.div>
 
         <AnimatePresence>

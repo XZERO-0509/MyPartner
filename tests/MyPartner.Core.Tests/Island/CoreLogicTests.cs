@@ -82,19 +82,26 @@ public sealed class CoreLogicTests : IDisposable
     [Fact]
     public void HitTestGeometry_FlatTopPreservesTopCornersAndRoundsBottomCorners()
     {
-        // Notch [150..350, 0..36] with cornerRadius = 18, FlatTop = true
+        // Unified Notch [150..350, 0..36] with ear = 12 (body X=[162..338]), cornerRadius = 15, FlatTop = true
         var rects = new[]
         {
-            new HitRectDip(150, 0, 200, 36, 18, FlatTop: true, NotchEarDip: 18),
+            new HitRectDip(150, 0, 200, 36, 15, FlatTop: true, NotchEarDip: 12),
         };
 
-        // Top corners stay inside hit box when FlatTop = true
-        Assert.True(HitTestGeometry.IsPointInAnyDipRect(151, 1, 0, 0, 1.0, rects));
-        Assert.True(HitTestGeometry.IsPointInAnyDipRect(349, 1, 0, 0, 1.0, rects));
+        // Main body top corners stay sharp/inside when FlatTop = true
+        Assert.True(HitTestGeometry.IsPointInAnyDipRect(163, 1, 0, 0, 1.0, rects));
+        Assert.True(HitTestGeometry.IsPointInAnyDipRect(337, 1, 0, 0, 1.0, rects));
 
-        // Bottom corners still obey radius 18 (151, 35 is distance ~24 DIP from bottom-left arc center (168, 18))
-        Assert.False(HitTestGeometry.IsPointInAnyDipRect(151, 35, 0, 0, 1.0, rects));
-        Assert.False(HitTestGeometry.IsPointInAnyDipRect(349, 35, 0, 0, 1.0, rects));
+        // Concave shoulder flares: upper-inner region (160, 2) is inside, lower-outer cutout (152, 20) & (151, 11) are click-through
+        Assert.True(HitTestGeometry.IsPointInAnyDipRect(160, 2, 0, 0, 1.0, rects));
+        Assert.True(HitTestGeometry.IsPointInAnyDipRect(340, 2, 0, 0, 1.0, rects));
+        Assert.False(HitTestGeometry.IsPointInAnyDipRect(152, 20, 0, 0, 1.0, rects));
+        Assert.False(HitTestGeometry.IsPointInAnyDipRect(348, 20, 0, 0, 1.0, rects));
+        Assert.False(HitTestGeometry.IsPointInAnyDipRect(151, 11, 0, 0, 1.0, rects));
+
+        // Main body bottom corners still obey radius 15 (163, 35 is outside bottom-left arc center (177, 21))
+        Assert.False(HitTestGeometry.IsPointInAnyDipRect(163, 35, 0, 0, 1.0, rects));
+        Assert.False(HitTestGeometry.IsPointInAnyDipRect(337, 35, 0, 0, 1.0, rects));
     }
 
     [Fact]

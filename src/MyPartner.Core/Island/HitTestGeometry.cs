@@ -84,6 +84,65 @@ public static class HitTestGeometry
             return false;
         }
 
+        if (rect.FlatTop && rect.NotchEarDip > 0)
+        {
+            double ear = Math.Clamp(rect.NotchEarDip, 0.0, Math.Min(rect.Width / 3.0, rect.Height));
+            double bodyLeft = left + ear;
+            double bodyRight = right - ear;
+
+            if (dipX < bodyLeft)
+            {
+                if (dipY > top + ear)
+                {
+                    return false;
+                }
+
+                double edx = dipX - left;
+                double edy = dipY - (top + ear);
+                return (edx * edx) + (edy * edy) >= ear * ear;
+            }
+
+            if (dipX > bodyRight)
+            {
+                if (dipY > top + ear)
+                {
+                    return false;
+                }
+
+                double edx = dipX - right;
+                double edy = dipY - (top + ear);
+                return (edx * edx) + (edy * edy) >= ear * ear;
+            }
+
+            double bodyRadius = double.IsFinite(rect.CornerRadius)
+                ? Math.Clamp(rect.CornerRadius, 0.0, Math.Min(bodyRight - bodyLeft, rect.Height) / 2.0)
+                : 0.0;
+            if (bodyRadius <= 0.0)
+            {
+                return true;
+            }
+
+            double bInnerLeft = bodyLeft + bodyRadius;
+            double bInnerRight = bodyRight - bodyRadius;
+            double bInnerBottom = bottom - bodyRadius;
+
+            if (dipX < bInnerLeft && dipY > bInnerBottom)
+            {
+                double bdx = dipX - bInnerLeft;
+                double bdy = dipY - bInnerBottom;
+                return (bdx * bdx) + (bdy * bdy) <= bodyRadius * bodyRadius;
+            }
+
+            if (dipX > bInnerRight && dipY > bInnerBottom)
+            {
+                double bdx = dipX - bInnerRight;
+                double bdy = dipY - bInnerBottom;
+                return (bdx * bdx) + (bdy * bdy) <= bodyRadius * bodyRadius;
+            }
+
+            return true;
+        }
+
         double radius = double.IsFinite(rect.CornerRadius)
             ? Math.Clamp(rect.CornerRadius, 0.0, Math.Min(rect.Width, rect.Height) / 2.0)
             : 0.0;

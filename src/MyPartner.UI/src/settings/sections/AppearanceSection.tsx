@@ -8,6 +8,7 @@ import type {
   SettingsSnapshot,
 } from '../../bridge/types';
 import { APP_LANGUAGES, t } from '../../i18n/translations';
+import { buildUnifiedNotchPaths } from '../../components/IslandShell';
 import { WeatherConditionIcon } from '../../studio/WeatherWorkspaceView';
 import {
   SectionHeader,
@@ -32,6 +33,12 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
   const previewIdleOpacity = settings.idleFadeEnabled
     ? Math.max(0.05, Math.min(1, settings.idleOpacityPercent / 100))
     : previewActiveOpacity;
+  const previewW = Math.round(
+    (isNotch ? (settings.idleShowWeather ? 196 : 176) : settings.idleShowWeather ? 154 : 130) *
+      (settings.scalePercent / 100),
+  );
+  const previewH = Math.round((isNotch ? 34 : 28) * (settings.scalePercent / 100));
+  const previewNotchPaths = isNotch ? buildUnifiedNotchPaths(previewW, previewH, 12, 14) : null;
 
   return (
     <div className="space-y-4">
@@ -53,55 +60,64 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
         {settings.rgbHaloMode !== 'off' && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 h-14 w-56 rounded-full opacity-55 blur-xl"
+            className="pointer-events-none absolute top-0 h-16 w-64 rounded-full opacity-75 blur-xl"
             style={{
-              marginTop: isNotch ? '-8px' : `${Math.min(18, settings.topMarginPx - 4)}px`,
+              marginTop: isNotch ? '-10px' : `${Math.min(18, settings.topMarginPx - 4)}px`,
               background:
-                'linear-gradient(90deg, rgba(125,211,252,0.45), rgba(167,139,250,0.45), rgba(244,114,182,0.4))',
+                'linear-gradient(90deg, rgba(56,189,248,0.55), rgba(167,139,250,0.55), rgba(244,114,182,0.5))',
             }}
           />
         )}
         <div
-          className="relative z-10 flex items-center justify-center gap-2 px-3 bg-black text-[11px] font-medium text-zinc-200 transition-all duration-200"
+          className="relative z-10 flex items-center justify-center gap-2 bg-black text-[11px] font-medium text-zinc-200 transition-all duration-200 overflow-hidden"
           style={{
             marginTop: isNotch ? 0 : `${Math.min(20, settings.topMarginPx)}px`,
-            width: `${Math.round((isNotch ? (settings.idleShowWeather ? 176 : 156) : settings.idleShowWeather ? 154 : 130) * (settings.scalePercent / 100))}px`,
-            height: `${Math.round((isNotch ? 32 : 28) * (settings.scalePercent / 100))}px`,
-            borderRadius: isNotch ? '0 0 12px 12px' : '9999px',
-            borderWidth: '1px',
-            borderStyle: 'solid',
+            width: `${previewW}px`,
+            height: `${previewH}px`,
+            paddingLeft: isNotch ? '16px' : '12px',
+            paddingRight: isNotch ? '16px' : '12px',
+            borderRadius: isNotch ? undefined : '9999px',
+            clipPath: isNotch && previewNotchPaths ? `path('${previewNotchPaths.clipPath}')` : undefined,
+            borderWidth: isNotch ? 0 : '1px',
+            borderStyle: isNotch ? 'none' : 'solid',
             borderColor:
-              settings.rgbHaloMode !== 'off'
-                ? 'rgba(167, 139, 250, 0.55)'
+              !isNotch && settings.rgbHaloMode !== 'off'
+                ? 'rgba(167, 139, 250, 0.42)'
                 : `rgba(255, 255, 255, ${rimAlpha})`,
-            borderTopWidth: isNotch ? 0 : '1px',
             opacity: previewHovered ? previewActiveOpacity : previewIdleOpacity,
-            boxShadow: settings.ambientGlow
-              ? '0 8px 24px rgba(56, 189, 248, 0.22)'
-              : '0 6px 18px rgba(0, 0, 0, 0.65)',
+            boxShadow: !isNotch && settings.ambientGlow
+              ? '0 8px 24px rgba(56, 189, 248, 0.24)'
+              : isNotch
+                ? 'none'
+                : '0 6px 18px rgba(0, 0, 0, 0.65)',
           }}
         >
-          {isNotch && (
-            <>
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 12 12"
-                aria-hidden="true"
-                className="pointer-events-none absolute top-0 -left-[12px]"
-              >
-                <path d="M 0 0 L 12 0 L 12 12 A 12 12 0 0 0 0 0 Z" fill="#000000" />
-              </svg>
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 12 12"
-                aria-hidden="true"
-                className="pointer-events-none absolute top-0 -right-[12px]"
-              >
-                <path d="M 0 0 L 12 0 A 12 12 0 0 0 0 12 Z" fill="#000000" />
-              </svg>
-            </>
+          {isNotch && previewNotchPaths && (
+            <svg
+              viewBox={`0 0 ${previewW} ${previewH}`}
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+            >
+              <defs>
+                <linearGradient id="settings-preview-rgb" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#38bdf8" />
+                  <stop offset="50%" stopColor="#a78bfa" />
+                  <stop offset="100%" stopColor="#f472b6" />
+                </linearGradient>
+              </defs>
+              <path
+                d={previewNotchPaths.strokePath}
+                fill="none"
+                stroke={
+                  settings.rgbHaloMode !== 'off'
+                    ? 'url(#settings-preview-rgb)'
+                    : `rgba(255, 255, 255, ${rimAlpha})`
+                }
+                strokeWidth={settings.rgbHaloMode !== 'off' ? '2' : '1'}
+                opacity={settings.rgbHaloMode !== 'off' ? 0.65 : 1}
+              />
+            </svg>
           )}
           {settings.idleDisplay === 'minimal' && !settings.idleShowWeather && (
             isNotch ? (
