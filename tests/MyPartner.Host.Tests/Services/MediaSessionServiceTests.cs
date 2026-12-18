@@ -287,6 +287,33 @@ public sealed class MediaSessionServiceTests
     }
 
     [Fact]
+    public void IslandAuraWindow_ComputeRgbHaloMetrics_StaysCompactAtHalfRadius()
+    {
+        var idle = IslandAuraWindow.ComputeRgbHaloMetrics(musicAppDetected: false);
+        var music = IslandAuraWindow.ComputeRgbHaloMetrics(musicAppDetected: true);
+
+        Assert.True(idle.ExpandDip <= 1.2);
+        Assert.True(idle.AmbientExtraDip <= 1.5);
+        Assert.True(idle.GlowBlurRadius <= 9.5);
+        Assert.True(idle.AmbientBlurRadius <= 14.5);
+        Assert.True(idle.SilhouetteStrokeThickness <= 3.5);
+        Assert.True(idle.AmbientStrokeThickness <= 6.5);
+
+        Assert.True(music.ExpandDip <= 1.2);
+        Assert.True(music.AmbientExtraDip <= 1.5);
+        Assert.True(music.GlowBlurRadius <= 9.5);
+        Assert.True(music.AmbientBlurRadius <= 14.5);
+        Assert.True(music.SilhouetteStrokeThickness <= 3.5);
+        Assert.True(music.AmbientStrokeThickness <= 6.5);
+
+        Assert.True(music.ExpandDip > idle.ExpandDip);
+        Assert.True(music.GlowBlurRadius > idle.GlowBlurRadius);
+        Assert.True(music.AmbientBlurRadius > idle.AmbientBlurRadius);
+        Assert.True(music.SilhouetteStrokeThickness > idle.SilhouetteStrokeThickness);
+        Assert.True(music.AmbientStrokeThickness > idle.AmbientStrokeThickness);
+    }
+
+    [Fact]
     public void UpdateSettings_DisablingMediaModuleEmitsStoppedState()
     {
         List<(string Type, object Payload)> pushes = [];

@@ -81,6 +81,7 @@ internal sealed class IslandAuraWindow : Window
     private HitRectDip? _cachedGeomRect;
     private bool _cachedGeomIsNotch;
     private double _cachedGeomExpand = double.NaN;
+    private double _cachedAmbientExtra = 2.5;
     private WpfGeometry? _cachedAmbientGeometry;
     private WpfGeometry? _cachedPrimaryGeometry;
     private WpfGeometry? _cachedOuterClip;
@@ -118,13 +119,13 @@ internal sealed class IslandAuraWindow : Window
 
         _ambientBlur = new BlurEffect
         {
-            Radius = 24,
+            Radius = 12,
             KernelType = KernelType.Gaussian,
             RenderingBias = RenderingBias.Performance,
         };
         _glowBlur = new BlurEffect
         {
-            Radius = 15,
+            Radius = 7.5,
             KernelType = KernelType.Gaussian,
             RenderingBias = RenderingBias.Performance,
         };
@@ -134,7 +135,7 @@ internal sealed class IslandAuraWindow : Window
             IsHitTestVisible = false,
             Fill = null,
             Stroke = _ambientBrush,
-            StrokeThickness = 11.0,
+            StrokeThickness = 5.5,
             StrokeLineJoin = PenLineJoin.Round,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
@@ -146,7 +147,7 @@ internal sealed class IslandAuraWindow : Window
             IsHitTestVisible = false,
             Fill = null,
             Stroke = _silhouetteBrush,
-            StrokeThickness = 5.5,
+            StrokeThickness = 2.8,
             StrokeLineJoin = PenLineJoin.Round,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
@@ -380,6 +381,17 @@ internal sealed class IslandAuraWindow : Window
         };
     }
 
+    internal static (
+        double ExpandDip,
+        double AmbientExtraDip,
+        double GlowBlurRadius,
+        double AmbientBlurRadius,
+        double SilhouetteStrokeThickness,
+        double AmbientStrokeThickness) ComputeRgbHaloMetrics(bool musicAppDetected) =>
+        musicAppDetected
+            ? (1.0, 1.2, 9.0, 14.0, 3.0, 6.0)
+            : (0.7, 1.2, 7.5, 12.0, 2.5, 5.0);
+
     internal static WpfColor SampleGeminiPalette(double phase01)
     {
         double wrapped = phase01 - Math.Floor(phase01);
@@ -546,6 +558,7 @@ internal sealed class IslandAuraWindow : Window
         _gradientRotate.Angle = (_gradientRotate.Angle + dtSec * spinSpeed) % 360.0;
 
         double expandDip;
+        double ambientExtraDip = 2.5;
         if (beatMode)
         {
             double scaleBias = _isExpanded ? 0.65 : 1.0;
@@ -578,11 +591,13 @@ internal sealed class IslandAuraWindow : Window
         {
             // Hollow outer-only Gemini palette aura rotating smoothly when hovered or active.
             double breathe = 0.88 + (0.12 * Math.Sin(_rgbPhase * 1.4));
-            expandDip = _musicAppDetected ? 2.0 : 1.5;
-            _glowBlur.Radius = _musicAppDetected ? 18.0 : 15.0;
-            _ambientBlur.Radius = _musicAppDetected ? 28.0 : 24.0;
-            _silhouetteGlow.StrokeThickness = _musicAppDetected ? 6.0 : 5.0;
-            _ambientHalo.StrokeThickness = _musicAppDetected ? 12.0 : 10.0;
+            var rgb = ComputeRgbHaloMetrics(_musicAppDetected);
+            expandDip = rgb.ExpandDip;
+            ambientExtraDip = rgb.AmbientExtraDip;
+            _glowBlur.Radius = rgb.GlowBlurRadius;
+            _ambientBlur.Radius = rgb.AmbientBlurRadius;
+            _silhouetteGlow.StrokeThickness = rgb.SilhouetteStrokeThickness;
+            _ambientHalo.StrokeThickness = rgb.AmbientStrokeThickness;
 
             WpfColor c0 = SampleGeminiPalette(_geminiCycle);
             WpfColor c1 = SampleGeminiPalette(_geminiCycle + 0.25);
@@ -592,11 +607,11 @@ internal sealed class IslandAuraWindow : Window
             UpdateBrushColors(_ambientBrush, c0, c1, c2, c3);
             UpdateBrushColors(_silhouetteBrush, c0, c1, c2, c3);
 
-            _silhouetteGlow.Opacity = (_musicAppDetected ? 0.82 : 0.64) * breathe;
-            _ambientHalo.Opacity = (_musicAppDetected ? 0.44 : 0.32) * breathe;
+            _silhouetteGlow.Opacity = (_musicAppDetected ? 0.84 : 0.66) * breathe;
+            _ambientHalo.Opacity = (_musicAppDetected ? 0.42 : 0.30) * breathe;
         }
 
-        EnsureGeometries(rect, _isNotch, Math.Round(expandDip, 1));
+        EnsureGeometries(rect, _isNotch, Math.Round(expandDip, 1), Math.Round(ambientExtraDip, 1));
         _rootCanvas.Opacity = _targetOpacity * _visualFade;
     }
 
@@ -619,11 +634,12 @@ internal sealed class IslandAuraWindow : Window
         _rootCanvas.Clip = _cachedOuterClip;
     }
 
-    private void EnsureGeometries(HitRectDip rect, bool isNotch, double expandDip)
+    private void EnsureGeometries(HitRectDip rect, bool isNotch, double expandDip, double ambientExtraDip = 2.5)
     {
         if (_cachedGeomRect == rect &&
             _cachedGeomIsNotch == isNotch &&
             Math.Abs(_cachedGeomExpand - expandDip) < 0.05 &&
+            Math.Abs(_cachedAmbientExtra - ambientExtraDip) < 0.05 &&
             _cachedPrimaryGeometry is not null &&
             _cachedAmbientGeometry is not null)
         {
@@ -633,8 +649,9 @@ internal sealed class IslandAuraWindow : Window
         _cachedGeomRect = rect;
         _cachedGeomIsNotch = isNotch;
         _cachedGeomExpand = expandDip;
+        _cachedAmbientExtra = ambientExtraDip;
         _cachedPrimaryGeometry = BuildSilhouetteGeometry(rect, isNotch, expandDip);
-        _cachedAmbientGeometry = BuildSilhouetteGeometry(rect, isNotch, expandDip + 2.5);
+        _cachedAmbientGeometry = BuildSilhouetteGeometry(rect, isNotch, expandDip + ambientExtraDip);
 
         _silhouetteGlow.Data = _cachedPrimaryGeometry;
         _ambientHalo.Data = _cachedAmbientGeometry;
