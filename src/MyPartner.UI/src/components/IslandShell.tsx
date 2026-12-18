@@ -286,7 +286,14 @@ export function IslandShell() {
     let cycle = 0;
 
     const tick = (now: number) => {
-      const dt = Math.max(0.008, Math.min(0.05, (now - last) / 1000));
+      const minFrameMs = showBeatAura ? 33 : 45;
+      const elapsedMs = now - last;
+      if (elapsedMs < minFrameMs) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
+      const dt = Math.max(0.008, Math.min(0.05, elapsedMs / 1000));
       last = now;
       const speed = showBeatAura ? 68 : musicAppDetected ? 64 : 44;
       angle = (angle + dt * speed) % 360;

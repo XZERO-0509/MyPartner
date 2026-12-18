@@ -126,6 +126,12 @@ internal partial class AiStudioWindow : Window
         }
     }
 
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        _bridgeHost?.SetLowMemoryMode(WindowState == WindowState.Minimized);
+    }
+
     protected override void OnClosed(EventArgs e)
     {
         _bridgeHost?.Dispose();

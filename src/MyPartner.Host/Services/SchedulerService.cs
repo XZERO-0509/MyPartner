@@ -54,6 +54,14 @@ internal sealed class SchedulerService : IAlarmActions, IDisposable
     private IReadOnlyList<HostLiveActivityPayload> _currentActivities = [];
     private string _lastActivitiesSignature = string.Empty;
     private int _evaluationCount;
+    private int _dbQueryCount;
+    private readonly bool _useAdaptiveInterval;
+    private volatile bool _dataDirty = true;
+    private volatile bool _hasActiveCountdown;
+    private DateTimeOffset _lastTimersFetchUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastCalendarFetchUtc = DateTimeOffset.MinValue;
+    private IReadOnlyList<TimerAlarmItem> _cachedTimersAlarms = [];
+    private IReadOnlyList<CalendarEvent> _cachedCalendarEvents = [];
     private Task? _loopTask;
     private bool _started;
     private volatile bool _disposed;
@@ -78,11 +86,13 @@ internal sealed class SchedulerService : IAlarmActions, IDisposable
         _dbGate = dbGate;
         _chimePlayer = chimePlayer ?? SynthesizedChimePlayer.Play;
         _utcNowProvider = utcNowProvider ?? (() => DateTimeOffset.UtcNow);
+        _useAdaptiveInterval = !tickInterval.HasValue;
         _tickInterval = tickInterval ?? TimeSpan.FromSeconds(1);
         _lifeToken = _disposeCts.Token;
     }
 
     internal int EvaluationCount => Volatile.Read(ref _evaluationCount);
+    internal int DbQueryCount => Volatile.Read(ref _dbQueryCount);
 
     public void Start()
     {
@@ -146,6 +156,7 @@ internal sealed class SchedulerService : IAlarmActions, IDisposable
 
     public void TriggerImmediateRefresh()
     {
+        _dataDirty = true;
         if (_disposed || !_started)
         {
             return;
@@ -238,6 +249,7 @@ internal sealed class SchedulerService : IAlarmActions, IDisposable
             _ = _ringingAlarms.Remove(alarmId);
         }
 
+        _dataDirty = true;
         await EvaluateTickAsync(now, cancellationToken).ConfigureAwait(false);
     }
 
@@ -271,10 +283,14 @@ internal sealed class SchedulerService : IAlarmActions, IDisposable
             _ = _ringingAlarms.Remove(alarmId);
         }
 
+        _dataDirty = true;
         await EvaluateTickAsync(now, cancellationToken).ConfigureAwait(false);
     }
 
-    internal async Task EvaluateTickAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
+    internal Task EvaluateTickAsync(DateTimeOffset now, CancellationToken cancellationToken = default) =>
+        EvaluateTickAsync(now, useCachedDb: false, cancellationToken);
+
+    internal async Task EvaluateTickAsync(DateTimeOffset now, bool useCachedDb, CancellationToken cancellationToken = default)
     {
         if (_disposed || cancellationToken.IsCancellationRequested)
         {
@@ -311,13 +327,48 @@ internal sealed class SchedulerService : IAlarmActions, IDisposable
                 isManuallyHidden = _isManuallyHidden;
             }
 
-            IReadOnlyList<TimerAlarmItem> timersAlarms = settings.ModuleTimersAlarmsEnabled
-                ? await RunWithDbGateAsync(() => _productivityRepository.ListTimersAlarmsAsync(effectiveToken), effectiveToken).ConfigureAwait(false)
-                : [];
+            bool refreshTimers = !useCachedDb || _dataDirty || (now - _lastTimersFetchUtc >= TimeSpan.FromSeconds(60));
+            IReadOnlyList<TimerAlarmItem> timersAlarms;
+            if (!settings.ModuleTimersAlarmsEnabled)
+            {
+                timersAlarms = [];
+                _cachedTimersAlarms = [];
+            }
+            else if (refreshTimers)
+            {
+                _ = Interlocked.Increment(ref _dbQueryCount);
+                timersAlarms = await RunWithDbGateAsync(() => _productivityRepository.ListTimersAlarmsAsync(effectiveToken), effectiveToken).ConfigureAwait(false);
+                _cachedTimersAlarms = timersAlarms;
+                _lastTimersFetchUtc = now;
+            }
+            else
+            {
+                timersAlarms = _cachedTimersAlarms;
+            }
 
-            IReadOnlyList<CalendarEvent> calendarEvents = settings.ModuleCalendarEnabled
-                ? await RunWithDbGateAsync(() => _calendarRepository.ListRangeAsync(now.AddMinutes(-5), now.AddHours(3), effectiveToken), effectiveToken).ConfigureAwait(false)
-                : [];
+            bool refreshCalendar = !useCachedDb || _dataDirty || (now - _lastCalendarFetchUtc >= TimeSpan.FromSeconds(60));
+            IReadOnlyList<CalendarEvent> calendarEvents;
+            if (!settings.ModuleCalendarEnabled)
+            {
+                calendarEvents = [];
+                _cachedCalendarEvents = [];
+            }
+            else if (refreshCalendar)
+            {
+                _ = Interlocked.Increment(ref _dbQueryCount);
+                calendarEvents = await RunWithDbGateAsync(() => _calendarRepository.ListRangeAsync(now.AddMinutes(-5), now.AddHours(3), effectiveToken), effectiveToken).ConfigureAwait(false);
+                _cachedCalendarEvents = calendarEvents;
+                _lastCalendarFetchUtc = now;
+            }
+            else
+            {
+                calendarEvents = _cachedCalendarEvents;
+            }
+
+            if (refreshTimers && refreshCalendar)
+            {
+                _dataDirty = false;
+            }
 
             var visibilityContext = new IslandVisibilityContext(
                 IsFullscreen: isFullscreen,
@@ -376,6 +427,19 @@ internal sealed class SchedulerService : IAlarmActions, IDisposable
 
             // 4. Honor ActivityPriorityEngine fullscreen/hidden audio-only decision.
             _ = ActivityPriorityEngine.ResolveSlots(domainActivities, secondaryCycleIndex: 0, visibilityContext);
+
+            bool hasImminentTimer = false;
+            for (int i = 0; i < timersAlarms.Count; i++)
+            {
+                TimerAlarmItem t = timersAlarms[i];
+                if (t.Enabled && t.TargetTime.HasValue && (t.TargetTime.Value - now).TotalSeconds <= 90)
+                {
+                    hasImminentTimer = true;
+                    break;
+                }
+            }
+
+            _hasActiveCountdown = domainActivities.Count > 0 || hasImminentTimer;
 
             bool activitiesChanged;
             string signature = BuildActivitiesSignature(nextPayloads);
@@ -759,6 +823,7 @@ internal sealed class SchedulerService : IAlarmActions, IDisposable
                         existing.RecurrenceJson,
                         enabled: false,
                         cancellationToken).ConfigureAwait(false);
+                    _dataDirty = true;
                 }
             }
         }, cancellationToken).ConfigureAwait(false);
@@ -863,11 +928,14 @@ internal sealed class SchedulerService : IAlarmActions, IDisposable
     {
         try
         {
-            await EvaluateTickAsync(_utcNowProvider(), cancellationToken).ConfigureAwait(false);
+            await EvaluateTickAsync(_utcNowProvider(), useCachedDb: true, cancellationToken).ConfigureAwait(false);
 
             while (!cancellationToken.IsCancellationRequested && !_disposed)
             {
-                bool signaled = await _wakeupSignal.WaitAsync(_tickInterval, cancellationToken).ConfigureAwait(false);
+                TimeSpan wait = _useAdaptiveInterval
+                    ? (_hasActiveCountdown ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(5))
+                    : _tickInterval;
+                bool signaled = await _wakeupSignal.WaitAsync(wait, cancellationToken).ConfigureAwait(false);
                 if (signaled)
                 {
                     while (_wakeupSignal.Wait(0))
@@ -880,7 +948,7 @@ internal sealed class SchedulerService : IAlarmActions, IDisposable
                     break;
                 }
 
-                await EvaluateTickAsync(_utcNowProvider(), cancellationToken).ConfigureAwait(false);
+                await EvaluateTickAsync(_utcNowProvider(), useCachedDb: true, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)

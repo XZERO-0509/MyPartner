@@ -47,6 +47,7 @@ internal sealed class WebViewBridgeHost : IDisposable
     private int _nextTaskId;
     private bool _isDevServer;
     private bool _initialNavigationCompleted;
+    private bool _lowMemoryMode;
     private volatile bool _disposed;
 
     public WebViewBridgeHost(
@@ -114,6 +115,7 @@ internal sealed class WebViewBridgeHost : IDisposable
         }
 
         ConfigureSecuritySettings(_core.Settings);
+        ApplyLowMemoryModeCore();
 
         _core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
         _core.NavigationStarting += OnNavigationStarting;
@@ -126,6 +128,50 @@ internal sealed class WebViewBridgeHost : IDisposable
         _core.NavigationCompleted += OnNavigationCompleted;
 
         _core.Navigate(_entryUri.AbsoluteUri);
+    }
+
+    /// <summary>
+    /// Hints Chromium WebView2 processes to trim idle/background working-set pages without suspending scripts.
+    /// </summary>
+    public void SetLowMemoryMode(bool lowMemory)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _lowMemoryMode = lowMemory;
+        if (_dispatcher.CheckAccess())
+        {
+            ApplyLowMemoryModeCore();
+        }
+        else
+        {
+            _ = _dispatcher.BeginInvoke(ApplyLowMemoryModeCore);
+        }
+    }
+
+    private void ApplyLowMemoryModeCore()
+    {
+        if (_disposed || _core is null)
+        {
+            return;
+        }
+
+        try
+        {
+            CoreWebView2MemoryUsageTargetLevel target = _lowMemoryMode
+                ? CoreWebView2MemoryUsageTargetLevel.Low
+                : CoreWebView2MemoryUsageTargetLevel.Normal;
+            if (_core.MemoryUsageTargetLevel != target)
+            {
+                _core.MemoryUsageTargetLevel = target;
+            }
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Ignore if WebView2 process has already torn down.
+        }
     }
 
     /// <summary>

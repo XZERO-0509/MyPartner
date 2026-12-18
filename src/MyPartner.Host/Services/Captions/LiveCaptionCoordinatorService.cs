@@ -945,6 +945,7 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
         _sessionCts = null;
 
         await _whisperLocal.ReleaseLoadedModelAsync().ConfigureAwait(false);
+        ProcessMemoryTrimmer.ScheduleTrim(delayMs: 400, compactManagedHeap: true);
         Interlocked.Exchange(ref _isTranscribing, 0);
         _lastSentAudioLevel = -1;
 

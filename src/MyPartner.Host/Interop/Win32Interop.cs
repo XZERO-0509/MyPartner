@@ -20,6 +20,7 @@ internal static class Win32Interop
     internal const uint WS_MAXIMIZEBOX = 0x00010000;
 
     internal const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    internal const uint TH32CS_SNAPPROCESS = 0x00000002;
 
     internal const uint WS_EX_TRANSPARENT = 0x00000020;
     internal const uint WS_EX_TOOLWINDOW = 0x00000080;
@@ -168,6 +169,24 @@ internal static class Win32Interop
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct POINT(int X, int Y);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    internal struct PROCESSENTRY32W
+    {
+        public uint dwSize;
+        public uint cntUsage;
+        public uint th32ProcessID;
+        public nuint th32DefaultHeapID;
+        public uint th32ModuleID;
+        public uint cntThreads;
+        public uint th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szExeFile;
+    }
+
+    internal delegate bool EnumWindowsProc(nint hWnd, nint lParam);
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct RECT(int Left, int Top, int Right, int Bottom)
@@ -355,6 +374,34 @@ internal static class Win32Interop
 
     [DllImport("kernel32.dll", ExactSpelling = true)]
     internal static extern uint GetCurrentThreadId();
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    internal static extern nint GetCurrentProcess();
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetProcessWorkingSetSize(nint hProcess, nint dwMinimumWorkingSetSize, nint dwMaximumWorkingSetSize);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    internal static extern nint CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+
+    [DllImport("kernel32.dll", EntryPoint = "Process32FirstW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool Process32FirstW(nint hSnapshot, ref PROCESSENTRY32W lppe);
+
+    [DllImport("kernel32.dll", EntryPoint = "Process32NextW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool Process32NextW(nint hSnapshot, ref PROCESSENTRY32W lppe);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern int GetWindowTextLengthW(nint hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern int GetWindowTextW(nint hWnd, [Out] char[] lpString, int nMaxCount);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     internal static extern nint GetForegroundWindow();

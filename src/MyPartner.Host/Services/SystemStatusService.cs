@@ -46,7 +46,10 @@ internal sealed class SystemStatusService : IDisposable
     private bool _bluetoothInitialEnumerationDone;
     private bool _powerEventsSubscribed;
 
+    private readonly SemaphoreSlim _pulseWakeup = new(0);
     private bool _systemHudEnabled = true;
+    private volatile bool _isIslandExpanded;
+    private volatile bool _needsCompactCpuPulse;
     private bool _started;
     private volatile bool _disposed;
 
@@ -131,6 +134,7 @@ internal sealed class SystemStatusService : IDisposable
     public void UpdateSettings(HostSettingsSnapshot settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        bool wakeup = false;
         lock (_stateLock)
         {
             if (_disposed)
@@ -139,8 +143,60 @@ internal sealed class SystemStatusService : IDisposable
             }
 
             _systemHudEnabled = settings.SystemHudEnabled;
+            bool nextCompactPulse = string.Equals(settings.IdleDisplay, "clockPulse", StringComparison.OrdinalIgnoreCase);
+            if (!_needsCompactCpuPulse && nextCompactPulse)
+            {
+                wakeup = true;
+            }
+
+            _needsCompactCpuPulse = nextCompactPulse;
+        }
+
+        if (wakeup)
+        {
+            SignalPulseLoop();
         }
     }
+
+    public void SetIslandExpanded(bool expanded)
+    {
+        if (_disposed || _isIslandExpanded == expanded)
+        {
+            return;
+        }
+
+        _isIslandExpanded = expanded;
+        if (expanded)
+        {
+            SignalPulseLoop();
+        }
+    }
+
+    private void SignalPulseLoop()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            _ = _pulseWakeup.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private TimeSpan GetPulseInterval() =>
+        _isIslandExpanded
+            ? TimeSpan.FromSeconds(2)
+            : _needsCompactCpuPulse
+                ? TimeSpan.FromSeconds(5)
+                : TimeSpan.FromSeconds(10);
 
     public void PublishCurrentState()
     {
@@ -910,9 +966,21 @@ internal sealed class SystemStatusService : IDisposable
             await Task.Delay(TimeSpan.FromMilliseconds(350), cancellationToken).ConfigureAwait(false);
             EmitPulseAndCheckBattery();
 
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
-            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            while (!cancellationToken.IsCancellationRequested && !_disposed)
             {
+                bool signaled = await _pulseWakeup.WaitAsync(GetPulseInterval(), cancellationToken).ConfigureAwait(false);
+                if (signaled)
+                {
+                    while (_pulseWakeup.Wait(0))
+                    {
+                    }
+                }
+
+                if (cancellationToken.IsCancellationRequested || _disposed)
+                {
+                    break;
+                }
+
                 EmitPulseAndCheckBattery();
             }
         }
@@ -934,11 +1002,11 @@ internal sealed class SystemStatusService : IDisposable
         }
 
         CheckBatteryAndEmitTransient();
-        SystemPulsePayload pulse = SampleSystemPulse();
+        SystemPulsePayload pulse = SampleSystemPulse(includeNetwork: _isIslandExpanded);
         SafePush("system:pulse", pulse);
     }
 
-    private SystemPulsePayload SampleSystemPulse()
+    private SystemPulsePayload SampleSystemPulse(bool includeNetwork = true)
     {
         double cpuPercent = 0.0;
         if (TryReadSystemTimes(out ulong curIdle, out ulong curKernel, out ulong curUser))
@@ -966,28 +1034,39 @@ internal sealed class SystemStatusService : IDisposable
         (double ramUsedGb, double ramTotalGb) = ReadMemoryUsageGb();
         BatterySnapshot battery = ReadCurrentBatterySnapshot();
 
-        (long curRx, long curTx) = ReadTotalNetworkBytes();
-        long nowTimestamp = Stopwatch.GetTimestamp();
         double netUpKbps = 0.0;
         double netDownKbps = 0.0;
 
-        lock (_stateLock)
+        if (includeNetwork)
         {
-            if (_hasNetBaseline)
-            {
-                double elapsedSec = (double)(nowTimestamp - _prevNetTimestamp) / Stopwatch.Frequency;
-                (netUpKbps, netDownKbps) = ComputeNetworkThroughputKbps(
-                    _prevRxBytes,
-                    _prevTxBytes,
-                    curRx,
-                    curTx,
-                    elapsedSec);
-            }
+            (long curRx, long curTx) = ReadTotalNetworkBytes();
+            long nowTimestamp = Stopwatch.GetTimestamp();
 
-            _prevRxBytes = curRx;
-            _prevTxBytes = curTx;
-            _prevNetTimestamp = nowTimestamp;
-            _hasNetBaseline = true;
+            lock (_stateLock)
+            {
+                if (_hasNetBaseline)
+                {
+                    double elapsedSec = (double)(nowTimestamp - _prevNetTimestamp) / Stopwatch.Frequency;
+                    (netUpKbps, netDownKbps) = ComputeNetworkThroughputKbps(
+                        _prevRxBytes,
+                        _prevTxBytes,
+                        curRx,
+                        curTx,
+                        elapsedSec);
+                }
+
+                _prevRxBytes = curRx;
+                _prevTxBytes = curTx;
+                _prevNetTimestamp = nowTimestamp;
+                _hasNetBaseline = true;
+            }
+        }
+        else
+        {
+            lock (_stateLock)
+            {
+                _hasNetBaseline = false;
+            }
         }
 
         var payload = new SystemPulsePayload(
@@ -1223,6 +1302,7 @@ internal sealed class SystemStatusService : IDisposable
 
         if (WaitTaskSafely(_pulseLoopTask))
         {
+            _pulseWakeup.Dispose();
             _disposeCts.Dispose();
         }
     }

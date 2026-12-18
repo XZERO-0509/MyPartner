@@ -19,6 +19,10 @@ namespace MyPartner.Host.Windows;
 /// </summary>
 internal partial class IslandWindow : Window
 {
+    private static readonly TimeSpan ActiveHitTestInterval = TimeSpan.FromMilliseconds(25);
+    private static readonly TimeSpan IdleHitTestInterval = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan HiddenHitTestInterval = TimeSpan.FromMilliseconds(250);
+
     private readonly DispatcherTimer _hitTestTimer;
     private readonly PillDropOverlayWindow _dropOverlay;
     private IReadOnlyList<HitRectDip> _hitRects = [];
@@ -60,7 +64,7 @@ internal partial class IslandWindow : Window
 
         _hitTestTimer = new DispatcherTimer(DispatcherPriority.Input)
         {
-            Interval = TimeSpan.FromMilliseconds(16),
+            Interval = IdleHitTestInterval,
         };
         _hitTestTimer.Tick += (_, _) => UpdateCursorHitTest();
 
@@ -86,6 +90,7 @@ internal partial class IslandWindow : Window
     public event Action<Win32Interop.RECT, double>? MonitorPlacementUpdated;
     public event Action? TopmostRestored;
     public event Action<bool>? PointerHoverChanged;
+    public event Action<bool>? ExpandedStateChanged;
 
     public async Task InitializeBridgeAsync(
         CoreWebView2Environment environment,
@@ -105,8 +110,12 @@ internal partial class IslandWindow : Window
             onInitialLoadCompletedAsync,
             shutdownToken);
 
+        _bridgeHost.SetLowMemoryMode(!_isExpandedCard);
         await _bridgeHost.InitializeAsync(environment);
     }
+
+    public void SetLowMemoryMode(bool lowMemory) =>
+        _bridgeHost?.SetLowMemoryMode(lowMemory);
 
     public void SetShelfModuleEnabled(bool enabled)
     {
@@ -129,7 +138,13 @@ internal partial class IslandWindow : Window
 
     public void UpdateHitRects(IReadOnlyList<HitRectDip> rects)
     {
+        bool hadRects = _hitRects.Count > 0;
         _hitRects = rects ?? [];
+        if (!hadRects && _hitRects.Count > 0 && !_isFullscreenHidden && _hitTestTimer.Interval != ActiveHitTestInterval)
+        {
+            _hitTestTimer.Interval = ActiveHitTestInterval;
+        }
+
         ApplyWindowHitRegion();
         UpdateCursorHitTest();
         HitRectsUpdated?.Invoke(_hitRects);
@@ -138,6 +153,8 @@ internal partial class IslandWindow : Window
         if (expandedNow != _isExpandedCard)
         {
             _isExpandedCard = expandedNow;
+            _bridgeHost?.SetLowMemoryMode(!expandedNow);
+            ExpandedStateChanged?.Invoke(expandedNow);
             if (expandedNow)
             {
                 // Save current foreground app and clear WS_EX_NOACTIVATE (without stealing focus)
@@ -179,6 +196,11 @@ internal partial class IslandWindow : Window
             SetDragOverState(false);
             HideDropOverlay();
             RestoreNoActivate();
+            _bridgeHost?.SetLowMemoryMode(true);
+        }
+        else if (_hitRects.Count > 0 && _hitTestTimer.Interval != ActiveHitTestInterval)
+        {
+            _hitTestTimer.Interval = ActiveHitTestInterval;
         }
 
         ApplyWindowHitRegion();
@@ -410,6 +432,11 @@ internal partial class IslandWindow : Window
         // Preserve capture if user initiated a slider or drag-out gesture inside the pill.
         bool keepInteractiveForInternalDrag = _pointerDownStartedInside && anyButtonDown && !isHidden;
         SetClickThrough(!(isOverPill || keepInteractiveForInternalDrag));
+        UpdateAdaptiveHitTestInterval(
+            isHidden,
+            isOverPill || keepInteractiveForInternalDrag || _lastPointerOverPill || anyButtonDown || _isDraggingOverFiles,
+            cursor,
+            winRect);
 
         if (!anyButtonDown)
         {
@@ -446,6 +473,35 @@ internal partial class IslandWindow : Window
         {
             HideDropOverlay();
             SetDragOverState(false);
+        }
+    }
+
+    private void UpdateAdaptiveHitTestInterval(
+        bool isHidden,
+        bool isActiveInteraction,
+        Win32Interop.POINT cursor,
+        Win32Interop.RECT winRect)
+    {
+        TimeSpan desired;
+        if (isHidden)
+        {
+            desired = HiddenHitTestInterval;
+        }
+        else if (isActiveInteraction ||
+                 (cursor.Y <= winRect.Bottom + 120 &&
+                  cursor.X >= winRect.Left - 80 &&
+                  cursor.X <= winRect.Right + 80))
+        {
+            desired = ActiveHitTestInterval;
+        }
+        else
+        {
+            desired = IdleHitTestInterval;
+        }
+
+        if (_hitTestTimer.Interval != desired)
+        {
+            _hitTestTimer.Interval = desired;
         }
     }
 

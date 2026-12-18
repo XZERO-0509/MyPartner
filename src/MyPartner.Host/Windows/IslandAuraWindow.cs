@@ -511,7 +511,27 @@ internal sealed class IslandAuraWindow : Window
             _rootCanvas.Opacity = 0;
             _ambientHalo.Opacity = 0;
             _silhouetteGlow.Opacity = 0;
+            if (_hwnd != 0 && IsVisible)
+            {
+                // Release the DWM layered surface while aura is suppressed/hidden.
+                Hide();
+            }
+
             return;
+        }
+
+        TimeSpan desiredInterval = _isPlaying
+            ? TimeSpan.FromMilliseconds(33)
+            : TimeSpan.FromMilliseconds(50);
+        if (_renderTimer.Interval != desiredInterval)
+        {
+            _renderTimer.Interval = desiredInterval;
+        }
+
+        if (_hwnd != 0 && !IsVisible)
+        {
+            Show();
+            EnsureBehindIsland(_islandHwnd);
         }
 
         _lastTickMs = Environment.TickCount64;

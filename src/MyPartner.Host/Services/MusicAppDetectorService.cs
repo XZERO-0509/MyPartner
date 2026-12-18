@@ -1,4 +1,5 @@
-using System.Diagnostics;
+using System.Runtime.InteropServices;
+using MyPartner.Host.Interop;
 
 namespace MyPartner.Host.Services;
 
@@ -9,7 +10,7 @@ namespace MyPartner.Host.Services;
 /// </summary>
 internal sealed class MusicAppDetectorService : IDisposable
 {
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(6);
 
     private static readonly HashSet<string> KnownMusicPlayerProcesses = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -53,6 +54,7 @@ internal sealed class MusicAppDetectorService : IDisposable
     private Task? _loopTask;
     private bool _started;
     private bool _disposed;
+    private bool _detectionEnabled = true;
     private bool _hasActiveSmtcSession;
     private string? _smtcAppName;
     private MusicPlayerPresencePayload _latest = new(MusicAppDetected: false, AppName: null);
@@ -94,10 +96,59 @@ internal sealed class MusicAppDetectorService : IDisposable
         }
     }
 
+    public void SetDetectionEnabled(bool enabled)
+    {
+        MusicPlayerPresencePayload? cleared = null;
+        bool shouldRefresh = false;
+
+        lock (_sync)
+        {
+            if (_disposed || _detectionEnabled == enabled)
+            {
+                return;
+            }
+
+            _detectionEnabled = enabled;
+            if (!enabled)
+            {
+                var off = new MusicPlayerPresencePayload(false, null);
+                if (off != _latest)
+                {
+                    _latest = off;
+                    cleared = off;
+                }
+            }
+            else
+            {
+                shouldRefresh = _started && !_hasActiveSmtcSession;
+                if (_hasActiveSmtcSession)
+                {
+                    var smtc = new MusicPlayerPresencePayload(true, _smtcAppName);
+                    if (smtc != _latest)
+                    {
+                        _latest = smtc;
+                        cleared = smtc;
+                    }
+                }
+            }
+        }
+
+        if (cleared is not null)
+        {
+            EmitPresence(cleared);
+        }
+
+        if (shouldRefresh)
+        {
+            RefreshNow();
+        }
+    }
+
     public void SetHasActiveMediaSession(bool active, string? appName = null)
     {
-        bool changed = false;
-        MusicPlayerPresencePayload snapshot;
+        MusicPlayerPresencePayload? toEmit = null;
+        bool shouldRefresh = false;
+
         lock (_sync)
         {
             if (_disposed)
@@ -107,17 +158,41 @@ internal sealed class MusicAppDetectorService : IDisposable
 
             _hasActiveSmtcSession = active;
             _smtcAppName = active ? NormalizeDisplayName(appName) : null;
-            snapshot = EvaluatePresenceLocked(FindRunningMusicPlayerName());
-            if (snapshot != _latest)
+
+            if (active)
             {
-                _latest = snapshot;
-                changed = true;
+                MusicPlayerPresencePayload snapshot = _detectionEnabled
+                    ? new MusicPlayerPresencePayload(true, _smtcAppName)
+                    : new MusicPlayerPresencePayload(false, null);
+                if (snapshot != _latest)
+                {
+                    _latest = snapshot;
+                    toEmit = snapshot;
+                }
+            }
+            else if (!_detectionEnabled)
+            {
+                var off = new MusicPlayerPresencePayload(false, null);
+                if (off != _latest)
+                {
+                    _latest = off;
+                    toEmit = off;
+                }
+            }
+            else
+            {
+                shouldRefresh = true;
             }
         }
 
-        if (changed)
+        if (toEmit is not null)
         {
-            EmitPresence(snapshot);
+            EmitPresence(toEmit);
+        }
+
+        if (shouldRefresh)
+        {
+            RefreshNow();
         }
     }
 
@@ -157,6 +232,51 @@ internal sealed class MusicAppDetectorService : IDisposable
 
     private void RefreshNow()
     {
+        MusicPlayerPresencePayload? earlyEmit = null;
+        lock (_sync)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (!_detectionEnabled)
+            {
+                var off = new MusicPlayerPresencePayload(false, null);
+                if (off != _latest)
+                {
+                    _latest = off;
+                    earlyEmit = off;
+                }
+
+                if (earlyEmit is null)
+                {
+                    return;
+                }
+            }
+            else if (_hasActiveSmtcSession)
+            {
+                // Avoid process/window enumeration whenever an active SMTC session already confirms media presence.
+                var smtc = new MusicPlayerPresencePayload(true, _smtcAppName);
+                if (smtc != _latest)
+                {
+                    _latest = smtc;
+                    earlyEmit = smtc;
+                }
+
+                if (earlyEmit is null)
+                {
+                    return;
+                }
+            }
+        }
+
+        if (earlyEmit is not null)
+        {
+            EmitPresence(earlyEmit);
+            return;
+        }
+
         string? runningApp = FindRunningMusicPlayerName();
         bool changed = false;
         MusicPlayerPresencePayload snapshot;
@@ -168,7 +288,9 @@ internal sealed class MusicAppDetectorService : IDisposable
                 return;
             }
 
-            snapshot = EvaluatePresenceLocked(runningApp);
+            snapshot = _detectionEnabled
+                ? EvaluatePresenceLocked(runningApp)
+                : new MusicPlayerPresencePayload(false, null);
             if (snapshot != _latest)
             {
                 _latest = snapshot;
@@ -232,42 +354,68 @@ internal sealed class MusicAppDetectorService : IDisposable
     {
         try
         {
-            Process[] processes = Process.GetProcesses();
             string? matched = null;
+            nint snapshot = Win32Interop.CreateToolhelp32Snapshot(Win32Interop.TH32CS_SNAPPROCESS, 0);
+            if (snapshot != 0 && snapshot != new nint(-1))
+            {
+                try
+                {
+                    var entry = new Win32Interop.PROCESSENTRY32W
+                    {
+                        dwSize = (uint)Marshal.SizeOf<Win32Interop.PROCESSENTRY32W>(),
+                    };
+
+                    if (Win32Interop.Process32FirstW(snapshot, ref entry))
+                    {
+                        do
+                        {
+                            if (IsKnownMusicPlayerProcess(entry.szExeFile))
+                            {
+                                matched = entry.szExeFile;
+                                break;
+                            }
+                        }
+                        while (Win32Interop.Process32NextW(snapshot, ref entry));
+                    }
+                }
+                finally
+                {
+                    _ = Win32Interop.CloseHandle(snapshot);
+                }
+            }
+
+            if (matched is not null)
+            {
+                return NormalizeDisplayName(matched);
+            }
+
+            char[] titleBuffer = new char[256];
             string? windowMatched = null;
-            try
+            _ = Win32Interop.EnumWindows((hwnd, _) =>
             {
-                for (int i = 0; i < processes.Length; i++)
+                if (!Win32Interop.IsWindowVisible(hwnd))
                 {
-                    Process process = processes[i];
-                    if (matched is null && IsKnownMusicPlayerProcess(process.ProcessName))
-                    {
-                        matched = process.ProcessName;
-                        break;
-                    }
-
-                    if (windowMatched is null && process.MainWindowHandle != 0)
-                    {
-                        try
-                        {
-                            windowMatched = MatchMusicWindowTitle(process.MainWindowTitle);
-                        }
-                        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
-                        {
-                            // Ignore exited or inaccessible processes during window title fallback.
-                        }
-                    }
+                    return true;
                 }
-            }
-            finally
-            {
-                for (int i = 0; i < processes.Length; i++)
+
+                int len = Win32Interop.GetWindowTextLengthW(hwnd);
+                if (len <= 0 || len >= titleBuffer.Length)
                 {
-                    processes[i].Dispose();
+                    return true;
                 }
-            }
 
-            return NormalizeDisplayName(matched) ?? windowMatched;
+                int copied = Win32Interop.GetWindowTextW(hwnd, titleBuffer, titleBuffer.Length);
+                if (copied <= 0)
+                {
+                    return true;
+                }
+
+                string title = new(titleBuffer, 0, Math.Min(copied, titleBuffer.Length - 1));
+                windowMatched = MatchMusicWindowTitle(title);
+                return windowMatched is null;
+            }, 0);
+
+            return windowMatched;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
         {

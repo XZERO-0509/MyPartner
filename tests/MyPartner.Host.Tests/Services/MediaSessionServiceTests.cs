@@ -3,6 +3,7 @@ using System.Text;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using MyPartner.Core.Island;
+using MyPartner.Host.Interop;
 using MyPartner.Host.Services;
 using MyPartner.Host.Windows;
 using Windows.Media.Control;
@@ -250,6 +251,31 @@ public sealed class MediaSessionServiceTests
         string? expected)
     {
         Assert.Equal(expected, MusicAppDetectorService.MatchMusicWindowTitle(windowTitle));
+    }
+
+    [Fact]
+    public void MusicAppDetectorService_SetDetectionEnabledFalse_SuppressesPresenceAndProcessTrimSucceeds()
+    {
+        List<MusicPlayerPresencePayload> emitted = [];
+        using var detector = new MusicAppDetectorService((_, payload) =>
+        {
+            if (payload is MusicPlayerPresencePayload p)
+            {
+                emitted.Add(p);
+            }
+        });
+
+        detector.SetHasActiveMediaSession(true, "Spotify.exe");
+        Assert.Contains(emitted, p => p.MusicAppDetected && p.AppName == "Spotify");
+
+        detector.SetDetectionEnabled(false);
+        Assert.Equal(new MusicPlayerPresencePayload(false, null), emitted[^1]);
+
+        detector.SetHasActiveMediaSession(true, "AppleMusic.exe");
+        Assert.False(emitted[^1].MusicAppDetected);
+
+        Exception? ex = Record.Exception(() => ProcessMemoryTrimmer.TrimWorkingSet(compactManagedHeap: false));
+        Assert.Null(ex);
     }
 
     [Fact]

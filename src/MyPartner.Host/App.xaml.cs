@@ -480,9 +480,25 @@ public partial class App : WpfApplication
         _currentSettings = await _coordinator.ReconcileAndLoadSettingsAsync();
         _targetMonitor = MonitorHelper.SelectTargetMonitor(Volatile.Read(ref _monitors), _currentSettings.TargetMonitorId);
 
+        var webViewOptions = new CoreWebView2EnvironmentOptions(
+            additionalBrowserArguments:
+                "--disable-background-networking " +
+                "--disable-component-update " +
+                "--disable-domain-reliability " +
+                "--disable-sync " +
+                "--disable-default-apps " +
+                "--disable-extensions " +
+                "--disable-breakpad " +
+                "--metrics-recording-only " +
+                "--no-first-run " +
+                "--disk-cache-size=16777216 " +
+                "--media-cache-size=8388608 " +
+                "--renderer-process-limit=2 " +
+                "--js-flags=\"--max-old-space-size=192 --optimize-for-size\"");
         _webViewEnvironment = await CoreWebView2Environment.CreateAsync(
             browserExecutableFolder: null,
-            userDataFolder: storagePaths.WebView2DataDir);
+            userDataFolder: storagePaths.WebView2DataDir,
+            options: webViewOptions);
 
         _islandAuraWindow = new IslandAuraWindow();
         _islandWindow = new IslandWindow();
@@ -504,6 +520,8 @@ public partial class App : WpfApplication
             _islandAuraWindow?.EnsureBehindIsland(_islandWindow?.WindowHandle ?? 0);
         _islandWindow.PointerHoverChanged += hovered =>
             _islandAuraWindow?.SetPointerHovered(hovered);
+        _islandWindow.ExpandedStateChanged += expanded =>
+            _systemStatusService?.SetIslandExpanded(expanded);
 
         _mediaSessionService.MediaStateChanged += payload =>
         {
@@ -619,6 +637,8 @@ public partial class App : WpfApplication
             },
             onFilesDroppedAsync: files => _coordinator.HandleDroppedFilesAsync(files),
             shutdownToken: _shutdownCts.Token);
+
+        ProcessMemoryTrimmer.ScheduleTrim(12000, compactManagedHeap: false, _shutdownCts.Token);
     }
 
     private void HandleSetHitRects(IReadOnlyList<HitRectDip> rects)
@@ -661,6 +681,7 @@ public partial class App : WpfApplication
         {
             _settingsWindow = null;
             UpdateExcludedHandles();
+            ProcessMemoryTrimmer.ScheduleTrim(1200, compactManagedHeap: false, _shutdownCts.Token);
         };
 
         _settingsWindow = settingsWindow;
@@ -723,6 +744,7 @@ public partial class App : WpfApplication
         {
             _aiStudioWindow = null;
             UpdateExcludedHandles();
+            ProcessMemoryTrimmer.ScheduleTrim(1200, compactManagedHeap: false, _shutdownCts.Token);
         };
 
         _aiStudioWindow = studioWindow;
@@ -796,6 +818,7 @@ public partial class App : WpfApplication
 
         _mediaSessionService?.UpdateSettings(settings);
         _audioBeatAnalyzerService?.UpdateSettings(settings);
+        _musicAppDetectorService?.SetDetectionEnabled(!string.Equals(settings.RgbHaloMode, "off", StringComparison.OrdinalIgnoreCase));
         _lyricsService?.UpdateSettings(settings);
         _audioBrightnessService?.UpdateSettings(settings);
         _audioBrightnessService?.SetTargetMonitorHandle(_targetMonitor?.Handle ?? nint.Zero);

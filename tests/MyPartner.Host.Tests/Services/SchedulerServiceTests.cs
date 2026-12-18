@@ -357,4 +357,28 @@ public sealed class SchedulerServiceTests : IAsyncLifetime
         Assert.Equal(DayOfWeek.Monday, weeklyNext.Value.LocalDateTime.DayOfWeek);
         Assert.True((weeklyNext.Value - now) <= TimeSpan.FromDays(8));
     }
+
+    [Fact]
+    public async Task CachedTicks_SkipRedundantDbQueriesUntilTriggeredDirty()
+    {
+        DateTimeOffset now = new(2026, 12, 3, 14, 0, 0, TimeSpan.Zero);
+        using var scheduler = new SchedulerService(
+            _productivityRepo,
+            _calendarRepo,
+            (_, _) => { },
+            chimePlayer: _ => { },
+            utcNowProvider: () => now);
+
+        await scheduler.EvaluateTickAsync(now, useCachedDb: true);
+        int queriesAfterFirst = scheduler.DbQueryCount;
+        Assert.True(queriesAfterFirst >= 2);
+
+        await scheduler.EvaluateTickAsync(now.AddSeconds(5), useCachedDb: true);
+        await scheduler.EvaluateTickAsync(now.AddSeconds(10), useCachedDb: true);
+        Assert.Equal(queriesAfterFirst, scheduler.DbQueryCount);
+
+        scheduler.TriggerImmediateRefresh();
+        await scheduler.EvaluateTickAsync(now.AddSeconds(15), useCachedDb: true);
+        Assert.True(scheduler.DbQueryCount > queriesAfterFirst);
+    }
 }

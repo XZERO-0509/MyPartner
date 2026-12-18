@@ -67,7 +67,7 @@ internal sealed class FullscreenDetector : IDisposable
     {
         _timer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(500),
+            Interval = TimeSpan.FromMilliseconds(1000),
         };
         _timer.Tick += (_, _) => Poll();
     }

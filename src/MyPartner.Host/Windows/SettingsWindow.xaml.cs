@@ -53,6 +53,12 @@ internal partial class SettingsWindow : Window
         _ = Win32Interop.DwmSetWindowAttribute(WindowHandle, DwmwaUseImmersiveDarkMode, ref darkMode, sizeof(int));
     }
 
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        _bridgeHost?.SetLowMemoryMode(WindowState == WindowState.Minimized);
+    }
+
     protected override void OnClosed(EventArgs e)
     {
         _bridgeHost?.Dispose();
