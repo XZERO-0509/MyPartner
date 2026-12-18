@@ -15,7 +15,10 @@ public sealed record CaptionOverlayStyle(
     bool ShowLanguageBadge = true,
     bool ShowTranslation = true,
     string FontFamily = "Plus Jakarta Sans",
-    int TextShadowIntensity = 85)
+    int TextShadowIntensity = 85,
+    string DisplayMode = "sentence",
+    int WordsPerChunk = 3,
+    int AutoHideAfterSec = 10)
 {
     private static readonly Regex HexColorPattern = new("^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
 
@@ -50,6 +53,10 @@ public sealed record CaptionOverlayStyle(
                 ? FontFamily.Trim()[..64]
                 : FontFamily.Trim();
 
+        string normalizedDisplay = string.Equals(DisplayMode?.Trim(), "words", StringComparison.OrdinalIgnoreCase)
+            ? "words"
+            : "sentence";
+
         return new CaptionOverlayStyle(
             Theme: normalizedTheme,
             FontSizePx: Math.Clamp(FontSizePx, 24, 64),
@@ -63,7 +70,10 @@ public sealed record CaptionOverlayStyle(
             ShowLanguageBadge: ShowLanguageBadge,
             ShowTranslation: ShowTranslation,
             FontFamily: normalizedFont,
-            TextShadowIntensity: Math.Clamp(TextShadowIntensity, 0, 100));
+            TextShadowIntensity: Math.Clamp(TextShadowIntensity, 0, 100),
+            DisplayMode: normalizedDisplay,
+            WordsPerChunk: Math.Clamp(WordsPerChunk, 1, 12),
+            AutoHideAfterSec: Math.Clamp(AutoHideAfterSec, 3, 30));
     }
 
     private static string SanitizeHexColor(string? value, string fallback)
@@ -89,7 +99,7 @@ public sealed record CaptionConfig(
     string CustomVocabularyPrompt = "",
     double SilenceThresholdDb = -42.0,
     int ChunkPauseMs = 650,
-    double MaxSegmentSeconds = 5.5,
+    double MaxSegmentSeconds = 8.0,
     int OverlayPort = 18765,
     CaptionOverlayStyle? Style = null)
 {
@@ -152,8 +162,8 @@ public sealed record CaptionConfig(
             TargetLanguage: targetLang,
             CustomVocabularyPrompt: prompt,
             SilenceThresholdDb: Math.Clamp(double.IsFinite(SilenceThresholdDb) ? SilenceThresholdDb : -42.0, -65.0, -15.0),
-            ChunkPauseMs: Math.Clamp(ChunkPauseMs, 250, 2000),
-            MaxSegmentSeconds: Math.Clamp(double.IsFinite(MaxSegmentSeconds) ? MaxSegmentSeconds : 5.5, 2.0, 12.0),
+            ChunkPauseMs: Math.Clamp(ChunkPauseMs, 300, 5000),
+            MaxSegmentSeconds: Math.Clamp(double.IsFinite(MaxSegmentSeconds) ? MaxSegmentSeconds : 8.0, 3.0, 20.0),
             OverlayPort: port,
             Style: (Style ?? CaptionOverlayStyle.Default).Normalize());
     }

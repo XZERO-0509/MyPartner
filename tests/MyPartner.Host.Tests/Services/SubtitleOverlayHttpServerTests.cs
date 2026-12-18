@@ -27,10 +27,18 @@ public sealed class SubtitleOverlayHttpServerTests
         Assert.Contains("background: transparent !important;", html);
         Assert.Contains("EventSource('/events')", html);
         Assert.Contains("karaokeSweep", html);
+        Assert.Contains("splitWordGroups", html);
 
         // 2. Push style & test line, verify /state JSON
         server.UpdateRuntimeState(
-            CaptionOverlayStyle.Default with { Theme = "karaoke", FontSizePx = 44 },
+            CaptionOverlayStyle.Default with
+            {
+                Theme = "karaoke",
+                FontSizePx = 44,
+                DisplayMode = "words",
+                WordsPerChunk = 2,
+                AutoHideAfterSec = 5,
+            },
             isRunning: true,
             detectedLanguage: "id");
         server.PushCaptionLine(new CaptionLineEntry(
@@ -47,6 +55,9 @@ public sealed class SubtitleOverlayHttpServerTests
         string stateJson = await http.GetStringAsync($"{baseUrl}/state");
         Assert.Contains("\"theme\":\"karaoke\"", stateJson);
         Assert.Contains("\"fontSizePx\":44", stateJson);
+        Assert.Contains("\"displayMode\":\"words\"", stateJson);
+        Assert.Contains("\"wordsPerChunk\":2", stateJson);
+        Assert.Contains("\"autoHideAfterSec\":5", stateJson);
         Assert.Contains("Halo semua dari MyPartner", stateJson);
         Assert.Contains("Hello everyone from MyPartner", stateJson);
 

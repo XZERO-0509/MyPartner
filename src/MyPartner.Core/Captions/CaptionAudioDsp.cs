@@ -215,7 +215,6 @@ public sealed class SpeechUtteranceChunker
 {
     private const int PreRollCapacity = 4800; // 300 ms @ 16 kHz
     private const int MinSpeechSamples = 4000; // 250 ms
-    private const int InterimEmitIntervalSamples = 25600; // ~1.6 s
 
     private readonly float[] _preRoll = new float[PreRollCapacity];
     private int _preRollWriteIdx;
@@ -230,21 +229,28 @@ public sealed class SpeechUtteranceChunker
 
     private double _silenceThresholdDb = -42.0;
     private int _chunkPauseMs = 650;
-    private double _maxSegmentSeconds = 5.5;
+    private double _maxSegmentSeconds = 8.0;
+    private int _interimEmitIntervalSamples = 24000;
 
     public SpeechUtteranceChunker(
         double silenceThresholdDb = -42.0,
         int chunkPauseMs = 650,
-        double maxSegmentSeconds = 5.5)
+        double maxSegmentSeconds = 8.0,
+        bool fastInterimMode = false)
     {
-        Configure(silenceThresholdDb, chunkPauseMs, maxSegmentSeconds);
+        Configure(silenceThresholdDb, chunkPauseMs, maxSegmentSeconds, fastInterimMode);
     }
 
-    public void Configure(double silenceThresholdDb, int chunkPauseMs, double maxSegmentSeconds)
+    public void Configure(
+        double silenceThresholdDb,
+        int chunkPauseMs,
+        double maxSegmentSeconds,
+        bool fastInterimMode = false)
     {
         _silenceThresholdDb = Math.Clamp(silenceThresholdDb, -65.0, -15.0);
-        _chunkPauseMs = Math.Clamp(chunkPauseMs, 250, 2000);
-        _maxSegmentSeconds = Math.Clamp(maxSegmentSeconds, 2.0, 12.0);
+        _chunkPauseMs = Math.Clamp(chunkPauseMs, 300, 5000);
+        _maxSegmentSeconds = Math.Clamp(maxSegmentSeconds, 3.0, 20.0);
+        _interimEmitIntervalSamples = fastInterimMode ? 14400 : 24000;
     }
 
     public void Reset()
@@ -328,13 +334,16 @@ public sealed class SpeechUtteranceChunker
         }
 
         int pauseSampleTarget = (_chunkPauseMs * CaptionAudioDsp.TargetSampleRate) / 1000;
-        int maxSampleTarget = (int)(_maxSegmentSeconds * CaptionAudioDsp.TargetSampleRate);
+        int maxSampleTarget = Math.Max(
+            (int)(_maxSegmentSeconds * CaptionAudioDsp.TargetSampleRate),
+            pauseSampleTarget + (int)(2.5 * CaptionAudioDsp.TargetSampleRate));
 
         if (_silenceSamples >= pauseSampleTarget)
         {
-            if (_utterance.Count >= MinSpeechSamples)
+            if (_utterance.Count - _silenceSamples >= MinSpeechSamples)
             {
-                emitted.Add(BuildFinalChunkAndReset());
+                int trimSilence = Math.Max(0, _silenceSamples - 2400);
+                emitted.Add(BuildFinalChunkAndReset(trimSilence));
             }
             else
             {
@@ -346,12 +355,12 @@ public sealed class SpeechUtteranceChunker
 
         if (_utterance.Count >= maxSampleTarget)
         {
-            emitted.Add(BuildFinalChunkAndReset());
+            emitted.Add(BuildFinalChunkAndReset(0));
             return;
         }
 
         if (emitInterims &&
-            _samplesSinceLastInterim >= InterimEmitIntervalSamples &&
+            _samplesSinceLastInterim >= _interimEmitIntervalSamples &&
             _utterance.Count >= CaptionAudioDsp.TargetSampleRate)
         {
             _samplesSinceLastInterim = 0;
@@ -402,10 +411,12 @@ public sealed class SpeechUtteranceChunker
         _utteranceEnergySum += frameRms * frameRms * frame.Length;
     }
 
-    private CaptionAudioChunk BuildFinalChunkAndReset()
+    private CaptionAudioChunk BuildFinalChunkAndReset(int trimTrailingSilenceSamples = 0)
     {
-        float[] samples = [.. _utterance];
-        double avgRms = samples.Length > 0 ? Math.Sqrt(_utteranceEnergySum / samples.Length) : 0;
+        int takeCount = Math.Max(MinSpeechSamples, _utterance.Count - Math.Max(0, trimTrailingSilenceSamples));
+        takeCount = Math.Min(takeCount, _utterance.Count);
+        float[] samples = _utterance.GetRange(0, takeCount).ToArray();
+        double avgRms = samples.Length > 0 ? Math.Sqrt(_utteranceEnergySum / Math.Max(1, _utterance.Count)) : 0;
         Reset();
         return new CaptionAudioChunk(samples, avgRms, IsInterim: false);
     }

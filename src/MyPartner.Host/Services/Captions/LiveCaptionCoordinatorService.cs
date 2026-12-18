@@ -122,7 +122,8 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
                 _state = "starting";
                 _statusMessage = null;
                 _activeUtteranceLineId = null;
-                _chunker.Configure(cfg.SilenceThresholdDb, cfg.ChunkPauseMs, cfg.MaxSegmentSeconds);
+                bool fastInterim = string.Equals(cfg.Style?.DisplayMode, "words", StringComparison.OrdinalIgnoreCase);
+                _chunker.Configure(cfg.SilenceThresholdDb, cfg.ChunkPauseMs, cfg.MaxSegmentSeconds, fastInterim);
                 _chunker.Reset();
             }
 
@@ -168,6 +169,7 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
                     _deepgramApiKey,
                     cfg.LanguageMode,
                     cfg.CustomVocabularyPrompt,
+                    cfg.ChunkPauseMs,
                     OnDeepgramTranscriptReceived,
                     OnCaptureError,
                     sessionCts.Token).ConfigureAwait(false);
@@ -245,7 +247,8 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
             previous = _config;
             _config = normalized;
             wasRunning = _isRunning;
-            _chunker.Configure(normalized.SilenceThresholdDb, normalized.ChunkPauseMs, normalized.MaxSegmentSeconds);
+            bool fastInterim = string.Equals(normalized.Style?.DisplayMode, "words", StringComparison.OrdinalIgnoreCase);
+            _chunker.Configure(normalized.SilenceThresholdDb, normalized.ChunkPauseMs, normalized.MaxSegmentSeconds, fastInterim);
         }
 
         await SaveConfigAsync(normalized, cancellationToken).ConfigureAwait(false);
@@ -258,7 +261,8 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
              previous.InputDeviceId != normalized.InputDeviceId ||
              (normalized.Engine == "deepgramCloud" &&
               (previous.LanguageMode != normalized.LanguageMode ||
-               previous.CustomVocabularyPrompt != normalized.CustomVocabularyPrompt))))
+               previous.CustomVocabularyPrompt != normalized.CustomVocabularyPrompt ||
+               previous.ChunkPauseMs != normalized.ChunkPauseMs))))
         {
             await StopAsync(cancellationToken).ConfigureAwait(false);
             return await StartAsync(cancellationToken).ConfigureAwait(false);

@@ -666,11 +666,36 @@ internal sealed class SubtitleOverlayHttpServer : IDisposable
         showLanguageBadge: true,
         showTranslation: true,
         fontFamily: 'Plus Jakarta Sans',
-        textShadowIntensity: 85
+        textShadowIntensity: 85,
+        displayMode: 'sentence',
+        wordsPerChunk: 3,
+        autoHideAfterSec: 10
       };
 
       let lines = [];
       let idleTimer = null;
+      let wordPaceTimer = null;
+      let wordStepMap = Object.create(null);
+
+      function splitWordGroups(text, count) {
+        const clean = String(text || '').trim().replace(/\s+/g, ' ');
+        if (!clean) return [''];
+        const size = Math.max(1, Math.min(12, count || 3));
+        const words = clean.split(' ');
+        if (words.length === 1 && words[0].length > size * 2 && !/[A-Za-z]/.test(words[0])) {
+          const step = Math.max(2, size * 2);
+          const out = [];
+          for (let i = 0; i < words[0].length; i += step) {
+            out.push(words[0].slice(i, i + step));
+          }
+          return out;
+        }
+        const groups = [];
+        for (let i = 0; i < words.length; i += size) {
+          groups.push(words.slice(i, i + size).join(' '));
+        }
+        return groups;
+      }
 
       function applyStyle(style) {
         if (!style) return;
@@ -688,7 +713,9 @@ internal sealed class SubtitleOverlayHttpServer : IDisposable
         stage.classList.add('pos-' + (currentStyle.verticalPosition || 'bottom'));
         stage.classList.add('align-' + (currentStyle.textAlign || 'center'));
         stage.classList.add('theme-' + (currentStyle.theme || 'spotify'));
+        restartWordPacing();
         render();
+        scheduleAutoFade();
       }
 
       function scheduleAutoFade() {
@@ -698,9 +725,39 @@ internal sealed class SubtitleOverlayHttpServer : IDisposable
           return;
         }
         stage.classList.remove('idle-hidden');
+        const fadeMs = Math.max(3, Math.min(30, currentStyle.autoHideAfterSec || 10)) * 1000;
         idleTimer = setTimeout(function () {
           stage.classList.add('idle-hidden');
-        }, 14000);
+        }, fadeMs);
+      }
+
+      function restartWordPacing() {
+        if (wordPaceTimer) {
+          clearInterval(wordPaceTimer);
+          wordPaceTimer = null;
+        }
+        if (currentStyle.displayMode !== 'words' || lines.length === 0) {
+          return;
+        }
+        const active = lines[lines.length - 1];
+        if (!active) return;
+        const groups = splitWordGroups(active.originalText, currentStyle.wordsPerChunk);
+        if (groups.length <= 1) {
+          wordStepMap[active.id] = 0;
+          return;
+        }
+        const curStep = wordStepMap[active.id] ?? 0;
+        if (curStep >= groups.length - 1) return;
+        const intervalMs = Math.max(260, Math.min(850, Math.round((active.durationMs || 2200) / groups.length)));
+        wordPaceTimer = setInterval(function () {
+          const next = (wordStepMap[active.id] ?? 0) + 1;
+          wordStepMap[active.id] = Math.min(groups.length - 1, next);
+          render();
+          if (next >= groups.length - 1) {
+            clearInterval(wordPaceTimer);
+            wordPaceTimer = null;
+          }
+        }, intervalMs);
       }
 
       function upsertLine(entry) {
@@ -710,8 +767,10 @@ internal sealed class SubtitleOverlayHttpServer : IDisposable
           lines[idx] = entry;
         } else {
           lines.push(entry);
+          wordStepMap[entry.id] = 0;
           if (lines.length > 12) lines = lines.slice(lines.length - 12);
         }
+        restartWordPacing();
         render();
         scheduleAutoFade();
       }
@@ -740,10 +799,17 @@ internal sealed class SubtitleOverlayHttpServer : IDisposable
             origRow.appendChild(badge);
           }
 
+          let displayedOrig = item.originalText || '';
+          if (currentStyle.displayMode === 'words') {
+            const groups = splitWordGroups(displayedOrig, currentStyle.wordsPerChunk);
+            const gIdx = isActive ? Math.min(groups.length - 1, wordStepMap[item.id] ?? 0) : groups.length - 1;
+            displayedOrig = groups[gIdx] || displayedOrig;
+          }
+
           const origText = document.createElement('span');
           origText.className = 'orig-text';
-          origText.style.setProperty('--sweep-ms', Math.max(1000, Math.min(5000, item.durationMs || 2200)) + 'ms');
-          origText.textContent = item.originalText || '';
+          origText.style.setProperty('--sweep-ms', Math.max(900, Math.min(5000, item.durationMs || 2200)) + 'ms');
+          origText.textContent = displayedOrig;
           origRow.appendChild(origText);
           pill.appendChild(origRow);
 

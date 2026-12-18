@@ -225,6 +225,41 @@ public static partial class CaptionTextCleaner
         return string.Equals(srcBase, tgtBase, StringComparison.OrdinalIgnoreCase);
     }
 
+    public static IReadOnlyList<string> SplitIntoWordChunks(string? text, int wordsPerChunk)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return [];
+        }
+
+        int size = Math.Clamp(wordsPerChunk, 1, 12);
+        string normalized = MultiWhitespacePattern.Replace(text.Trim(), " ");
+        string[] words = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        if (words.Length == 1 && words[0].Length > size * 2 && !words[0].Any(static c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z'))
+        {
+            // Non-spaced CJK/Japanese/Chinese text fallback: slice cleanly by short glyph groups.
+            int charStep = Math.Max(2, size * 2);
+            string compact = words[0];
+            List<string> cjkChunks = new((compact.Length + charStep - 1) / charStep);
+            for (int i = 0; i < compact.Length; i += charStep)
+            {
+                cjkChunks.Add(compact.Substring(i, Math.Min(charStep, compact.Length - i)));
+            }
+
+            return cjkChunks;
+        }
+
+        List<string> chunks = new((words.Length + size - 1) / size);
+        for (int i = 0; i < words.Length; i += size)
+        {
+            int len = Math.Min(size, words.Length - i);
+            chunks.Add(string.Join(' ', words, i, len));
+        }
+
+        return chunks;
+    }
+
     public static string FormatSrt(IReadOnlyList<CaptionLineEntry> lines)
     {
         if (lines is null || lines.Count == 0)

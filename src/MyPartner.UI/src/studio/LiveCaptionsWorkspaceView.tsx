@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -30,7 +30,7 @@ import type {
   CaptionStatusSnapshot,
 } from '../bridge/types';
 import { wt } from '../i18n/workspaceTranslations';
-import { downloadTextFile, formatCaptionsToSrt, getLanguageDisplayName } from '../utils/captionSrt';
+import { downloadTextFile, formatCaptionsToSrt, getLanguageDisplayName, splitCaptionWordGroups } from '../utils/captionSrt';
 
 export interface LiveCaptionsWorkspaceViewProps {
   language: AppLanguage;
@@ -54,6 +54,9 @@ const DEFAULT_STYLE: CaptionOverlayStyle = {
   showTranslation: true,
   fontFamily: 'Plus Jakarta Sans',
   textShadowIntensity: 85,
+  displayMode: 'sentence',
+  wordsPerChunk: 3,
+  autoHideAfterSec: 10,
 };
 
 const DEFAULT_CONFIG: CaptionConfig = {
@@ -67,7 +70,7 @@ const DEFAULT_CONFIG: CaptionConfig = {
   customVocabularyPrompt: '',
   silenceThresholdDb: -42,
   chunkPauseMs: 650,
-  maxSegmentSeconds: 5.5,
+  maxSegmentSeconds: 8,
   overlayPort: 18765,
   style: DEFAULT_STYLE,
 };
@@ -125,6 +128,7 @@ export function LiveCaptionsWorkspaceView({
   const [groqKeyDraft, setGroqKeyDraft] = useState('');
   const [deepgramKeyDraft, setDeepgramKeyDraft] = useState('');
   const [vocabDraft, setVocabDraft] = useState('');
+  const configRevisionRef = useRef(0);
 
   const applySnapshot = (next: CaptionStatusSnapshot) => {
     setSnapshot(next);
@@ -183,6 +187,7 @@ export function LiveCaptionsWorkspaceView({
   }, []);
 
   const persistConfig = async (patch: Partial<CaptionConfig>) => {
+    const rev = ++configRevisionRef.current;
     const nextConfig: CaptionConfig = {
       ...config,
       ...patch,
@@ -191,13 +196,18 @@ export function LiveCaptionsWorkspaceView({
     setConfig(nextConfig);
     try {
       const res = await hostBridge.send('captions:updateConfig', { config: nextConfig });
+      if (rev !== configRevisionRef.current) {
+        return;
+      }
       if (res.ok && res.data) {
         applySnapshot(res.data);
       } else if (!res.ok && res.errorMessage) {
         setErrorBanner(res.errorMessage);
       }
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err));
+      if (rev === configRevisionRef.current) {
+        setErrorBanner(err instanceof Error ? err.message : String(err));
+      }
     }
   };
 
@@ -341,6 +351,28 @@ export function LiveCaptionsWorkspaceView({
     () => lines.slice(-Math.max(1, Math.min(3, config.style.maxVisibleLines))),
     [lines, config.style.maxVisibleLines],
   );
+  const [previewWordStep, setPreviewWordStep] = useState(0);
+  const activePreviewLine = previewLines.length > 0 ? previewLines[previewLines.length - 1] : null;
+  const activePreviewGroups = useMemo(
+    () =>
+      activePreviewLine && config.style.displayMode === 'words'
+        ? splitCaptionWordGroups(activePreviewLine.originalText, config.style.wordsPerChunk)
+        : [],
+    [activePreviewLine, config.style.displayMode, config.style.wordsPerChunk],
+  );
+
+  useEffect(() => {
+    setPreviewWordStep(0);
+    if (config.style.displayMode !== 'words' || activePreviewGroups.length <= 1 || !activePreviewLine) {
+      return;
+    }
+
+    const stepMs = Math.max(280, Math.min(800, Math.round((activePreviewLine.durationMs || 2200) / activePreviewGroups.length)));
+    const timer = setInterval(() => {
+      setPreviewWordStep((prev) => (prev + 1 < activePreviewGroups.length ? prev + 1 : 0));
+    }, stepMs);
+    return () => clearInterval(timer);
+  }, [activePreviewLine?.id, activePreviewLine?.originalText, activePreviewLine?.durationMs, activePreviewGroups.length, config.style.displayMode, config.style.wordsPerChunk]);
   const meterPct = Math.round(Math.min(1, Math.max(0, snapshot?.audioLevel ?? 0)) * 100);
   const stateLabel = (() => {
     switch (snapshot?.state) {
@@ -614,7 +646,9 @@ export function LiveCaptionsWorkspaceView({
                               textShadow: `0 2px 8px rgba(0,0,0,${(config.style.textShadowIntensity / 100) * 0.9})`,
                             }}
                           >
-                            {item.originalText}
+                            {isActive && config.style.displayMode === 'words' && activePreviewGroups.length > 0
+                              ? (activePreviewGroups[Math.min(activePreviewGroups.length - 1, previewWordStep)] ?? item.originalText)
+                              : item.originalText}
                           </span>
                         </div>
                         {config.style.showTranslation && item.translatedText && (
@@ -937,7 +971,87 @@ export function LiveCaptionsWorkspaceView({
                 />
               </label>
 
-              <div className="grid grid-cols-2 gap-3">
+              {/* Reveal Cadence: Per Sentence vs Per N Words */}
+              <div className="space-y-2 rounded-xl border border-white/10 p-2.5">
+                <div className={`text-[11px] font-semibold ${cardText}`}>
+                  {wt(language, 'ws.captions.displayModeLabel')}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="captions-cadence-sentence"
+                    onClick={() => updateStyle({ displayMode: 'sentence' })}
+                    className={`cursor-pointer rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                      config.style.displayMode !== 'words'
+                        ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                        : isLight
+                          ? 'border-black/10 bg-white/60 text-zinc-800'
+                          : 'border-white/10 bg-white/[0.04] text-zinc-300'
+                    }`}
+                  >
+                    <div className="text-[11px] font-semibold">{wt(language, 'ws.captions.modeSentence')}</div>
+                    <div className="text-[9.5px] opacity-75">{wt(language, 'ws.captions.modeSentenceHint')}</div>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="captions-cadence-words"
+                    onClick={() => updateStyle({ displayMode: 'words' })}
+                    className={`cursor-pointer rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                      config.style.displayMode === 'words'
+                        ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                        : isLight
+                          ? 'border-black/10 bg-white/60 text-zinc-800'
+                          : 'border-white/10 bg-white/[0.04] text-zinc-300'
+                    }`}
+                  >
+                    <div className="text-[11px] font-semibold">{wt(language, 'ws.captions.modeWords')}</div>
+                    <div className="text-[9.5px] opacity-75">{wt(language, 'ws.captions.modeWordsHint')}</div>
+                  </button>
+                </div>
+
+                {config.style.displayMode === 'words' && (
+                  <div className="pt-1 space-y-1.5">
+                    <div className="flex items-center justify-between text-[10.5px]">
+                      <span className={mutedText}>{wt(language, 'ws.captions.wordsPerChunkLabel')}</span>
+                      <span className={`font-semibold ${cardText}`}>
+                        {wt(language, 'ws.captions.wordsUnit', { count: config.style.wordsPerChunk })}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="range"
+                        data-testid="captions-words-slider"
+                        min={1}
+                        max={12}
+                        step={1}
+                        value={config.style.wordsPerChunk}
+                        onChange={(e) => updateStyle({ wordsPerChunk: Number(e.target.value) })}
+                        className="flex-1 accent-sky-500"
+                      />
+                      <div className="flex items-center gap-1">
+                        {[1, 2, 3, 5, 8].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => updateStyle({ wordsPerChunk: n })}
+                            className={`cursor-pointer rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                              config.style.wordsPerChunk === n
+                                ? 'bg-sky-500 text-white'
+                                : isLight
+                                  ? 'bg-black/[0.08] text-zinc-700'
+                                  : 'bg-white/10 text-zinc-300'
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <div className="flex justify-between text-[10.5px] mb-1">
                     <span className={mutedText}>{wt(language, 'ws.captions.sensitivityLabel')}</span>
@@ -953,20 +1067,40 @@ export function LiveCaptionsWorkspaceView({
                     className="w-full accent-sky-500"
                   />
                 </div>
-                <div>
-                  <div className="flex justify-between text-[10.5px] mb-1">
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-[10.5px]">
                     <span className={mutedText}>{wt(language, 'ws.captions.pauseMsLabel')}</span>
-                    <span className={cardText}>{config.chunkPauseMs} ms</span>
+                    <span className={`font-semibold tabular-nums ${cardText}`}>{(config.chunkPauseMs / 1000).toFixed(1)}s</span>
                   </div>
                   <input
                     type="range"
+                    data-testid="captions-pause-slider"
                     min={300}
-                    max={1400}
-                    step={50}
+                    max={5000}
+                    step={100}
                     value={config.chunkPauseMs}
                     onChange={(e) => void persistConfig({ chunkPauseMs: Number(e.target.value) })}
                     className="w-full accent-sky-500"
                   />
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {[600, 1500, 3000, 4000, 5000].map((ms) => (
+                      <button
+                        key={ms}
+                        type="button"
+                        data-testid={`captions-pause-${ms}`}
+                        onClick={() => void persistConfig({ chunkPauseMs: ms })}
+                        className={`cursor-pointer rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                          Math.abs(config.chunkPauseMs - ms) < 100
+                            ? 'bg-sky-500 text-white'
+                            : isLight
+                              ? 'bg-black/[0.08] text-zinc-700'
+                              : 'bg-white/10 text-zinc-300'
+                        }`}
+                      >
+                        {(ms / 1000).toFixed(1)}s
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1096,7 +1230,7 @@ export function LiveCaptionsWorkspaceView({
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-2">
                 <div>
                   <div className="flex justify-between text-[10.5px] mb-1">
                     <span className={mutedText}>{wt(language, 'ws.captions.bgOpacity')}</span>
@@ -1124,6 +1258,21 @@ export function LiveCaptionsWorkspaceView({
                     step={5}
                     value={config.style.textShadowIntensity}
                     onChange={(e) => updateStyle({ textShadowIntensity: Number(e.target.value) })}
+                    className="w-full accent-sky-500"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-[10.5px] mb-1">
+                    <span className={mutedText}>{wt(language, 'ws.captions.autoHideLabel')}</span>
+                    <span className={cardText}>{config.style.autoHideAfterSec}s</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={3}
+                    max={30}
+                    step={1}
+                    value={config.style.autoHideAfterSec}
+                    onChange={(e) => updateStyle({ autoHideAfterSec: Number(e.target.value) })}
                     className="w-full accent-sky-500"
                   />
                 </div>

@@ -107,3 +107,27 @@ export function getLanguageDisplayName(code: string | undefined | null): string 
   }
   return LANG_NAME_MAP[code] ?? LANG_NAME_MAP[code.toLowerCase()] ?? code.toUpperCase();
 }
+
+export function splitCaptionWordGroups(text: string | undefined | null, wordsPerChunk: number): string[] {
+  const normalized = (text ?? '').trim().replace(/\s+/g, ' ');
+  if (!normalized) {
+    return [];
+  }
+
+  const size = Math.max(1, Math.min(12, Math.round(wordsPerChunk || 3)));
+  const words = normalized.split(' ');
+  if (words.length === 1 && words[0]!.length > size * 2 && !/[A-Za-z]/.test(words[0]!)) {
+    const step = Math.max(2, size * 2);
+    const chars: string[] = [];
+    for (let i = 0; i < words[0]!.length; i += step) {
+      chars.push(words[0]!.slice(i, i + step));
+    }
+    return chars;
+  }
+
+  const groups: string[] = [];
+  for (let i = 0; i < words.length; i += size) {
+    groups.push(words.slice(i, i + size).join(' '));
+  }
+  return groups;
+}

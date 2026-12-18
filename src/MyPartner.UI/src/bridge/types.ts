@@ -379,6 +379,7 @@ export type AiStudioView = 'weather' | 'notebooks' | 'agenda' | 'translate' | 'c
 export type CaptionEngineKind = 'whisperLocal' | 'groqCloud' | 'deepgramCloud';
 export type CaptionAudioSourceKind = 'mic' | 'system' | 'both';
 export type CaptionOverlayTheme = 'spotify' | 'karaoke' | 'minimal';
+export type CaptionDisplayMode = 'sentence' | 'words';
 
 export interface CaptionOverlayStyle {
   theme: CaptionOverlayTheme;
@@ -394,6 +395,9 @@ export interface CaptionOverlayStyle {
   showTranslation: boolean;
   fontFamily: string;
   textShadowIntensity: number;
+  displayMode: CaptionDisplayMode;
+  wordsPerChunk: number;
+  autoHideAfterSec: number;
 }
 
 export interface CaptionConfig {

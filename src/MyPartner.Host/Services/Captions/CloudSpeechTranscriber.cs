@@ -125,11 +125,12 @@ internal sealed class CloudSpeechTranscriber : IDisposable
         string apiKey,
         string languageMode,
         string customPrompt,
+        int endpointingMs,
         Action<DeepgramTranscriptEvent> onTranscript,
         Action<string> onError,
         CancellationToken cancellationToken)
     {
-        var session = new DeepgramStreamingSession(apiKey, languageMode, customPrompt, onTranscript, onError);
+        var session = new DeepgramStreamingSession(apiKey, languageMode, customPrompt, endpointingMs, onTranscript, onError);
         await session.ConnectAsync(cancellationToken).ConfigureAwait(false);
         return session;
     }
@@ -144,6 +145,7 @@ internal sealed class CloudSpeechTranscriber : IDisposable
         private readonly string _apiKey;
         private readonly string _languageMode;
         private readonly string _customPrompt;
+        private readonly int _endpointingMs;
         private readonly Action<DeepgramTranscriptEvent> _onTranscript;
         private readonly Action<string> _onError;
         private readonly ClientWebSocket _ws = new();
@@ -162,12 +164,14 @@ internal sealed class CloudSpeechTranscriber : IDisposable
             string apiKey,
             string languageMode,
             string customPrompt,
+            int endpointingMs,
             Action<DeepgramTranscriptEvent> onTranscript,
             Action<string> onError)
         {
             _apiKey = apiKey.Trim();
             _languageMode = languageMode;
             _customPrompt = customPrompt;
+            _endpointingMs = Math.Clamp(endpointingMs, 300, 5000);
             _onTranscript = onTranscript;
             _onError = onError;
         }
@@ -180,7 +184,7 @@ internal sealed class CloudSpeechTranscriber : IDisposable
             }
 
             var sb = new StringBuilder(
-                "wss://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true&interim_results=true&endpointing=400&encoding=linear16&sample_rate=16000&channels=1");
+                $"wss://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true&interim_results=true&endpointing={_endpointingMs}&encoding=linear16&sample_rate=16000&channels=1");
 
             string normalizedLang = CaptionTextCleaner.NormalizeLanguageCode(_languageMode);
             if (string.IsNullOrWhiteSpace(normalizedLang) ||

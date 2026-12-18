@@ -4,7 +4,7 @@ import { hostBridge } from '../bridge/hostBridge';
 import type { CaptionStatusSnapshot, HostPushMessage } from '../bridge/types';
 import { islandStore } from '../state/islandStore';
 import { LiveCaptionsWorkspaceView } from '../studio/LiveCaptionsWorkspaceView';
-import { formatCaptionsToSrt } from '../utils/captionSrt';
+import { formatCaptionsToSrt, splitCaptionWordGroups } from '../utils/captionSrt';
 
 const MOCK_CAPTION_STATE: CaptionStatusSnapshot = {
   isRunning: false,
@@ -32,7 +32,7 @@ const MOCK_CAPTION_STATE: CaptionStatusSnapshot = {
     customVocabularyPrompt: '',
     silenceThresholdDb: -42,
     chunkPauseMs: 650,
-    maxSegmentSeconds: 5.5,
+    maxSegmentSeconds: 8,
     overlayPort: 18765,
     style: {
       theme: 'spotify',
@@ -48,6 +48,9 @@ const MOCK_CAPTION_STATE: CaptionStatusSnapshot = {
       showTranslation: true,
       fontFamily: 'Plus Jakarta Sans',
       textShadowIntensity: 85,
+      displayMode: 'sentence',
+      wordsPerChunk: 3,
+      autoHideAfterSec: 10,
     },
   },
   models: [
@@ -125,6 +128,12 @@ describe('Live Captions Studio & SRT Export', () => {
     expect(srt).toContain('2\r\n00:00:03,000 --> 00:00:04,800\r\nみなさんこんばんは\r\nGood evening everyone');
   });
 
+  it('splits caption phrases into configured word chunks and CJK glyph chunks', () => {
+    expect(splitCaptionWordGroups('Halo semua selamat datang', 1)).toEqual(['Halo', 'semua', 'selamat', 'datang']);
+    expect(splitCaptionWordGroups('Halo semua selamat datang', 2)).toEqual(['Halo semua', 'selamat datang']);
+    expect(splitCaptionWordGroups('皆さんこんにちは！', 2)).toEqual(['皆さんこ', 'んにちは', '！']);
+  });
+
   it('updates islandStore liveCaptionsRunning when captions:state arrives', () => {
     expect(islandStore.getState().liveCaptionsRunning).toBe(false);
     islandStore.getState().applyHostMessage({
@@ -136,16 +145,24 @@ describe('Live Captions Studio & SRT Export', () => {
   });
 
   it('renders OBS overlay URL, Spotify preview stage, starts/stops captions, and switches overlay theme', async () => {
-    const sendSpy = vi.spyOn(hostBridge, 'send').mockImplementation(async (type) => {
+    let stateSnapshot: CaptionStatusSnapshot = {
+      ...MOCK_CAPTION_STATE,
+      config: {
+        ...MOCK_CAPTION_STATE.config,
+        style: { ...MOCK_CAPTION_STATE.config.style },
+      },
+    };
+    const sendSpy = vi.spyOn(hostBridge, 'send').mockImplementation(async (type, payload) => {
       if (type === 'captions:getState') {
-        return { id: '1', type, ok: true, data: MOCK_CAPTION_STATE as never };
+        return { id: '1', type, ok: true, data: stateSnapshot as never };
       }
       if (type === 'captions:start') {
+        stateSnapshot = { ...stateSnapshot, isRunning: true, state: 'listening' };
         return {
           id: '2',
           type,
           ok: true,
-          data: { ...MOCK_CAPTION_STATE, isRunning: true, state: 'listening' } as never,
+          data: stateSnapshot as never,
         };
       }
       if (type === 'captions:sendTest') {
@@ -167,7 +184,11 @@ describe('Live Captions Studio & SRT Export', () => {
         };
       }
       if (type === 'captions:updateConfig') {
-        return { id: '4', type, ok: true, data: MOCK_CAPTION_STATE as never };
+        stateSnapshot = {
+          ...stateSnapshot,
+          config: (payload as { config: CaptionStatusSnapshot['config'] }).config,
+        };
+        return { id: '4', type, ok: true, data: stateSnapshot as never };
       }
       return { id: 'x', type, ok: true, data: undefined as never };
     });
@@ -208,6 +229,32 @@ describe('Live Captions Studio & SRT Export', () => {
         expect.objectContaining({
           config: expect.objectContaining({
             style: expect.objectContaining({ theme: 'karaoke' }),
+          }),
+        }),
+      );
+    });
+
+    fireEvent.click(screen.getByText('Audio & Translate'));
+    fireEvent.click(screen.getByTestId('captions-cadence-words'));
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith(
+        'captions:updateConfig',
+        expect.objectContaining({
+          config: expect.objectContaining({
+            style: expect.objectContaining({ displayMode: 'words' }),
+          }),
+        }),
+      );
+    });
+
+    fireEvent.change(screen.getByTestId('captions-words-slider'), { target: { value: '1' } });
+    fireEvent.click(screen.getByTestId('captions-pause-4000'));
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith(
+        'captions:updateConfig',
+        expect.objectContaining({
+          config: expect.objectContaining({
+            chunkPauseMs: 4000,
           }),
         }),
       );

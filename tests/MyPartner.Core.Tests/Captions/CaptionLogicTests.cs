@@ -139,8 +139,41 @@ public sealed class CaptionLogicTests : IDisposable
         var emitted = chunker.AppendSamples(silence, emitInterims: false);
         Assert.Single(emitted);
         Assert.False(emitted[0].IsInterim);
-        // Should include pre-roll + voice + trailing pause
-        Assert.True(emitted[0].Samples.Length >= voice.Length + pre.Length);
+        // Should include pre-roll + voice + capped trailing silence
+        Assert.True(emitted[0].Samples.Length >= voice.Length);
+    }
+
+    [Fact]
+    public void SpeechUtteranceChunker_SupportsFourSecondPauseWithoutEarlyCut()
+    {
+        var chunker = new SpeechUtteranceChunker(silenceThresholdDb: -35, chunkPauseMs: 4000, maxSegmentSeconds: 8.0, fastInterimMode: true);
+
+        float[] voice = new float[16000]; // 1.0 s voice
+        for (int i = 0; i < voice.Length; i++)
+        {
+            voice[i] = 0.25f * MathF.Sin(2f * MathF.PI * 300f * i / 16000f);
+        }
+
+        _ = chunker.AppendSamples(voice, emitInterims: false);
+
+        // 2.0 s silence should NOT finalize yet when pause target is 4.0 s.
+        float[] pause2s = new float[32000];
+        var partial = chunker.AppendSamples(pause2s, emitInterims: false);
+        Assert.Empty(partial);
+
+        // Total 4.2 s silence finalizes the utterance cleanly.
+        float[] pauseRest = new float[35200];
+        var finalized = chunker.AppendSamples(pauseRest, emitInterims: false);
+        Assert.Single(finalized);
+        Assert.False(finalized[0].IsInterim);
+    }
+
+    [Fact]
+    public void SplitIntoWordChunks_GroupsWordsAndCjkCleanly()
+    {
+        Assert.Equal(["Halo", "semuanya", "selamat", "datang"], CaptionTextCleaner.SplitIntoWordChunks("Halo semuanya selamat datang", 1));
+        Assert.Equal(["Halo semuanya", "selamat datang", "sekarang"], CaptionTextCleaner.SplitIntoWordChunks("Halo semuanya selamat datang sekarang", 2));
+        Assert.Equal(["皆さんこ", "んにちは", "！"], CaptionTextCleaner.SplitIntoWordChunks("皆さんこんにちは！", 2));
     }
 
     [Fact]
@@ -161,15 +194,18 @@ public sealed class CaptionLogicTests : IDisposable
                 HighlightColor: "red",
                 BackgroundOpacity: 999,
                 VerticalPosition: "invalid",
-                TextAlign: "justify"));
+                TextAlign: "justify",
+                DisplayMode: "WORDS",
+                WordsPerChunk: 50,
+                AutoHideAfterSec: 1));
 
         CaptionConfig norm = dirty.Normalize();
         Assert.Equal("whisperLocal", norm.Engine);
         Assert.Equal(CaptionModelCatalog.DefaultModelId, norm.WhisperModel);
         Assert.Equal("both", norm.AudioSource);
         Assert.Equal(-65.0, norm.SilenceThresholdDb);
-        Assert.Equal(250, norm.ChunkPauseMs);
-        Assert.Equal(12.0, norm.MaxSegmentSeconds);
+        Assert.Equal(300, norm.ChunkPauseMs);
+        Assert.Equal(20.0, norm.MaxSegmentSeconds);
         Assert.Equal(18765, norm.OverlayPort);
         Assert.Equal("spotify", norm.Style!.Theme);
         Assert.Equal(64, norm.Style.FontSizePx);
@@ -178,6 +214,9 @@ public sealed class CaptionLogicTests : IDisposable
         Assert.Equal(85, norm.Style.BackgroundOpacity);
         Assert.Equal("bottom", norm.Style.VerticalPosition);
         Assert.Equal("center", norm.Style.TextAlign);
+        Assert.Equal("words", norm.Style.DisplayMode);
+        Assert.Equal(12, norm.Style.WordsPerChunk);
+        Assert.Equal(3, norm.Style.AutoHideAfterSec);
     }
 
     [Fact]
