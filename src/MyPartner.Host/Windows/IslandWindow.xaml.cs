@@ -42,6 +42,7 @@ internal partial class IslandWindow : Window
     private bool _wasMouseButtonDown;
     private bool _pointerDownStartedInside;
     private bool _externalDragCandidate;
+    private bool _lastPointerOverPill;
     private long _dropGraceDeadlineTick;
     private Win32Interop.RECT _lastDropOverlayBoundsPx;
     private string _lastRegionKey = string.Empty;
@@ -84,6 +85,7 @@ internal partial class IslandWindow : Window
     public event Action<IReadOnlyList<HitRectDip>>? HitRectsUpdated;
     public event Action<Win32Interop.RECT, double>? MonitorPlacementUpdated;
     public event Action? TopmostRestored;
+    public event Action<bool>? PointerHoverChanged;
 
     public async Task InitializeBridgeAsync(
         CoreWebView2Environment environment,
@@ -166,6 +168,12 @@ internal partial class IslandWindow : Window
         _isFullscreenHidden = hidden;
         if (hidden)
         {
+            if (_lastPointerOverPill)
+            {
+                _lastPointerOverPill = false;
+                PointerHoverChanged?.Invoke(false);
+            }
+
             _dropGraceDeadlineTick = 0;
             SetDragOverState(false);
             HideDropOverlay();
@@ -361,6 +369,12 @@ internal partial class IslandWindow : Window
             _currentDpiScale,
             _hitRects,
             isHidden);
+
+        if (isOverPill != _lastPointerOverPill)
+        {
+            _lastPointerOverPill = isOverPill;
+            PointerHoverChanged?.Invoke(isOverPill);
+        }
 
         bool anyButtonDown =
             (Win32Interop.GetAsyncKeyState(Win32Interop.VK_LBUTTON) & 0x8000) != 0 ||

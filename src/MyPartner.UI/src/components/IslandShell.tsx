@@ -40,6 +40,31 @@ export function getSpringTransition(feel: AnimationFeel): SpringTransitionConfig
 
 export const NOTCH_EAR_DIP = 12;
 
+const GEMINI_STOPS: ReadonlyArray<readonly [number, number, number]> = [
+  [0x42, 0x85, 0xf4], // Gemini Electric Blue
+  [0x38, 0xbd, 0xf8], // Luminous Sky Cyan
+  [0x63, 0x66, 0xf1], // Gemini Indigo
+  [0x8b, 0x5c, 0xf6], // Gemini Violet
+  [0xc0, 0x84, 0xfc], // Soft Orchid
+  [0xec, 0x48, 0x99], // Soft Spark Pink
+  [0x3b, 0x82, 0xf6], // Royal Blue
+];
+
+function sampleGeminiRgbCss(phase01: number): string {
+  const wrapped = phase01 - Math.floor(phase01);
+  const scaled = wrapped * GEMINI_STOPS.length;
+  const idx0 = Math.floor(scaled) % GEMINI_STOPS.length;
+  const idx1 = (idx0 + 1) % GEMINI_STOPS.length;
+  const frac = scaled - Math.floor(scaled);
+  const smooth = 0.5 - 0.5 * Math.cos(frac * Math.PI);
+  const [r0, g0, b0] = GEMINI_STOPS[idx0]!;
+  const [r1, g1, b1] = GEMINI_STOPS[idx1]!;
+  const r = Math.round(r0 + (r1 - r0) * smooth);
+  const g = Math.round(g0 + (g1 - g0) * smooth);
+  const b = Math.round(b0 + (b1 - b0) * smooth);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
 /**
  * Generates seamless single-piece SVG paths for the MacBook-style Notch silhouette
  * (concave curved shoulders flowing organically into vertical sides and rounded bottom corners).
@@ -184,11 +209,13 @@ export function IslandShell() {
 
   const isHidden = mode === 'hidden';
   const isExpanded = mode === 'expanded';
+  const isIdleFaded = mode === 'idle' && settings.idleFadeEnabled && !isHovered;
   const isMediaPlaying = media?.status === 'playing';
   const showBeatAura = isMediaPlaying && settings.musicBeatAuraEnabled;
   const showRgbHalo =
     !isHidden &&
     !isExpanded &&
+    !isIdleFaded &&
     !showBeatAura &&
     (settings.rgbHaloMode === 'always' ||
       (settings.rgbHaloMode === 'idleAndMusic' && (mode === 'idle' || musicAppDetected)) ||
@@ -198,14 +225,9 @@ export function IslandShell() {
     (mode === 'compact' || mode === 'split' || mode === 'expanded') &&
     (Boolean(isSafeImageSrc(media?.albumArtDataUrl)) || settings.ambientGlow);
   const boxShadow = isNotch ? 'none' : getIslandShadow(accent, settings.ambientGlow, isMediaPlaying);
-  const isIdleFaded = mode === 'idle' && settings.idleFadeEnabled && !isHovered;
   const activeOpacity = Math.max(0.2, Math.min(1, settings.activeOpacityPercent / 100));
   const idleOpacity = Math.max(0.05, Math.min(1, settings.idleOpacityPercent / 100));
-  const targetOpacity = isIdleFaded
-    ? showRgbHalo && musicAppDetected
-      ? Math.max(idleOpacity, 0.42)
-      : idleOpacity
-    : activeOpacity;
+  const targetOpacity = isIdleFaded ? idleOpacity : activeOpacity;
 
   const cornerRadius =
     mode === 'expanded' ? (isNotch ? 22 : 28) : isNotch ? 15 : 22;
@@ -251,23 +273,23 @@ export function IslandShell() {
     let rafId = 0;
     let last = performance.now();
     let angle = 0;
-    let hue = 195;
+    let cycle = 0;
 
     const tick = (now: number) => {
       const dt = Math.max(0.008, Math.min(0.05, (now - last) / 1000));
       last = now;
-      const speed = showBeatAura ? 68 : musicAppDetected ? 58 : 38;
+      const speed = showBeatAura ? 68 : musicAppDetected ? 64 : 44;
       angle = (angle + dt * speed) % 360;
-      hue = (hue + dt * (musicAppDetected ? 46 : 32)) % 360;
+      cycle = (cycle + dt * (musicAppDetected ? 0.19 : 0.13)) % 1;
 
       if (notchGradRef.current) {
         notchGradRef.current.setAttribute('gradientTransform', `rotate(${angle.toFixed(1)} 0.5 0.5)`);
       }
       if (!showBeatAura && notchStop0Ref.current && notchStop1Ref.current && notchStop2Ref.current && notchStop3Ref.current) {
-        notchStop0Ref.current.setAttribute('stop-color', `hsl(${Math.round(hue)}, 92%, 72%)`);
-        notchStop1Ref.current.setAttribute('stop-color', `hsl(${Math.round((hue + 95) % 360)}, 90%, 72%)`);
-        notchStop2Ref.current.setAttribute('stop-color', `hsl(${Math.round((hue + 195) % 360)}, 90%, 72%)`);
-        notchStop3Ref.current.setAttribute('stop-color', `hsl(${Math.round((hue + 285) % 360)}, 92%, 72%)`);
+        notchStop0Ref.current.setAttribute('stop-color', sampleGeminiRgbCss(cycle));
+        notchStop1Ref.current.setAttribute('stop-color', sampleGeminiRgbCss(cycle + 0.25));
+        notchStop2Ref.current.setAttribute('stop-color', sampleGeminiRgbCss(cycle + 0.5));
+        notchStop3Ref.current.setAttribute('stop-color', sampleGeminiRgbCss(cycle + 0.75));
       }
 
       rafId = requestAnimationFrame(tick);
@@ -467,10 +489,10 @@ export function IslandShell() {
                   x2="100%"
                   y2="100%"
                 >
-                  <stop ref={notchStop0Ref} offset="0%" stopColor={showBeatAura ? accent : '#38bdf8'} />
-                  <stop ref={notchStop1Ref} offset="35%" stopColor={showBeatAura ? secondaryAccent : '#a78bfa'} />
-                  <stop ref={notchStop2Ref} offset="70%" stopColor={showBeatAura ? accent : '#f472b6'} />
-                  <stop ref={notchStop3Ref} offset="100%" stopColor={showBeatAura ? secondaryAccent : '#34d399'} />
+                  <stop ref={notchStop0Ref} offset="0%" stopColor={showBeatAura ? accent : '#4285f4'} />
+                  <stop ref={notchStop1Ref} offset="35%" stopColor={showBeatAura ? secondaryAccent : '#38bdf8'} />
+                  <stop ref={notchStop2Ref} offset="70%" stopColor={showBeatAura ? accent : '#8b5cf6'} />
+                  <stop ref={notchStop3Ref} offset="100%" stopColor={showBeatAura ? secondaryAccent : '#ec4899'} />
                 </linearGradient>
               </defs>
               <path

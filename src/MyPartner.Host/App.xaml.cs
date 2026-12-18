@@ -476,6 +476,8 @@ public partial class App : WpfApplication
             _islandAuraWindow?.UpdateHitRects(rects);
         _islandWindow.TopmostRestored += () =>
             _islandAuraWindow?.EnsureBehindIsland(_islandWindow?.WindowHandle ?? 0);
+        _islandWindow.PointerHoverChanged += hovered =>
+            _islandAuraWindow?.SetPointerHovered(hovered);
 
         _mediaSessionService.MediaStateChanged += payload =>
         {

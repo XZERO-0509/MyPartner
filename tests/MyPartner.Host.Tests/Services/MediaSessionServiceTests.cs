@@ -211,43 +211,62 @@ public sealed class MediaSessionServiceTests
     }
 
     [Theory]
-    [InlineData("off", true, true, false, false)]
-    [InlineData("idleAndMusic", true, false, false, true)]
-    [InlineData("idleAndMusic", false, true, false, true)]
-    [InlineData("idleAndMusic", false, false, false, false)]
-    [InlineData("musicOnly", true, false, false, false)]
-    [InlineData("musicOnly", false, true, false, true)]
-    [InlineData("always", false, false, false, true)]
-    [InlineData("always", true, true, true, false)]
-    [InlineData("idleAndMusic", true, true, true, false)]
-    [InlineData("musicOnly", false, true, true, false)]
+    [InlineData("off", true, true, false, false, false)]
+    [InlineData("idleAndMusic", true, false, false, false, true)]
+    [InlineData("idleAndMusic", false, true, false, false, true)]
+    [InlineData("idleAndMusic", false, false, false, false, false)]
+    [InlineData("musicOnly", true, false, false, false, false)]
+    [InlineData("musicOnly", false, true, false, false, true)]
+    [InlineData("always", false, false, false, false, true)]
+    [InlineData("always", true, true, true, false, false)]
+    [InlineData("idleAndMusic", true, true, true, false, false)]
+    [InlineData("musicOnly", false, true, true, false, false)]
+    [InlineData("always", true, true, false, true, false)]
+    [InlineData("idleAndMusic", true, true, false, true, false)]
+    [InlineData("musicOnly", true, true, false, true, false)]
     public void IslandAuraWindow_ShouldRenderRgbHalo_MatchesModes(
         string mode,
         bool isIdle,
         bool musicAppDetected,
         bool isExpanded,
+        bool isIdleFaded,
         bool expected)
     {
-        Assert.Equal(expected, IslandAuraWindow.ShouldRenderRgbHalo(mode, isIdle, musicAppDetected, isExpanded));
+        Assert.Equal(expected, IslandAuraWindow.ShouldRenderRgbHalo(mode, isIdle, musicAppDetected, isExpanded, isIdleFaded));
     }
 
     [Fact]
-    public void IslandAuraWindow_BuildSilhouetteGeometry_BuildsValidGeometryForPillAndUnifiedNotch()
+    public void IslandAuraWindow_BuildSilhouetteAndGeminiPalette_StayCoolBlueVioletPinkAndHollowOuterOnly()
     {
         Geometry pill = IslandAuraWindow.BuildSilhouetteGeometry(
             new HitRectDip(180, 10, 180, 30, CornerRadius: 15),
             isNotch: false,
-            expandDip: 3.0);
+            expandDip: 2.0);
         Assert.False(pill.Bounds.IsEmpty);
-        Assert.True(pill.Bounds.Width >= 186);
+        Assert.True(pill.Bounds.Width >= 184);
 
         Geometry notch = IslandAuraWindow.BuildSilhouetteGeometry(
             new HitRectDip(160, 0, 220, 34, CornerRadius: 15, FlatTop: true, NotchEarDip: 12),
             isNotch: true,
-            expandDip: 3.0);
+            expandDip: 2.0);
         Assert.False(notch.Bounds.IsEmpty);
         Assert.Equal(0.0, notch.Bounds.Top, precision: 2);
-        Assert.True(notch.Bounds.Width >= 225);
+        Assert.True(notch.Bounds.Width >= 224);
+
+        Geometry outerClip = IslandAuraWindow.BuildOuterOnlyClipGeometry(
+            canvasWidth: 540,
+            canvasHeight: 520,
+            innerRect: new HitRectDip(180, 10, 180, 30, CornerRadius: 15),
+            isNotch: false);
+        Assert.False(outerClip.Bounds.IsEmpty);
+        Assert.False(outerClip.FillContains(new System.Windows.Point(270, 25)));
+        Assert.True(outerClip.FillContains(new System.Windows.Point(170, 25)));
+
+        for (double p = 0; p < 1.0; p += 0.125)
+        {
+            Color sampled = IslandAuraWindow.SampleGeminiPalette(p);
+            Assert.False(sampled.R > 200 && sampled.G > 140 && sampled.B < 90);
+        }
     }
 
     [Fact]

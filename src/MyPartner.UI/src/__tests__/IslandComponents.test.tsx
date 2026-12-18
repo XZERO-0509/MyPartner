@@ -1855,33 +1855,48 @@ describe('Dynamic Island UI Components', () => {
     expect(paths.strokePath).not.toContain('Z');
   });
 
-  it('auto-hides RGB halo when Dynamic Island expands and restores on collapse', () => {
+  it('auto-hides RGB halo during full faded idle and when Dynamic Island expands', () => {
     render(<IslandShell />);
     act(() => {
-      islandStore.getState().updateSettings({ rgbHaloMode: 'always' });
+      islandStore.getState().updateSettings({ rgbHaloMode: 'always', idleFadeEnabled: true });
       islandStore.getState().applyHostMessage({
         type: 'media:playerPresence',
         payload: { musicAppDetected: true, appName: 'Spotify' },
       });
     });
 
+    // Full faded idle (not hovered, idleFadeEnabled: true) hides RGB halo completely
+    expect(screen.queryByTestId('island-rgb-ring')).toBeNull();
+
+    // Hovering reveals the pill and shows the RGB halo
+    const primaryHit = document.querySelector('[data-island-hit="primary"]')!;
+    fireEvent.mouseEnter(primaryHit);
     expect(screen.getByTestId('island-rgb-ring')).toBeTruthy();
 
+    // Expanding hides RGB halo even while active
     act(() => {
       islandStore.getState().expand('live');
     });
     expect(screen.queryByTestId('island-rgb-ring')).toBeNull();
 
+    // Collapsing back while still hovered restores RGB halo; mouse leave hides again in full idle
     act(() => {
       islandStore.getState().collapse();
     });
     expect(screen.getByTestId('island-rgb-ring')).toBeTruthy();
+    fireEvent.mouseLeave(primaryHit);
+    expect(screen.queryByTestId('island-rgb-ring')).toBeNull();
   });
 
   it('controls RGB halo by mode & music player detection, and switches to beat ring with CSS variables while playing', () => {
     render(<IslandShell />);
 
-    // Default idleAndMusic shows soft RGB ring on idle
+    // Disable idleFadeEnabled so collapsed idle remains visible for mode matrix checks
+    act(() => {
+      islandStore.getState().updateSettings({ idleFadeEnabled: false });
+    });
+
+    // Default idleAndMusic shows soft RGB ring on visible idle
     const idleRgb = screen.getByTestId('island-rgb-ring');
     expect(idleRgb.getAttribute('data-rgb-intensity')).toBe('idle');
 

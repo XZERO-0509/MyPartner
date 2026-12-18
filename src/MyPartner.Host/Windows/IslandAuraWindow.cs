@@ -18,11 +18,22 @@ namespace MyPartner.Host.Windows;
 
 /// <summary>
 /// Permanently click-through (<c>WS_EX_TRANSPARENT | WS_EX_NOACTIVATE</c>) layered WPF window
-/// positioned immediately behind <see cref="IslandWindow"/> to render unclipped outer Gaussian
-/// backlit RGB halos and beat-reactive album-art glows matching the Pill or Notch contour.
+/// positioned immediately behind <see cref="IslandWindow"/> to render a hollow outer-only Gaussian
+/// backlit Gemini-palette RGB halo and beat-reactive album-art glow matching the Pill or Notch contour.
 /// </summary>
 internal sealed class IslandAuraWindow : Window
 {
+    private static readonly WpfColor[] GeminiStops =
+    [
+        WpfColor.FromRgb(0x42, 0x85, 0xF4), // Gemini Electric Blue
+        WpfColor.FromRgb(0x38, 0xBD, 0xF8), // Luminous Sky Cyan
+        WpfColor.FromRgb(0x63, 0x66, 0xF1), // Gemini Indigo
+        WpfColor.FromRgb(0x8B, 0x5C, 0xF6), // Gemini Violet
+        WpfColor.FromRgb(0xC0, 0x84, 0xFC), // Soft Orchid
+        WpfColor.FromRgb(0xEC, 0x48, 0x99), // Soft Spark Pink
+        WpfColor.FromRgb(0x3B, 0x82, 0xF6), // Royal Blue
+    ];
+
     private readonly Canvas _rootCanvas;
     private readonly WpfPath _ambientHalo;
     private readonly WpfPath _silhouetteGlow;
@@ -43,6 +54,8 @@ internal sealed class IslandAuraWindow : Window
     private bool _isExpanded;
     private bool _isNotch;
     private bool _isIdle = true;
+    private bool _idleFadeEnabled = true;
+    private bool _isPointerHovered;
     private bool _isPlaying;
     private bool _musicAppDetected;
     private bool _musicBeatAuraEnabled = true;
@@ -50,8 +63,8 @@ internal sealed class IslandAuraWindow : Window
     private string _rgbHaloMode = "idleAndMusic";
     private double _targetOpacity = 1.0;
 
-    private WpfColor _primaryColor = WpfColor.FromRgb(56, 189, 248);
-    private WpfColor _secondaryColor = WpfColor.FromRgb(167, 139, 250);
+    private WpfColor _primaryColor = WpfColor.FromRgb(66, 133, 244);
+    private WpfColor _secondaryColor = WpfColor.FromRgb(139, 92, 246);
 
     private double _targetEnergy;
     private double _targetBass;
@@ -59,7 +72,9 @@ internal sealed class IslandAuraWindow : Window
     private double _smoothPulse;
     private double _smoothBass;
     private double _rgbPhase;
-    private double _rgbHueDeg = 195.0;
+    private double _geminiCycle;
+    private double _visualFade = 1.0;
+    private long _transitionSuppressUntilMs;
     private long _lastTickMs;
 
     private HitRectDip? _cachedGeomRect;
@@ -67,6 +82,11 @@ internal sealed class IslandAuraWindow : Window
     private double _cachedGeomExpand = double.NaN;
     private WpfGeometry? _cachedAmbientGeometry;
     private WpfGeometry? _cachedPrimaryGeometry;
+    private WpfGeometry? _cachedOuterClip;
+    private HitRectDip? _cachedClipRect;
+    private bool _cachedClipIsNotch;
+    private double _cachedCanvasW;
+    private double _cachedCanvasH;
 
     public IslandAuraWindow()
     {
@@ -97,13 +117,13 @@ internal sealed class IslandAuraWindow : Window
 
         _ambientBlur = new BlurEffect
         {
-            Radius = 26,
+            Radius = 24,
             KernelType = KernelType.Gaussian,
             RenderingBias = RenderingBias.Performance,
         };
         _glowBlur = new BlurEffect
         {
-            Radius = 16,
+            Radius = 15,
             KernelType = KernelType.Gaussian,
             RenderingBias = RenderingBias.Performance,
         };
@@ -111,14 +131,24 @@ internal sealed class IslandAuraWindow : Window
         _ambientHalo = new WpfPath
         {
             IsHitTestVisible = false,
-            Fill = _ambientBrush,
+            Fill = null,
+            Stroke = _ambientBrush,
+            StrokeThickness = 11.0,
+            StrokeLineJoin = PenLineJoin.Round,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
             Effect = _ambientBlur,
             Opacity = 0,
         };
         _silhouetteGlow = new WpfPath
         {
             IsHitTestVisible = false,
-            Fill = _silhouetteBrush,
+            Fill = null,
+            Stroke = _silhouetteBrush,
+            StrokeThickness = 5.5,
+            StrokeLineJoin = PenLineJoin.Round,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
             Effect = _glowBlur,
             Opacity = 0,
         };
@@ -135,6 +165,7 @@ internal sealed class IslandAuraWindow : Window
     }
 
     public nint WindowHandle => _hwnd;
+    private bool IsIdleFaded => _isIdle && _idleFadeEnabled && !_isPointerHovered;
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -205,6 +236,17 @@ internal sealed class IslandAuraWindow : Window
             Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOACTIVATE);
     }
 
+    public void SetPointerHovered(bool hovered)
+    {
+        if (_isPointerHovered == hovered)
+        {
+            return;
+        }
+
+        _isPointerHovered = hovered;
+        RefreshAnimationLoopState();
+    }
+
     public void UpdateHitRects(IReadOnlyList<HitRectDip>? rects)
     {
         HitRectDip? primary = null;
@@ -220,15 +262,25 @@ internal sealed class IslandAuraWindow : Window
             }
         }
 
+        if (_primaryRect is { } prev && primary is { } next &&
+            (Math.Abs(prev.Width - next.Width) > 14 || Math.Abs(prev.Height - next.Height) > 14))
+        {
+            // Briefly suppress aura during Framer Motion layout morphing so no double-layer ghost lags behind.
+            _visualFade = 0.0;
+            _transitionSuppressUntilMs = Environment.TickCount64 + 140;
+        }
+
         _primaryRect = primary;
         _isExpanded = primary is not null && primary.Height >= 110;
         bool likelyIdle = primary is not null && !_isExpanded && primary.Width <= 240 && primary.Height <= 50;
         _isIdle = likelyIdle && !_isPlaying;
         _isNotch = primary?.FlatTop ?? _isNotch;
 
-        if (_isNotch)
+        if (_primaryRect is { } activeRect)
         {
-            _rootCanvas.Clip = new RectangleGeometry(new Rect(0, 0, Math.Max(Width, 540), Math.Max(Height, 520)));
+            double w = Math.Max(Width, IslandWindowLayout.BaseCanvasWidthDip);
+            double h = Math.Max(Height, IslandWindowLayout.BaseCanvasHeightDip);
+            EnsureOuterClip(w, h, activeRect, _isNotch);
         }
         else
         {
@@ -247,13 +299,9 @@ internal sealed class IslandAuraWindow : Window
         _musicBeatAuraEnabled = settings.MusicBeatAuraEnabled;
         _ambientGlow = settings.AmbientGlow;
         _rgbHaloMode = settings.RgbHaloMode;
+        _idleFadeEnabled = settings.IdleFadeEnabled;
         _isHidden = isManuallyHidden || isFullscreenHidden;
-
-        double activeOpacity = Math.Clamp(settings.ActiveOpacityPercent / 100.0, 0.2, 1.0);
-        double idleOpacity = Math.Clamp(settings.IdleOpacityPercent / 100.0, 0.05, 1.0);
-        _targetOpacity = _isIdle && !_musicAppDetected && settings.IdleFadeEnabled
-            ? Math.Max(idleOpacity, 0.40)
-            : activeOpacity;
+        _targetOpacity = Math.Clamp(settings.ActiveOpacityPercent / 100.0, 0.2, 1.0);
 
         RefreshAnimationLoopState();
     }
@@ -274,8 +322,8 @@ internal sealed class IslandAuraWindow : Window
         ArgumentNullException.ThrowIfNull(payload);
 
         _isPlaying = string.Equals(payload.Status, "playing", StringComparison.Ordinal);
-        _primaryColor = ParseHexColor(payload.AccentColor, WpfColor.FromRgb(56, 189, 248));
-        _secondaryColor = ParseHexColor(payload.SecondaryAccentColor, ShiftHue(_primaryColor, 38));
+        _primaryColor = ParseHexColor(payload.AccentColor, GeminiStops[0]);
+        _secondaryColor = ParseHexColor(payload.SecondaryAccentColor, GeminiStops[3]);
 
         if (!_isPlaying)
         {
@@ -309,9 +357,10 @@ internal sealed class IslandAuraWindow : Window
         string rgbHaloMode,
         bool isIdle,
         bool musicAppDetected,
-        bool isExpanded = false)
+        bool isExpanded = false,
+        bool isIdleFaded = false)
     {
-        if (isExpanded)
+        if (isExpanded || isIdleFaded)
         {
             return false;
         }
@@ -323,6 +372,23 @@ internal sealed class IslandAuraWindow : Window
             "musicOnly" => musicAppDetected,
             _ => false,
         };
+    }
+
+    internal static WpfColor SampleGeminiPalette(double phase01)
+    {
+        double wrapped = phase01 - Math.Floor(phase01);
+        double scaled = wrapped * GeminiStops.Length;
+        int idx0 = (int)Math.Floor(scaled) % GeminiStops.Length;
+        int idx1 = (idx0 + 1) % GeminiStops.Length;
+        double frac = scaled - Math.Floor(scaled);
+        double smooth = 0.5 - (0.5 * Math.Cos(frac * Math.PI));
+
+        WpfColor a = GeminiStops[idx0];
+        WpfColor b = GeminiStops[idx1];
+        return WpfColor.FromRgb(
+            (byte)Math.Clamp((int)Math.Round(a.R + ((b.R - a.R) * smooth)), 0, 255),
+            (byte)Math.Clamp((int)Math.Round(a.G + ((b.G - a.G) * smooth)), 0, 255),
+            (byte)Math.Clamp((int)Math.Round(a.B + ((b.B - a.B) * smooth)), 0, 255));
     }
 
     internal static WpfGeometry BuildSilhouetteGeometry(HitRectDip rect, bool isNotch, double expandDip)
@@ -388,6 +454,20 @@ internal sealed class IslandAuraWindow : Window
         return pathGeom;
     }
 
+    internal static WpfGeometry BuildOuterOnlyClipGeometry(
+        double canvasWidth,
+        double canvasHeight,
+        HitRectDip innerRect,
+        bool isNotch)
+    {
+        var outer = new RectangleGeometry(new Rect(0, 0, Math.Max(100, canvasWidth), Math.Max(100, canvasHeight)));
+        outer.Freeze();
+        WpfGeometry innerHole = BuildSilhouetteGeometry(innerRect, isNotch, expandDip: 0.0);
+        var combined = new CombinedGeometry(GeometryCombineMode.Exclude, outer, innerHole);
+        combined.Freeze();
+        return combined;
+    }
+
     private bool IsEffectivelyVisible()
     {
         if (_isHidden || _primaryRect is null)
@@ -400,7 +480,7 @@ internal sealed class IslandAuraWindow : Window
             return true;
         }
 
-        return ShouldRenderRgbHalo(_rgbHaloMode, _isIdle, _musicAppDetected, _isExpanded);
+        return ShouldRenderRgbHalo(_rgbHaloMode, _isIdle, _musicAppDetected, _isExpanded, IsIdleFaded);
     }
 
     private void RefreshAnimationLoopState()
@@ -439,63 +519,98 @@ internal sealed class IslandAuraWindow : Window
             return;
         }
 
+        long nowMs = Environment.TickCount64;
+        if (nowMs < _transitionSuppressUntilMs)
+        {
+            _visualFade = 0.0;
+        }
+        else if (_visualFade < 1.0)
+        {
+            _visualFade = Math.Min(1.0, _visualFade + (dtSec * 5.0));
+        }
+
         double attackRate = _targetPulse > _smoothPulse ? 18.0 : 9.0;
         _smoothPulse += (_targetPulse - _smoothPulse) * Math.Clamp(dtSec * attackRate, 0.08, 1.0);
         _smoothBass += (_targetBass - _smoothBass) * Math.Clamp(dtSec * 12.0, 0.08, 1.0);
 
         bool beatMode = _isPlaying && _musicBeatAuraEnabled;
-        double spinSpeed = beatMode ? 65.0 : (_musicAppDetected ? 64.0 : 42.0);
-        _rgbPhase = (_rgbPhase + dtSec * (beatMode ? 1.25 : 0.85)) % (Math.PI * 2.0);
-        _rgbHueDeg = (_rgbHueDeg + dtSec * (_musicAppDetected ? 54.0 : 38.0)) % 360.0;
+        double spinSpeed = beatMode ? 65.0 : (_musicAppDetected ? 68.0 : 46.0);
+        _rgbPhase = (_rgbPhase + dtSec * (beatMode ? 1.25 : 0.90)) % (Math.PI * 2.0);
+        _geminiCycle = (_geminiCycle + dtSec * (_musicAppDetected ? 0.19 : 0.13)) % 1.0;
         _gradientRotate.Angle = (_gradientRotate.Angle + dtSec * spinSpeed) % 360.0;
 
         double expandDip;
         if (beatMode)
         {
             double scaleBias = _isExpanded ? 0.65 : 1.0;
-            expandDip = (2.5 + (_smoothPulse * 5.5) + (_smoothBass * 2.5)) * scaleBias;
+            expandDip = (1.5 + (_smoothPulse * 4.5) + (_smoothBass * 2.0)) * scaleBias;
             _glowBlur.Radius = 15.0 + (_smoothPulse * 18.0);
-            _ambientBlur.Radius = 26.0 + (_smoothPulse * 24.0);
+            _ambientBlur.Radius = 25.0 + (_smoothPulse * 22.0);
+            _silhouetteGlow.StrokeThickness = 5.5 + (_smoothPulse * 3.5);
+            _ambientHalo.StrokeThickness = 11.0 + (_smoothPulse * 6.0);
 
             UpdateBrushColors(_ambientBrush, _primaryColor, _secondaryColor, _primaryColor, _secondaryColor);
             UpdateBrushColors(_silhouetteBrush, _primaryColor, _secondaryColor, _primaryColor, _secondaryColor);
 
-            double pulseOpacity = Math.Clamp((0.46 + (_smoothPulse * 0.48) + (_targetEnergy * 0.08)) * (_isExpanded ? 0.82 : 1.0), 0.32, 0.94);
+            double pulseOpacity = Math.Clamp((0.46 + (_smoothPulse * 0.48) + (_targetEnergy * 0.08)) * (_isExpanded ? 0.80 : 1.0), 0.30, 0.94);
             _silhouetteGlow.Opacity = pulseOpacity;
             _ambientHalo.Opacity = pulseOpacity * 0.56;
         }
         else if (_isPlaying && _ambientGlow)
         {
-            expandDip = 3.0;
-            _glowBlur.Radius = 18.0;
-            _ambientBlur.Radius = 28.0;
+            expandDip = 1.5;
+            _glowBlur.Radius = 16.0;
+            _ambientBlur.Radius = 26.0;
+            _silhouetteGlow.StrokeThickness = 5.5;
+            _ambientHalo.StrokeThickness = 11.0;
             UpdateBrushColors(_ambientBrush, _primaryColor, _secondaryColor, _primaryColor, _secondaryColor);
             UpdateBrushColors(_silhouetteBrush, _primaryColor, _secondaryColor, _primaryColor, _secondaryColor);
-            _silhouetteGlow.Opacity = 0.56;
-            _ambientHalo.Opacity = 0.32;
+            _silhouetteGlow.Opacity = 0.54;
+            _ambientHalo.Opacity = 0.30;
         }
         else
         {
-            // Soft Gaussian backlit RGB glow cycling continuously through colors around the Island.
-            double breathe = 0.88 + 0.12 * Math.Sin(_rgbPhase * 1.4);
-            expandDip = _musicAppDetected ? 3.5 : 2.5;
-            _glowBlur.Radius = _musicAppDetected ? 20.0 : 16.0;
-            _ambientBlur.Radius = _musicAppDetected ? 30.0 : 24.0;
+            // Hollow outer-only Gemini palette aura rotating smoothly when hovered or active.
+            double breathe = 0.88 + (0.12 * Math.Sin(_rgbPhase * 1.4));
+            expandDip = _musicAppDetected ? 2.0 : 1.5;
+            _glowBlur.Radius = _musicAppDetected ? 18.0 : 15.0;
+            _ambientBlur.Radius = _musicAppDetected ? 28.0 : 24.0;
+            _silhouetteGlow.StrokeThickness = _musicAppDetected ? 6.0 : 5.0;
+            _ambientHalo.StrokeThickness = _musicAppDetected ? 12.0 : 10.0;
 
-            WpfColor c0 = HslToRgb(_rgbHueDeg, 0.92, 0.68);
-            WpfColor c1 = HslToRgb((_rgbHueDeg + 90.0) % 360.0, 0.90, 0.68);
-            WpfColor c2 = HslToRgb((_rgbHueDeg + 180.0) % 360.0, 0.90, 0.68);
-            WpfColor c3 = HslToRgb((_rgbHueDeg + 270.0) % 360.0, 0.92, 0.68);
+            WpfColor c0 = SampleGeminiPalette(_geminiCycle);
+            WpfColor c1 = SampleGeminiPalette(_geminiCycle + 0.25);
+            WpfColor c2 = SampleGeminiPalette(_geminiCycle + 0.50);
+            WpfColor c3 = SampleGeminiPalette(_geminiCycle + 0.75);
 
             UpdateBrushColors(_ambientBrush, c0, c1, c2, c3);
             UpdateBrushColors(_silhouetteBrush, c0, c1, c2, c3);
 
-            _silhouetteGlow.Opacity = (_musicAppDetected ? 0.82 : 0.62) * breathe;
-            _ambientHalo.Opacity = (_musicAppDetected ? 0.45 : 0.30) * breathe;
+            _silhouetteGlow.Opacity = (_musicAppDetected ? 0.82 : 0.64) * breathe;
+            _ambientHalo.Opacity = (_musicAppDetected ? 0.44 : 0.32) * breathe;
         }
 
         EnsureGeometries(rect, _isNotch, Math.Round(expandDip, 1));
-        _rootCanvas.Opacity = _targetOpacity;
+        _rootCanvas.Opacity = _targetOpacity * _visualFade;
+    }
+
+    private void EnsureOuterClip(double canvasW, double canvasH, HitRectDip rect, bool isNotch)
+    {
+        if (_cachedClipRect == rect &&
+            _cachedClipIsNotch == isNotch &&
+            Math.Abs(_cachedCanvasW - canvasW) < 0.5 &&
+            Math.Abs(_cachedCanvasH - canvasH) < 0.5 &&
+            _cachedOuterClip is not null)
+        {
+            return;
+        }
+
+        _cachedClipRect = rect;
+        _cachedClipIsNotch = isNotch;
+        _cachedCanvasW = canvasW;
+        _cachedCanvasH = canvasH;
+        _cachedOuterClip = BuildOuterOnlyClipGeometry(canvasW, canvasH, rect, isNotch);
+        _rootCanvas.Clip = _cachedOuterClip;
     }
 
     private void EnsureGeometries(HitRectDip rect, bool isNotch, double expandDip)
@@ -513,7 +628,7 @@ internal sealed class IslandAuraWindow : Window
         _cachedGeomIsNotch = isNotch;
         _cachedGeomExpand = expandDip;
         _cachedPrimaryGeometry = BuildSilhouetteGeometry(rect, isNotch, expandDip);
-        _cachedAmbientGeometry = BuildSilhouetteGeometry(rect, isNotch, expandDip + 4.5);
+        _cachedAmbientGeometry = BuildSilhouetteGeometry(rect, isNotch, expandDip + 2.5);
 
         _silhouetteGlow.Data = _cachedPrimaryGeometry;
         _ambientHalo.Data = _cachedAmbientGeometry;
@@ -583,52 +698,5 @@ internal sealed class IslandAuraWindow : Window
         }
 
         return fallback;
-    }
-
-    private static WpfColor ShiftHue(WpfColor c, double degrees)
-    {
-        double r = c.R / 255.0;
-        double g = c.G / 255.0;
-        double b = c.B / 255.0;
-        double max = Math.Max(r, Math.Max(g, b));
-        double min = Math.Min(r, Math.Min(g, b));
-        double delta = max - min;
-        double l = (max + min) / 2.0;
-        double s = delta == 0 ? 0.65 : delta / (1 - Math.Abs(2 * l - 1));
-        double h = 0;
-        if (delta > 0)
-        {
-            if (max == r) h = 60 * (((g - b) / delta) % 6);
-            else if (max == g) h = 60 * (((b - r) / delta) + 2);
-            else h = 60 * (((r - g) / delta) + 4);
-        }
-
-        h = ((h + degrees) % 360 + 360) % 360;
-        return HslToRgb(h, Math.Clamp(s, 0.45, 0.92), Math.Clamp(l, 0.35, 0.68));
-    }
-
-    private static WpfColor HslToRgb(double hueDeg, double sat, double light)
-    {
-        double h = ((hueDeg % 360.0) + 360.0) % 360.0;
-        double s = Math.Clamp(sat, 0.0, 1.0);
-        double l = Math.Clamp(light, 0.0, 1.0);
-        double cVal = (1.0 - Math.Abs((2.0 * l) - 1.0)) * s;
-        double x = cVal * (1.0 - Math.Abs(((h / 60.0) % 2.0) - 1.0));
-        double m = l - (cVal / 2.0);
-
-        (double rp, double gp, double bp) = h switch
-        {
-            < 60 => (cVal, x, 0.0),
-            < 120 => (x, cVal, 0.0),
-            < 180 => (0.0, cVal, x),
-            < 240 => (0.0, x, cVal),
-            < 300 => (x, 0.0, cVal),
-            _ => (cVal, 0.0, x),
-        };
-
-        return WpfColor.FromRgb(
-            (byte)Math.Clamp((int)Math.Round((rp + m) * 255), 0, 255),
-            (byte)Math.Clamp((int)Math.Round((gp + m) * 255), 0, 255),
-            (byte)Math.Clamp((int)Math.Round((bp + m) * 255), 0, 255));
     }
 }

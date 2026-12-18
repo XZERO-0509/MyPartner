@@ -64,7 +64,7 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
             style={{
               marginTop: isNotch ? '-10px' : `${Math.min(18, settings.topMarginPx - 4)}px`,
               background:
-                'linear-gradient(90deg, rgba(56,189,248,0.55), rgba(167,139,250,0.55), rgba(244,114,182,0.5))',
+                'linear-gradient(90deg, rgba(66,133,244,0.58), rgba(56,189,248,0.55), rgba(139,92,246,0.58), rgba(236,72,153,0.48))',
             }}
           />
         )}
@@ -101,9 +101,10 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
             >
               <defs>
                 <linearGradient id="settings-preview-rgb" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#38bdf8" />
-                  <stop offset="50%" stopColor="#a78bfa" />
-                  <stop offset="100%" stopColor="#f472b6" />
+                  <stop offset="0%" stopColor="#4285f4" />
+                  <stop offset="38%" stopColor="#38bdf8" />
+                  <stop offset="72%" stopColor="#8b5cf6" />
+                  <stop offset="100%" stopColor="#ec4899" />
                 </linearGradient>
               </defs>
               <path
