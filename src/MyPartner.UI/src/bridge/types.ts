@@ -1258,6 +1258,7 @@ export type HostPushMessage =
   | { type: 'system:bluetooth'; payload: { devices: BluetoothDevicePayload[] } }
   | { type: 'captions:state'; payload: CaptionStatusSnapshot }
   | { type: 'captions:line'; payload: CaptionLineEntry }
+  | { type: 'captions:level'; payload: { audioLevel: number } }
   | { type: 'shelf:dragState'; payload: { isDraggingOverDesktopTop: boolean } }
   | { type: 'shelf:updated'; payload: { items: FileShelfItem[] } }
   | { type: 'clipboard:updated'; payload: { items: ClipboardEntry[] } }

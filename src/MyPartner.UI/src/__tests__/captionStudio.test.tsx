@@ -215,6 +215,11 @@ describe('Live Captions Studio & SRT Export', () => {
       expect(sendSpy).toHaveBeenCalledWith('captions:start', {});
     });
 
+    subscribers.forEach((cb) => cb({ type: 'captions:level', payload: { audioLevel: 0.72 } }));
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('Audio 72%');
+    });
+
     fireEvent.click(screen.getByTestId('captions-test-btn'));
     await waitFor(() => {
       expect(sendSpy).toHaveBeenCalledWith('captions:sendTest', {});

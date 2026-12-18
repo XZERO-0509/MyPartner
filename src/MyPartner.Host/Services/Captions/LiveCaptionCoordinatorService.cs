@@ -59,7 +59,11 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
     private string? _activeUtteranceLineId;
     private long _activeUtteranceTimestampMs;
     private long _lastMeterPublishTickMs;
+    private double _lastSentAudioLevel = -1;
+    private int _isTranscribing;
     private long _lastInterimTranslateTickMs;
+    private IReadOnlyList<CaptionAudioInputDevice> _cachedInputDevices = [];
+    private IReadOnlyList<CaptionWhisperModelInfo> _cachedModels = [];
     private int _testSampleIndex;
     private bool _disposed;
 
@@ -87,10 +91,12 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
 
     public event Action<CaptionStatusSnapshot>? StateChanged;
     public event Action<CaptionLineEntry>? LineEmitted;
+    public event Action<double>? AudioLevelChanged;
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        RefreshMetadataCaches();
         TryEnsureOverlayServerStarted();
         PublishStateSnapshot();
     }
@@ -98,6 +104,7 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
     public async Task<CaptionStatusSnapshot> GetStateAsync(CancellationToken cancellationToken = default)
     {
         await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        RefreshMetadataCaches();
         TryEnsureOverlayServerStarted();
         return BuildSnapshot();
     }
@@ -108,6 +115,7 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
         try
         {
             await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+            RefreshMetadataCaches();
             TryEnsureOverlayServerStarted();
 
             if (_isRunning)
@@ -276,6 +284,8 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
     {
         await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
         await DownloadModelCoreAsync(modelId, cancellationToken).ConfigureAwait(false);
+        RefreshMetadataCaches();
+        PublishStateSnapshot();
         return BuildSnapshot();
     }
 
@@ -285,6 +295,7 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
         bool deleted = await _whisperLocal.DeleteModelAsync(modelId, cancellationToken).ConfigureAwait(false);
         if (deleted)
         {
+            RefreshMetadataCaches();
             PublishStateSnapshot();
         }
 
@@ -480,10 +491,19 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
         }
 
         long nowMs = Environment.TickCount64;
-        if (nowMs - Volatile.Read(ref _lastMeterPublishTickMs) >= 110)
+        if (nowMs - Volatile.Read(ref _lastMeterPublishTickMs) >= 220 &&
+            Math.Abs(meterLevel - _lastSentAudioLevel) >= 0.03)
         {
             Volatile.Write(ref _lastMeterPublishTickMs, nowMs);
-            PublishStateSnapshot();
+            _lastSentAudioLevel = meterLevel;
+            try
+            {
+                AudioLevelChanged?.Invoke(Math.Round(meterLevel, 3));
+            }
+            catch
+            {
+                // Non-fatal UI dispatch guard.
+            }
         }
 
         if (!running)
@@ -501,8 +521,14 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
         Channel<CaptionAudioChunk>? channel = _chunkChannel;
         if (channel is not null && chunks.Count > 0)
         {
+            bool workerBusy = Volatile.Read(ref _isTranscribing) == 1;
             foreach (CaptionAudioChunk chunk in chunks)
             {
+                if (chunk.IsInterim && workerBusy)
+                {
+                    continue;
+                }
+
                 _ = channel.Writer.TryWrite(chunk);
             }
         }
@@ -520,13 +546,12 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
                 }
 
                 CaptionConfig cfg;
+                string prevLang;
+                Interlocked.Exchange(ref _isTranscribing, 1);
                 lock (_stateLock)
                 {
                     cfg = _config;
-                    if (_state == "listening")
-                    {
-                        _state = "transcribing";
-                    }
+                    prevLang = _detectedLanguage;
                 }
 
                 try
@@ -559,14 +584,15 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
                         continue;
                     }
 
-                    string detectedLang = !string.IsNullOrWhiteSpace(raw.DetectedLanguage)
-                        ? CaptionTextCleaner.NormalizeLanguageCode(raw.DetectedLanguage)
-                        : cfg.LanguageMode;
+                    string detectedLang = cfg.LanguageMode == "auto"
+                        ? CaptionTextCleaner.RefineDetectedLanguage(raw.DetectedLanguage, cleaned, prevLang == "auto" ? null : prevLang)
+                        : CaptionTextCleaner.NormalizeLanguageCode(cfg.LanguageMode);
                     string badge = CaptionTextCleaner.ToLanguageBadge(detectedLang);
                     int durationMs = Math.Clamp((int)Math.Round(chunk.Samples.Length * 1000.0 / CaptionAudioDsp.TargetSampleRate), 700, 12000);
 
                     string lineId;
                     long tsMs;
+                    bool shouldBroadcastState = false;
                     lock (_stateLock)
                     {
                         if (string.IsNullOrEmpty(_activeUtteranceLineId))
@@ -583,14 +609,20 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
                             _activeUtteranceLineId = null;
                         }
 
-                        if (!string.IsNullOrWhiteSpace(detectedLang) && detectedLang != "auto")
+                        if (!string.IsNullOrWhiteSpace(detectedLang) && detectedLang != "auto" && detectedLang != _detectedLanguage)
                         {
                             _detectedLanguage = detectedLang;
+                            shouldBroadcastState = true;
                         }
 
                         if (cfg.Engine == "whisperLocal")
                         {
-                            _activeBackend = _whisperLocal.ActiveBackend;
+                            string backend = _whisperLocal.ActiveBackend;
+                            if (!string.Equals(_activeBackend, backend, StringComparison.Ordinal))
+                            {
+                                _activeBackend = backend;
+                                shouldBroadcastState = true;
+                            }
                         }
                     }
 
@@ -606,6 +638,10 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
                         Confidence: raw.Confidence);
 
                     RecordAndBroadcastLine(entry);
+                    if (shouldBroadcastState)
+                    {
+                        PublishStateSnapshot();
+                    }
 
                     bool shouldTranslate = cfg.BilingualEnabled &&
                                            !CaptionTextCleaner.AreSameBaseLanguage(detectedLang, cfg.TargetLanguage);
@@ -635,18 +671,12 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
                     {
                         _statusMessage = ex.Message;
                     }
+
+                    PublishStateSnapshot();
                 }
                 finally
                 {
-                    lock (_stateLock)
-                    {
-                        if (_isRunning)
-                        {
-                            _state = "listening";
-                        }
-                    }
-
-                    PublishStateSnapshot();
+                    Interlocked.Exchange(ref _isTranscribing, 0);
                 }
             }
         }
@@ -677,9 +707,10 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
         lock (_stateLock)
         {
             cfg = _config;
-            detectedLang = !string.IsNullOrWhiteSpace(ev.DetectedLanguage)
-                ? ev.DetectedLanguage
-                : cfg.LanguageMode;
+            string rawLang = !string.IsNullOrWhiteSpace(ev.DetectedLanguage) ? ev.DetectedLanguage : cfg.LanguageMode;
+            detectedLang = cfg.LanguageMode == "auto"
+                ? CaptionTextCleaner.RefineDetectedLanguage(rawLang, cleaned, _detectedLanguage == "auto" ? null : _detectedLanguage)
+                : CaptionTextCleaner.NormalizeLanguageCode(cfg.LanguageMode);
             if (!string.IsNullOrWhiteSpace(detectedLang) && detectedLang != "auto")
             {
                 _detectedLanguage = detectedLang;
@@ -826,6 +857,10 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
         _sessionCts?.Dispose();
         _sessionCts = null;
 
+        await _whisperLocal.ReleaseLoadedModelAsync().ConfigureAwait(false);
+        Interlocked.Exchange(ref _isTranscribing, 0);
+        _lastSentAudioLevel = -1;
+
         CaptionOverlayStyle style;
         string detected;
         lock (_stateLock)
@@ -934,13 +969,24 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
         }
     }
 
-    private CaptionStatusSnapshot BuildSnapshot()
+    private void RefreshMetadataCaches()
     {
         IReadOnlyList<CaptionAudioInputDevice> inputDevices = CoreAudioEndpointClient.EnumerateActiveCaptureEndpoints();
         IReadOnlyList<CaptionWhisperModelInfo> models = _whisperLocal.ListModels();
-
         lock (_stateLock)
         {
+            _cachedInputDevices = inputDevices;
+            _cachedModels = models;
+        }
+    }
+
+    private CaptionStatusSnapshot BuildSnapshot()
+    {
+        lock (_stateLock)
+        {
+            IReadOnlyList<CaptionWhisperModelInfo> models = _cachedModels.Count > 0 ? _cachedModels : _whisperLocal.ListModels();
+            IReadOnlyList<CaptionAudioInputDevice> inputDevices = _cachedInputDevices;
+
             return new CaptionStatusSnapshot(
                 IsRunning: _isRunning,
                 State: _state,

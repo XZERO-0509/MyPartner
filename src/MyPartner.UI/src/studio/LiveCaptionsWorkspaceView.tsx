@@ -120,6 +120,7 @@ export function LiveCaptionsWorkspaceView({
   const [snapshot, setSnapshot] = useState<CaptionStatusSnapshot | null>(null);
   const [config, setConfig] = useState<CaptionConfig>(DEFAULT_CONFIG);
   const [lines, setLines] = useState<CaptionLineEntry[]>([]);
+  const [audioLevel, setAudioLevel] = useState(0);
   const [activeSubTab, setActiveSubTab] = useState<ConfigSubTab>('engine');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -134,6 +135,7 @@ export function LiveCaptionsWorkspaceView({
     setSnapshot(next);
     setConfig(next.config);
     setLines(next.recentLines ?? []);
+    setAudioLevel(next.audioLevel ?? 0);
     setVocabDraft(next.config.customVocabularyPrompt ?? '');
     if (next.statusMessage && next.state === 'error') {
       setErrorBanner(next.statusMessage);
@@ -158,6 +160,7 @@ export function LiveCaptionsWorkspaceView({
         const incoming = msg.payload;
         setSnapshot(incoming);
         setConfig(incoming.config);
+        setAudioLevel(incoming.audioLevel ?? 0);
         if (incoming.recentLines) {
           setLines(incoming.recentLines);
         }
@@ -166,6 +169,8 @@ export function LiveCaptionsWorkspaceView({
         } else if (incoming.state !== 'error') {
           setErrorBanner(null);
         }
+      } else if (msg.type === 'captions:level') {
+        setAudioLevel(msg.payload.audioLevel ?? 0);
       } else if (msg.type === 'captions:line') {
         const entry = msg.payload;
         setLines((prev) => {
@@ -373,7 +378,7 @@ export function LiveCaptionsWorkspaceView({
     }, stepMs);
     return () => clearInterval(timer);
   }, [activePreviewLine?.id, activePreviewLine?.originalText, activePreviewLine?.durationMs, activePreviewGroups.length, config.style.displayMode, config.style.wordsPerChunk]);
-  const meterPct = Math.round(Math.min(1, Math.max(0, snapshot?.audioLevel ?? 0)) * 100);
+  const meterPct = Math.round(Math.min(1, Math.max(0, audioLevel)) * 100);
   const stateLabel = (() => {
     switch (snapshot?.state) {
       case 'starting':

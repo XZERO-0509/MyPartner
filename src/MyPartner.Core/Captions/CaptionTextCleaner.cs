@@ -225,6 +225,143 @@ public static partial class CaptionTextCleaner
         return string.Equals(srcBase, tgtBase, StringComparison.OrdinalIgnoreCase);
     }
 
+    private static readonly HashSet<string> IndonesianLexicalMarkers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "aku", "kamu", "saya", "yang", "tidak", "nggak", "enggak", "gak", "dengan", "untuk",
+        "sudah", "udah", "kalau", "kalo", "semuanya", "terima", "kasih", "selamat", "banget",
+        "bisa", "jadi", "lagi", "sekarang", "gimana", "kenapa", "apa", "kita", "mereka", "ini",
+        "itu", "dari", "adalah", "atau", "juga", "belum", "harus", "mau", "buat", "hari",
+        "kalian", "teman", "halo", "mantap", "bagus", "bgt", "aja", "dong", "deh", "nih",
+    };
+
+    private static readonly HashSet<string> EnglishLexicalMarkers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "the", "this", "that", "with", "from", "have", "would", "could", "should", "welcome",
+        "everyone", "because", "really", "about", "they", "their", "you", "are", "what",
+        "when", "where", "please", "thank", "thanks", "hello", "today", "stream", "live",
+        "guys", "just", "like", "know", "think", "going", "right", "here", "very", "much",
+    };
+
+    public static string RefineDetectedLanguage(string? whisperLang, string? decodedText, string? previousConfidentLang = null)
+    {
+        string normalized = NormalizeLanguageCode(whisperLang);
+        if (!string.IsNullOrWhiteSpace(decodedText))
+        {
+            bool hasHiraganaOrKatakana = false;
+            bool hasHangul = false;
+            bool hasHan = false;
+            bool hasCyrillic = false;
+            bool hasArabic = false;
+            bool hasThai = false;
+            bool hasDevanagari = false;
+
+            foreach (char ch in decodedText)
+            {
+                if (ch is (>= '\u3040' and <= '\u30FF') or (>= '\uFF66' and <= '\uFF9F'))
+                {
+                    hasHiraganaOrKatakana = true;
+                }
+                else if (ch is (>= '\uAC00' and <= '\uD7AF') or (>= '\u1100' and <= '\u11FF'))
+                {
+                    hasHangul = true;
+                }
+                else if (ch is >= '\u4E00' and <= '\u9FFF')
+                {
+                    hasHan = true;
+                }
+                else if (ch is >= '\u0400' and <= '\u04FF')
+                {
+                    hasCyrillic = true;
+                }
+                else if (ch is >= '\u0600' and <= '\u06FF')
+                {
+                    hasArabic = true;
+                }
+                else if (ch is >= '\u0E00' and <= '\u0E7F')
+                {
+                    hasThai = true;
+                }
+                else if (ch is >= '\u0900' and <= '\u097F')
+                {
+                    hasDevanagari = true;
+                }
+            }
+
+            if (hasHiraganaOrKatakana)
+            {
+                return "ja";
+            }
+
+            if (hasHangul)
+            {
+                return "ko";
+            }
+
+            if (hasHan)
+            {
+                return string.Equals(normalized, "zh-TW", StringComparison.OrdinalIgnoreCase) ? "zh-TW" : "zh";
+            }
+
+            if (hasThai)
+            {
+                return "th";
+            }
+
+            if (hasArabic)
+            {
+                return "ar";
+            }
+
+            if (hasDevanagari)
+            {
+                return "hi";
+            }
+
+            if (hasCyrillic && normalized is "" or "auto" or "en")
+            {
+                return "ru";
+            }
+
+            string[] tokens = decodedText.Split(
+                [' ', '\t', ',', '.', '!', '?', ';', ':', '"', '\'', '(', ')', '-', '—'],
+                StringSplitOptions.RemoveEmptyEntries);
+            int idHits = 0;
+            int enHits = 0;
+            foreach (string token in tokens)
+            {
+                if (IndonesianLexicalMarkers.Contains(token))
+                {
+                    idHits++;
+                }
+
+                if (EnglishLexicalMarkers.Contains(token))
+                {
+                    enHits++;
+                }
+            }
+
+            if (idHits >= 2 && idHits > enHits)
+            {
+                return "id";
+            }
+
+            if (enHits >= 2 && enHits > idHits)
+            {
+                return "en";
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(normalized) && !string.Equals(normalized, "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            return normalized;
+        }
+
+        string prev = NormalizeLanguageCode(previousConfidentLang);
+        return !string.IsNullOrWhiteSpace(prev) && !string.Equals(prev, "auto", StringComparison.OrdinalIgnoreCase)
+            ? prev
+            : "auto";
+    }
+
     public static IReadOnlyList<string> SplitIntoWordChunks(string? text, int wordsPerChunk)
     {
         if (string.IsNullOrWhiteSpace(text))

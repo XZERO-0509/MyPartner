@@ -205,6 +205,54 @@ public static class CaptionAudioDsp
 
         return pcm;
     }
+
+    /// <summary>
+    /// Normalizes quiet speech recordings toward optimal Whisper encoder levels (-16 dBFS target RMS)
+    /// without boosting pure silence or clipping louder peaks, improving both transcription &amp; language-ID accuracy.
+    /// </summary>
+    public static float[] NormalizeForSpeech(ReadOnlySpan<float> samples16k)
+    {
+        if (samples16k.IsEmpty)
+        {
+            return [];
+        }
+
+        double sumSq = 0;
+        float peak = 0;
+        for (int i = 0; i < samples16k.Length; i++)
+        {
+            float s = samples16k[i];
+            sumSq += s * s;
+            float abs = MathF.Abs(s);
+            if (abs > peak)
+            {
+                peak = abs;
+            }
+        }
+
+        double rms = Math.Sqrt(sumSq / samples16k.Length);
+        float[] output = samples16k.ToArray();
+        if (rms < 0.0025 || rms >= 0.14)
+        {
+            return output;
+        }
+
+        float targetGain = Math.Clamp((float)(0.15 / rms), 1.0f, 8.0f);
+        float safePeakGain = peak > 0.001f ? Math.Min(targetGain, 0.90f / peak) : targetGain;
+        float gain = Math.Max(1.0f, safePeakGain);
+        if (gain <= 1.05f)
+        {
+            return output;
+        }
+
+        for (int i = 0; i < output.Length; i++)
+        {
+            float scaled = output[i] * gain;
+            output[i] = MathF.Abs(scaled) > 0.90f ? MathF.Tanh(scaled) : scaled;
+        }
+
+        return output;
+    }
 }
 
 /// <summary>
@@ -215,6 +263,8 @@ public sealed class SpeechUtteranceChunker
 {
     private const int PreRollCapacity = 4800; // 300 ms @ 16 kHz
     private const int MinSpeechSamples = 4000; // 250 ms
+    private const int MaxInterimSilenceSamples = 1600; // Do not emit interims during >100 ms silence
+    private const int MaxInterimWindowSamples = 96000; // Cap interim Whisper window to 6 s for low CPU
 
     private readonly float[] _preRoll = new float[PreRollCapacity];
     private int _preRollWriteIdx;
@@ -250,7 +300,7 @@ public sealed class SpeechUtteranceChunker
         _silenceThresholdDb = Math.Clamp(silenceThresholdDb, -65.0, -15.0);
         _chunkPauseMs = Math.Clamp(chunkPauseMs, 300, 5000);
         _maxSegmentSeconds = Math.Clamp(maxSegmentSeconds, 3.0, 20.0);
-        _interimEmitIntervalSamples = fastInterimMode ? 14400 : 24000;
+        _interimEmitIntervalSamples = fastInterimMode ? 22400 : 35200;
     }
 
     public void Reset()
@@ -360,12 +410,16 @@ public sealed class SpeechUtteranceChunker
         }
 
         if (emitInterims &&
+            _silenceSamples <= MaxInterimSilenceSamples &&
             _samplesSinceLastInterim >= _interimEmitIntervalSamples &&
             _utterance.Count >= CaptionAudioDsp.TargetSampleRate)
         {
             _samplesSinceLastInterim = 0;
-            double avgRms = _utterance.Count > 0 ? Math.Sqrt(_utteranceEnergySum / _utterance.Count) : rms;
-            emitted.Add(new CaptionAudioChunk([.. _utterance], avgRms, IsInterim: true));
+            int offset = Math.Max(0, _utterance.Count - MaxInterimWindowSamples);
+            int count = _utterance.Count - offset;
+            float[] windowSamples = _utterance.GetRange(offset, count).ToArray();
+            (double winRms, _, _) = CaptionAudioDsp.ComputeRmsAndDbfs(windowSamples);
+            emitted.Add(new CaptionAudioChunk(windowSamples, winRms, IsInterim: true));
         }
     }
 

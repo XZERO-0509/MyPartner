@@ -436,6 +436,10 @@ public partial class App : WpfApplication
             PostToIslandSafely("captions:line", captionLine);
             PostToWindowSafely(() => _aiStudioWindow, (w, t, p) => w.PostPushMessage(t, p), "captions:line", captionLine);
         };
+        _liveCaptionService.AudioLevelChanged += level =>
+        {
+            PostToWindowSafely(() => _aiStudioWindow, (w, t, p) => w.PostPushMessage(t, p), "captions:level", new { audioLevel = level });
+        };
 
         dispatcher.BindAiHostService(_aiOrchestratorService);
         dispatcher.BindWeatherHostService(_weatherService);

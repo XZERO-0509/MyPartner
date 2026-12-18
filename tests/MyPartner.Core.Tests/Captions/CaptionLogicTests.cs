@@ -177,6 +177,52 @@ public sealed class CaptionLogicTests : IDisposable
     }
 
     [Fact]
+    public void NormalizeForSpeech_BoostsQuietAudioWithoutClipping()
+    {
+        float[] quiet = new float[1600];
+        for (int i = 0; i < quiet.Length; i++)
+        {
+            quiet[i] = 0.02f * MathF.Sin(2f * MathF.PI * 220f * i / 16000f);
+        }
+
+        float[] normalized = CaptionAudioDsp.NormalizeForSpeech(quiet);
+        (double rmsBefore, _, _) = CaptionAudioDsp.ComputeRmsAndDbfs(quiet);
+        (double rmsAfter, _, _) = CaptionAudioDsp.ComputeRmsAndDbfs(normalized);
+        Assert.True(rmsAfter > rmsBefore * 4.0);
+        Assert.All(normalized, static s => Assert.InRange(s, -0.95f, 0.95f));
+    }
+
+    [Fact]
+    public void RefineDetectedLanguage_FixesMislabeledIndonesianAndCjk()
+    {
+        Assert.Equal("id", CaptionTextCleaner.RefineDetectedLanguage("ms", "Halo semuanya selamat datang di live hari ini ya", null));
+        Assert.Equal("id", CaptionTextCleaner.RefineDetectedLanguage("en", "Aku sudah makan tapi belum ngantuk banget nih", null));
+        Assert.Equal("en", CaptionTextCleaner.RefineDetectedLanguage("nl", "Welcome everyone today we are testing the live stream", null));
+        Assert.Equal("ja", CaptionTextCleaner.RefineDetectedLanguage("en", "みなさん、こんにちは！", null));
+        Assert.Equal("ko", CaptionTextCleaner.RefineDetectedLanguage("en", "안녕하세요 여러분", null));
+        Assert.Equal("zh", CaptionTextCleaner.RefineDetectedLanguage("en", "大家好欢迎来到直播间", null));
+        Assert.Equal("id", CaptionTextCleaner.RefineDetectedLanguage("auto", "Oke", "id"));
+    }
+
+    [Fact]
+    public void SpeechUtteranceChunker_NeverEmitsInterimChunksDuringExtendedPause()
+    {
+        var chunker = new SpeechUtteranceChunker(silenceThresholdDb: -35, chunkPauseMs: 4000, maxSegmentSeconds: 8.0, fastInterimMode: true);
+
+        float[] voice = new float[19200]; // 1.2 s voice
+        for (int i = 0; i < voice.Length; i++)
+        {
+            voice[i] = 0.25f * MathF.Sin(2f * MathF.PI * 300f * i / 16000f);
+        }
+        _ = chunker.AppendSamples(voice, emitInterims: true);
+
+        // 2.5 s of silence (> 300ms interim silence gate) should emit zero redundant interim chunks
+        float[] silence2_5s = new float[40000];
+        var duringSilence = chunker.AppendSamples(silence2_5s, emitInterims: true);
+        Assert.Empty(duringSilence);
+    }
+
+    [Fact]
     public void CaptionConfig_Normalize_ClampsInvalidRangesAndColors()
     {
         var dirty = new CaptionConfig(

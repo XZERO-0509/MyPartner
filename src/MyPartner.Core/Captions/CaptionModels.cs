@@ -182,9 +182,9 @@ public static class CaptionModelCatalog
 
     public static IReadOnlyList<CaptionModelDescriptor> All { get; } =
     [
-        new("base", "Base (Fast · 142 MB)", "ggml-base.bin", 142, false),
-        new("small", "Small (Balanced · 466 MB)", "ggml-small.bin", 466, false),
-        new("medium", "Medium (High Accuracy · 1.5 GB)", "ggml-medium.bin", 1530, false),
+        new("base-q5_1", "Base Q5 (Ultra-Light · 60 MB)", "ggml-base-q5_1.bin", 60, false),
+        new("small-q5_1", "Small Q5 (Fast & Low RAM · 190 MB)", "ggml-small-q5_1.bin", 190, false),
+        new("small", "Small Full (Balanced · 466 MB)", "ggml-small.bin", 466, false),
         new("large-v3-turbo-q5_0", "Large v3 Turbo Q5 (Recommended · 574 MB)", "ggml-large-v3-turbo-q5_0.bin", 574, true),
         new("large-v3-turbo", "Large v3 Turbo Full (Max Accuracy · 1.6 GB)", "ggml-large-v3-turbo.bin", 1620, false),
     ];
