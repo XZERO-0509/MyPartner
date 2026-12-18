@@ -83,6 +83,7 @@ internal partial class IslandWindow : Window
 
     public event Action<IReadOnlyList<HitRectDip>>? HitRectsUpdated;
     public event Action<Win32Interop.RECT, double>? MonitorPlacementUpdated;
+    public event Action? TopmostRestored;
 
     public async Task InitializeBridgeAsync(
         CoreWebView2Environment environment,
@@ -693,6 +694,7 @@ internal partial class IslandWindow : Window
                 0,
                 0,
                 Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOACTIVATE);
+            TopmostRestored?.Invoke();
         }
     }
 

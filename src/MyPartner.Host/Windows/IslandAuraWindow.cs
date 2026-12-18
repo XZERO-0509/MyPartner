@@ -3,36 +3,40 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Shapes;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using MyPartner.Core.Island;
 using MyPartner.Host.Interop;
 using MyPartner.Host.Services;
-using WpfBrush = System.Windows.Media.Brush;
 using WpfColor = System.Windows.Media.Color;
-using WpfEllipse = System.Windows.Shapes.Ellipse;
+using WpfGeometry = System.Windows.Media.Geometry;
+using WpfPath = System.Windows.Shapes.Path;
+using WpfPoint = System.Windows.Point;
+using WpfSize = System.Windows.Size;
 
 namespace MyPartner.Host.Windows;
 
 /// <summary>
-/// Permanently click-through (<c>WS_EX_TRANSPARENT | WS_EX_NOACTIVATE</c>) transparent WPF window
-/// positioned immediately behind <see cref="IslandWindow"/> to render unclipped outer beat-reactive
-/// album-art auras and subtle RGB halos around the Dynamic Island without interrupting hit-testing.
+/// Permanently click-through (<c>WS_EX_TRANSPARENT | WS_EX_NOACTIVATE</c>) layered WPF window
+/// positioned immediately behind <see cref="IslandWindow"/> to render unclipped outer Gaussian
+/// backlit RGB halos and beat-reactive album-art glows matching the Pill or Notch contour.
 /// </summary>
 internal sealed class IslandAuraWindow : Window
 {
     private readonly Canvas _rootCanvas;
-    private readonly WpfEllipse _leftLobe;
-    private readonly WpfEllipse _rightLobe;
-    private readonly WpfEllipse _centerBloom;
-    private readonly RadialGradientBrush _leftBrush;
-    private readonly RadialGradientBrush _rightBrush;
-    private readonly RadialGradientBrush _centerBrush;
+    private readonly WpfPath _ambientHalo;
+    private readonly WpfPath _silhouetteGlow;
+    private readonly BlurEffect _ambientBlur;
+    private readonly BlurEffect _glowBlur;
+    private readonly LinearGradientBrush _ambientBrush;
+    private readonly LinearGradientBrush _silhouetteBrush;
+    private readonly RotateTransform _gradientRotate;
     private readonly DispatcherTimer _renderTimer;
 
     private nint _hwnd;
     private nint _islandHwnd;
     private Win32Interop.RECT _lastBoundsPx;
+    private double _lastDpiScale = 1.0;
 
     private HitRectDip? _primaryRect;
     private bool _isHidden;
@@ -58,6 +62,12 @@ internal sealed class IslandAuraWindow : Window
     private double _rgbHueDeg = 195.0;
     private long _lastTickMs;
 
+    private HitRectDip? _cachedGeomRect;
+    private bool _cachedGeomIsNotch;
+    private double _cachedGeomExpand = double.NaN;
+    private WpfGeometry? _cachedAmbientGeometry;
+    private WpfGeometry? _cachedPrimaryGeometry;
+
     public IslandAuraWindow()
     {
         Title = "MyPartner Island Aura";
@@ -77,25 +87,44 @@ internal sealed class IslandAuraWindow : Window
         {
             Background = System.Windows.Media.Brushes.Transparent,
             IsHitTestVisible = false,
-            ClipToBounds = true,
+            ClipToBounds = false,
             Opacity = 0,
         };
 
-        _leftLobe = new WpfEllipse { IsHitTestVisible = false };
-        _rightLobe = new WpfEllipse { IsHitTestVisible = false };
-        _centerBloom = new WpfEllipse { IsHitTestVisible = false };
+        _gradientRotate = new RotateTransform(0, 0.5, 0.5);
+        _ambientBrush = CreateReusableGradientBrush(_gradientRotate);
+        _silhouetteBrush = CreateReusableGradientBrush(_gradientRotate);
 
-        _leftBrush = CreateReusableRadialBrush();
-        _rightBrush = CreateReusableRadialBrush();
-        _centerBrush = CreateReusableRadialBrush();
-        _leftLobe.Fill = _leftBrush;
-        _rightLobe.Fill = _rightBrush;
-        _centerBloom.Fill = _centerBrush;
+        _ambientBlur = new BlurEffect
+        {
+            Radius = 26,
+            KernelType = KernelType.Gaussian,
+            RenderingBias = RenderingBias.Performance,
+        };
+        _glowBlur = new BlurEffect
+        {
+            Radius = 16,
+            KernelType = KernelType.Gaussian,
+            RenderingBias = RenderingBias.Performance,
+        };
 
-        _rootCanvas.Children.Add(_centerBloom);
-        _rootCanvas.Children.Add(_leftLobe);
-        _rootCanvas.Children.Add(_rightLobe);
+        _ambientHalo = new WpfPath
+        {
+            IsHitTestVisible = false,
+            Fill = _ambientBrush,
+            Effect = _ambientBlur,
+            Opacity = 0,
+        };
+        _silhouetteGlow = new WpfPath
+        {
+            IsHitTestVisible = false,
+            Fill = _silhouetteBrush,
+            Effect = _glowBlur,
+            Opacity = 0,
+        };
 
+        _rootCanvas.Children.Add(_ambientHalo);
+        _rootCanvas.Children.Add(_silhouetteGlow);
         Content = _rootCanvas;
 
         _renderTimer = new DispatcherTimer(DispatcherPriority.Render)
@@ -116,14 +145,8 @@ internal sealed class IslandAuraWindow : Window
             return;
         }
 
-        if (HwndSource.FromHwnd(_hwnd)?.CompositionTarget is { } target)
-        {
-            target.BackgroundColor = Colors.Transparent;
-        }
-
-        var margins = new Win32Interop.MARGINS(-1);
-        _ = Win32Interop.DwmExtendFrameIntoClientArea(_hwnd, ref margins);
-
+        // Note: NEVER call DwmExtendFrameIntoClientArea on an AllowsTransparency=true (WS_EX_LAYERED)
+        // WPF window — Windows stops compositing layered alpha pixels when DWM glass frames overlap it.
         int excludeFromPeek = 1;
         _ = Win32Interop.DwmSetWindowAttribute(_hwnd, Win32Interop.DWMWA_EXCLUDED_FROM_PEEK, ref excludeFromPeek, sizeof(int));
         _ = Win32Interop.DwmSetWindowAttribute(_hwnd, Win32Interop.DWMWA_DISALLOW_PEEK, ref excludeFromPeek, sizeof(int));
@@ -148,11 +171,38 @@ internal sealed class IslandAuraWindow : Window
         base.OnClosed(e);
     }
 
-    public void SyncMonitorBounds(Win32Interop.RECT boundsPx, nint islandHwnd)
+    public void SyncMonitorBounds(Win32Interop.RECT boundsPx, nint islandHwnd, double dpiScale = 1.0)
     {
         _lastBoundsPx = boundsPx;
         _islandHwnd = islandHwnd;
+        if (double.IsFinite(dpiScale) && dpiScale > 0)
+        {
+            _lastDpiScale = dpiScale;
+        }
+
         ApplyBoundsAndZOrder();
+    }
+
+    public void EnsureBehindIsland(nint islandHwnd)
+    {
+        if (islandHwnd != 0)
+        {
+            _islandHwnd = islandHwnd;
+        }
+
+        if (_hwnd == 0 || _islandHwnd == 0)
+        {
+            return;
+        }
+
+        _ = Win32Interop.SetWindowPos(
+            _hwnd,
+            _islandHwnd,
+            0,
+            0,
+            0,
+            0,
+            Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOACTIVATE);
     }
 
     public void UpdateHitRects(IReadOnlyList<HitRectDip>? rects)
@@ -175,6 +225,17 @@ internal sealed class IslandAuraWindow : Window
         bool likelyIdle = primary is not null && !_isExpanded && primary.Width <= 240 && primary.Height <= 50;
         _isIdle = likelyIdle && !_isPlaying;
         _isNotch = primary?.FlatTop ?? _isNotch;
+
+        if (_isNotch)
+        {
+            _rootCanvas.Clip = new RectangleGeometry(new Rect(0, 0, Math.Max(Width, 540), Math.Max(Height, 520)));
+        }
+        else
+        {
+            _rootCanvas.Clip = null;
+        }
+
+        EnsureBehindIsland(_islandHwnd);
         RefreshAnimationLoopState();
     }
 
@@ -191,7 +252,7 @@ internal sealed class IslandAuraWindow : Window
         double activeOpacity = Math.Clamp(settings.ActiveOpacityPercent / 100.0, 0.2, 1.0);
         double idleOpacity = Math.Clamp(settings.IdleOpacityPercent / 100.0, 0.05, 1.0);
         _targetOpacity = _isIdle && !_musicAppDetected && settings.IdleFadeEnabled
-            ? Math.Max(idleOpacity, 0.32)
+            ? Math.Max(idleOpacity, 0.40)
             : activeOpacity;
 
         RefreshAnimationLoopState();
@@ -264,6 +325,69 @@ internal sealed class IslandAuraWindow : Window
         };
     }
 
+    internal static WpfGeometry BuildSilhouetteGeometry(HitRectDip rect, bool isNotch, double expandDip)
+    {
+        double expand = Math.Clamp(double.IsFinite(expandDip) ? expandDip : 0.0, 0.0, 24.0);
+        if (!isNotch)
+        {
+            double x = rect.X - expand;
+            double y = rect.Y - expand;
+            double w = Math.Max(4.0, rect.Width + (expand * 2.0));
+            double h = Math.Max(4.0, rect.Height + (expand * 2.0));
+            double baseRadius = rect.CornerRadius > 0 ? rect.CornerRadius : Math.Min(rect.Width, rect.Height) * 0.5;
+            double rx = Math.Clamp(baseRadius + expand, 0.0, Math.Min(w, h) * 0.5);
+            var pill = new RectangleGeometry(new Rect(x, y, w, h), rx, rx);
+            pill.Freeze();
+            return pill;
+        }
+
+        double nx = rect.X - expand;
+        double ny = Math.Max(0.0, rect.Y);
+        double nw = Math.Max(20.0, rect.Width + (expand * 2.0));
+        double nh = Math.Max(16.0, rect.Height + expand);
+        double ear = Math.Clamp(rect.NotchEarDip > 0 ? rect.NotchEarDip : 12.0, 0.0, Math.Min(nw / 3.0, nh / 2.0));
+        double nr = Math.Clamp((rect.CornerRadius > 0 ? rect.CornerRadius : 15.0) + (expand * 0.65), 4.0, Math.Min((nw - (2.0 * ear)) / 2.0, Math.Max(4.0, nh - ear)));
+
+        var figure = new PathFigure
+        {
+            StartPoint = new WpfPoint(nx, ny),
+            IsClosed = true,
+            IsFilled = true,
+        };
+        figure.Segments.Add(new BezierSegment(
+            new WpfPoint(nx + (ear * 0.58), ny),
+            new WpfPoint(nx + ear, ny + (ear * 0.42)),
+            new WpfPoint(nx + ear, ny + ear),
+            isStroked: true));
+        figure.Segments.Add(new LineSegment(new WpfPoint(nx + ear, ny + nh - nr), isStroked: true));
+        figure.Segments.Add(new ArcSegment(
+            new WpfPoint(nx + ear + nr, ny + nh),
+            new WpfSize(nr, nr),
+            0,
+            isLargeArc: false,
+            SweepDirection.Counterclockwise,
+            isStroked: true));
+        figure.Segments.Add(new LineSegment(new WpfPoint(nx + nw - ear - nr, ny + nh), isStroked: true));
+        figure.Segments.Add(new ArcSegment(
+            new WpfPoint(nx + nw - ear, ny + nh - nr),
+            new WpfSize(nr, nr),
+            0,
+            isLargeArc: false,
+            SweepDirection.Counterclockwise,
+            isStroked: true));
+        figure.Segments.Add(new LineSegment(new WpfPoint(nx + nw - ear, ny + ear), isStroked: true));
+        figure.Segments.Add(new BezierSegment(
+            new WpfPoint(nx + nw - ear, ny + (ear * 0.42)),
+            new WpfPoint(nx + nw - (ear * 0.58), ny),
+            new WpfPoint(nx + nw, ny),
+            isStroked: true));
+
+        var pathGeom = new PathGeometry();
+        pathGeom.Figures.Add(figure);
+        pathGeom.Freeze();
+        return pathGeom;
+    }
+
     private bool IsEffectivelyVisible()
     {
         if (_isHidden || _primaryRect is null)
@@ -285,6 +409,8 @@ internal sealed class IslandAuraWindow : Window
         {
             _renderTimer.Stop();
             _rootCanvas.Opacity = 0;
+            _ambientHalo.Opacity = 0;
+            _silhouetteGlow.Opacity = 0;
             return;
         }
 
@@ -313,109 +439,107 @@ internal sealed class IslandAuraWindow : Window
             return;
         }
 
-        // Smooth envelope interpolation for liquid beat motion.
         double attackRate = _targetPulse > _smoothPulse ? 18.0 : 9.0;
         _smoothPulse += (_targetPulse - _smoothPulse) * Math.Clamp(dtSec * attackRate, 0.08, 1.0);
         _smoothBass += (_targetBass - _smoothBass) * Math.Clamp(dtSec * 12.0, 0.08, 1.0);
 
         bool beatMode = _isPlaying && _musicBeatAuraEnabled;
-        double spinSpeed = beatMode ? 1.15 : (_musicAppDetected ? 0.92 : 0.62);
-        _rgbPhase = (_rgbPhase + dtSec * spinSpeed) % (Math.PI * 2.0);
-        _rgbHueDeg = (_rgbHueDeg + dtSec * (_musicAppDetected ? 48.0 : 34.0)) % 360.0;
+        double spinSpeed = beatMode ? 65.0 : (_musicAppDetected ? 64.0 : 42.0);
+        _rgbPhase = (_rgbPhase + dtSec * (beatMode ? 1.25 : 0.85)) % (Math.PI * 2.0);
+        _rgbHueDeg = (_rgbHueDeg + dtSec * (_musicAppDetected ? 54.0 : 38.0)) % 360.0;
+        _gradientRotate.Angle = (_gradientRotate.Angle + dtSec * spinSpeed) % 360.0;
 
-        double earPad = _isNotch ? Math.Max(0, rect.NotchEarDip * 0.4) : 0;
-        double cx = rect.X + (rect.Width * 0.5);
-        double cy = rect.Y + (rect.Height * (_isNotch ? 0.58 : 0.5));
-
+        double expandDip;
         if (beatMode)
         {
-            double scaleBias = _isExpanded ? 0.72 : 1.0;
-            double spread = (24.0 + (_smoothPulse * 24.0) + (_smoothBass * 10.0)) * scaleBias;
-            double verticalSpread = (16.0 + (_smoothPulse * 18.0)) * scaleBias;
-            double totalW = rect.Width + (spread * 2.0) + earPad;
-            double totalH = rect.Height + (verticalSpread * 2.0);
+            double scaleBias = _isExpanded ? 0.65 : 1.0;
+            expandDip = (2.5 + (_smoothPulse * 5.5) + (_smoothBass * 2.5)) * scaleBias;
+            _glowBlur.Radius = 15.0 + (_smoothPulse * 18.0);
+            _ambientBlur.Radius = 26.0 + (_smoothPulse * 24.0);
 
-            double c1Alpha = Math.Clamp((0.26 + (_smoothPulse * 0.44) + (_targetEnergy * 0.12)) * (_isExpanded ? 0.85 : 1.0), 0.16, 0.80);
-            double c2Alpha = Math.Clamp((0.22 + (_smoothBass * 0.36) + (_smoothPulse * 0.18)) * (_isExpanded ? 0.85 : 1.0), 0.12, 0.70);
-            double driftX = Math.Cos(_rgbPhase) * Math.Min(36.0, rect.Width * 0.22);
+            UpdateBrushColors(_ambientBrush, _primaryColor, _secondaryColor, _primaryColor, _secondaryColor);
+            UpdateBrushColors(_silhouetteBrush, _primaryColor, _secondaryColor, _primaryColor, _secondaryColor);
 
-            PositionRadialEllipse(_leftLobe, _leftBrush, cx - (rect.Width * 0.22) + driftX, cy, totalW * 0.74, totalH * 1.18, _primaryColor, c1Alpha);
-            PositionRadialEllipse(_rightLobe, _rightBrush, cx + (rect.Width * 0.22) - driftX, cy, totalW * 0.74, totalH * 1.18, _secondaryColor, c2Alpha);
-            PositionRadialEllipse(_centerBloom, _centerBrush, cx, cy, totalW * 0.98, totalH * 1.06, BlendColors(_primaryColor, _secondaryColor, 0.5), c1Alpha * 0.52);
+            double pulseOpacity = Math.Clamp((0.46 + (_smoothPulse * 0.48) + (_targetEnergy * 0.08)) * (_isExpanded ? 0.82 : 1.0), 0.32, 0.94);
+            _silhouetteGlow.Opacity = pulseOpacity;
+            _ambientHalo.Opacity = pulseOpacity * 0.56;
         }
         else if (_isPlaying && _ambientGlow)
         {
-            double totalW = rect.Width + 40.0 + earPad;
-            double totalH = rect.Height + 28.0;
-            PositionRadialEllipse(_leftLobe, _leftBrush, cx - (rect.Width * 0.16), cy, totalW * 0.68, totalH, _primaryColor, 0.26);
-            PositionRadialEllipse(_rightLobe, _rightBrush, cx + (rect.Width * 0.16), cy, totalW * 0.68, totalH, _secondaryColor, 0.20);
-            PositionRadialEllipse(_centerBloom, _centerBrush, cx, cy, totalW * 0.85, totalH * 0.9, _primaryColor, 0.16);
+            expandDip = 3.0;
+            _glowBlur.Radius = 18.0;
+            _ambientBlur.Radius = 28.0;
+            UpdateBrushColors(_ambientBrush, _primaryColor, _secondaryColor, _primaryColor, _secondaryColor);
+            UpdateBrushColors(_silhouetteBrush, _primaryColor, _secondaryColor, _primaryColor, _secondaryColor);
+            _silhouetteGlow.Opacity = 0.56;
+            _ambientHalo.Opacity = 0.32;
         }
         else
         {
-            // Soft, luminous diffused RGB glow continuously rotating and fading through colors.
-            double breathe = 0.90 + 0.10 * Math.Sin(_rgbPhase * 1.3);
-            double baseStrength = (_musicAppDetected ? 0.56 : 0.38) * breathe;
-            double spread = _musicAppDetected ? 34.0 : 26.0;
-            double totalW = rect.Width + (spread * 2.0) + earPad;
-            double totalH = rect.Height + (spread * 1.5);
+            // Soft Gaussian backlit RGB glow cycling continuously through colors around the Island.
+            double breathe = 0.88 + 0.12 * Math.Sin(_rgbPhase * 1.4);
+            expandDip = _musicAppDetected ? 3.5 : 2.5;
+            _glowBlur.Radius = _musicAppDetected ? 20.0 : 16.0;
+            _ambientBlur.Radius = _musicAppDetected ? 30.0 : 24.0;
 
-            double orbX = Math.Cos(_rgbPhase) * Math.Max(24.0, rect.Width * 0.26);
-            double orbY = Math.Sin(_rgbPhase) * 4.5;
+            WpfColor c0 = HslToRgb(_rgbHueDeg, 0.92, 0.68);
+            WpfColor c1 = HslToRgb((_rgbHueDeg + 90.0) % 360.0, 0.90, 0.68);
+            WpfColor c2 = HslToRgb((_rgbHueDeg + 180.0) % 360.0, 0.90, 0.68);
+            WpfColor c3 = HslToRgb((_rgbHueDeg + 270.0) % 360.0, 0.92, 0.68);
 
-            WpfColor orb1 = HslToRgb(_rgbHueDeg, 0.88, 0.72);
-            WpfColor orb2 = HslToRgb((_rgbHueDeg + 115.0) % 360.0, 0.86, 0.70);
-            WpfColor orb3 = HslToRgb((_rgbHueDeg + 230.0) % 360.0, 0.84, 0.72);
+            UpdateBrushColors(_ambientBrush, c0, c1, c2, c3);
+            UpdateBrushColors(_silhouetteBrush, c0, c1, c2, c3);
 
-            PositionRadialEllipse(_leftLobe, _leftBrush, cx - orbX, cy + orbY, totalW * 0.68, totalH * 1.05, orb1, baseStrength);
-            PositionRadialEllipse(_rightLobe, _rightBrush, cx + orbX, cy - orbY, totalW * 0.68, totalH * 1.05, orb2, baseStrength * 0.95);
-            PositionRadialEllipse(_centerBloom, _centerBrush, cx, cy, totalW * 0.94, totalH * 0.96, orb3, baseStrength * 0.52);
+            _silhouetteGlow.Opacity = (_musicAppDetected ? 0.82 : 0.62) * breathe;
+            _ambientHalo.Opacity = (_musicAppDetected ? 0.45 : 0.30) * breathe;
         }
 
+        EnsureGeometries(rect, _isNotch, Math.Round(expandDip, 1));
         _rootCanvas.Opacity = _targetOpacity;
     }
 
-    private static RadialGradientBrush CreateReusableRadialBrush()
+    private void EnsureGeometries(HitRectDip rect, bool isNotch, double expandDip)
     {
-        var brush = new RadialGradientBrush
+        if (_cachedGeomRect == rect &&
+            _cachedGeomIsNotch == isNotch &&
+            Math.Abs(_cachedGeomExpand - expandDip) < 0.05 &&
+            _cachedPrimaryGeometry is not null &&
+            _cachedAmbientGeometry is not null)
         {
-            GradientOrigin = new System.Windows.Point(0.5, 0.5),
-            Center = new System.Windows.Point(0.5, 0.5),
-            RadiusX = 0.5,
-            RadiusY = 0.5,
+            return;
+        }
+
+        _cachedGeomRect = rect;
+        _cachedGeomIsNotch = isNotch;
+        _cachedGeomExpand = expandDip;
+        _cachedPrimaryGeometry = BuildSilhouetteGeometry(rect, isNotch, expandDip);
+        _cachedAmbientGeometry = BuildSilhouetteGeometry(rect, isNotch, expandDip + 4.5);
+
+        _silhouetteGlow.Data = _cachedPrimaryGeometry;
+        _ambientHalo.Data = _cachedAmbientGeometry;
+    }
+
+    private static LinearGradientBrush CreateReusableGradientBrush(RotateTransform rotate)
+    {
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new WpfPoint(0, 0),
+            EndPoint = new WpfPoint(1, 1),
+            RelativeTransform = rotate,
         };
         brush.GradientStops.Add(new GradientStop(Colors.Transparent, 0.0));
-        brush.GradientStops.Add(new GradientStop(Colors.Transparent, 0.28));
-        brush.GradientStops.Add(new GradientStop(Colors.Transparent, 0.60));
+        brush.GradientStops.Add(new GradientStop(Colors.Transparent, 0.33));
+        brush.GradientStops.Add(new GradientStop(Colors.Transparent, 0.66));
         brush.GradientStops.Add(new GradientStop(Colors.Transparent, 1.0));
         return brush;
     }
 
-    private static void PositionRadialEllipse(
-        WpfEllipse ellipse,
-        RadialGradientBrush brush,
-        double centerX,
-        double centerY,
-        double width,
-        double height,
-        WpfColor color,
-        double peakAlpha)
+    private static void UpdateBrushColors(LinearGradientBrush brush, WpfColor c0, WpfColor c1, WpfColor c2, WpfColor c3)
     {
-        double w = Math.Max(8, width);
-        double h = Math.Max(8, height);
-        ellipse.Width = w;
-        ellipse.Height = h;
-        Canvas.SetLeft(ellipse, centerX - (w * 0.5));
-        Canvas.SetTop(ellipse, Math.Max(-h * 0.42, centerY - (h * 0.5)));
-
-        byte a0 = (byte)Math.Clamp((int)Math.Round(peakAlpha * 255), 0, 255);
-        byte a1 = (byte)Math.Clamp((int)Math.Round(peakAlpha * 158), 0, 255);
-        byte a2 = (byte)Math.Clamp((int)Math.Round(peakAlpha * 51), 0, 255);
-
-        brush.GradientStops[0].Color = WpfColor.FromArgb(a0, color.R, color.G, color.B);
-        brush.GradientStops[1].Color = WpfColor.FromArgb(a1, color.R, color.G, color.B);
-        brush.GradientStops[2].Color = WpfColor.FromArgb(a2, color.R, color.G, color.B);
-        brush.GradientStops[3].Color = WpfColor.FromArgb(0, color.R, color.G, color.B);
+        brush.GradientStops[0].Color = c0;
+        brush.GradientStops[1].Color = c1;
+        brush.GradientStops[2].Color = c2;
+        brush.GradientStops[3].Color = c3;
     }
 
     private void ApplyBoundsAndZOrder()
@@ -424,6 +548,12 @@ internal sealed class IslandAuraWindow : Window
         {
             return;
         }
+
+        double safeScale = double.IsFinite(_lastDpiScale) && _lastDpiScale > 0 ? _lastDpiScale : 1.0;
+        Left = _lastBoundsPx.Left / safeScale;
+        Top = _lastBoundsPx.Top / safeScale;
+        Width = _lastBoundsPx.Width / safeScale;
+        Height = _lastBoundsPx.Height / safeScale;
 
         nint insertAfter = _islandHwnd != 0 ? _islandHwnd : Win32Interop.HWND_TOPMOST;
         _ = Win32Interop.SetWindowPos(
@@ -453,15 +583,6 @@ internal sealed class IslandAuraWindow : Window
         }
 
         return fallback;
-    }
-
-    private static WpfColor BlendColors(WpfColor a, WpfColor b, double t)
-    {
-        double k = Math.Clamp(t, 0.0, 1.0);
-        return WpfColor.FromRgb(
-            (byte)Math.Round(a.R + (b.R - a.R) * k),
-            (byte)Math.Round(a.G + (b.G - a.G) * k),
-            (byte)Math.Round(a.B + (b.B - a.B) * k));
     }
 
     private static WpfColor ShiftHue(WpfColor c, double degrees)

@@ -467,13 +467,15 @@ public partial class App : WpfApplication
         {
             Win32Interop.RECT initialBounds = IslandWindowLayout.ComputeWindowBoundsPx(_targetMonitor, _currentSettings.ScalePercent);
             _islandWindow.ApplyMonitorPlacement(_targetMonitor, _currentSettings.ScalePercent);
-            _islandAuraWindow.SyncMonitorBounds(initialBounds, _islandWindow.WindowHandle);
+            _islandAuraWindow.SyncMonitorBounds(initialBounds, _islandWindow.WindowHandle, _targetMonitor.DpiScale);
         }
 
-        _islandWindow.MonitorPlacementUpdated += (bounds, _) =>
-            _islandAuraWindow?.SyncMonitorBounds(bounds, _islandWindow?.WindowHandle ?? 0);
+        _islandWindow.MonitorPlacementUpdated += (bounds, dpiScale) =>
+            _islandAuraWindow?.SyncMonitorBounds(bounds, _islandWindow?.WindowHandle ?? 0, dpiScale);
         _islandWindow.HitRectsUpdated += rects =>
             _islandAuraWindow?.UpdateHitRects(rects);
+        _islandWindow.TopmostRestored += () =>
+            _islandAuraWindow?.EnsureBehindIsland(_islandWindow?.WindowHandle ?? 0);
 
         _mediaSessionService.MediaStateChanged += payload =>
         {

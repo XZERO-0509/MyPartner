@@ -2,6 +2,7 @@ using System.IO;
 using System.Text;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using MyPartner.Core.Island;
 using MyPartner.Host.Services;
 using MyPartner.Host.Windows;
 using Windows.Media.Control;
@@ -228,6 +229,25 @@ public sealed class MediaSessionServiceTests
         bool expected)
     {
         Assert.Equal(expected, IslandAuraWindow.ShouldRenderRgbHalo(mode, isIdle, musicAppDetected, isExpanded));
+    }
+
+    [Fact]
+    public void IslandAuraWindow_BuildSilhouetteGeometry_BuildsValidGeometryForPillAndUnifiedNotch()
+    {
+        Geometry pill = IslandAuraWindow.BuildSilhouetteGeometry(
+            new HitRectDip(180, 10, 180, 30, CornerRadius: 15),
+            isNotch: false,
+            expandDip: 3.0);
+        Assert.False(pill.Bounds.IsEmpty);
+        Assert.True(pill.Bounds.Width >= 186);
+
+        Geometry notch = IslandAuraWindow.BuildSilhouetteGeometry(
+            new HitRectDip(160, 0, 220, 34, CornerRadius: 15, FlatTop: true, NotchEarDip: 12),
+            isNotch: true,
+            expandDip: 3.0);
+        Assert.False(notch.Bounds.IsEmpty);
+        Assert.Equal(0.0, notch.Bounds.Top, precision: 2);
+        Assert.True(notch.Bounds.Width >= 225);
     }
 
     [Fact]

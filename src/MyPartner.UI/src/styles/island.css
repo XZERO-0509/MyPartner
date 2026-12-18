@@ -59,44 +59,6 @@ body,
   }
 }
 
-@keyframes island-rgb-breathe {
-  0%,
-  100% {
-    opacity: 0.78;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-.island-rgb-glow {
-  position: absolute;
-  inset: -3px;
-  pointer-events: none;
-  padding: 8px;
-  filter: blur(6px);
-  background: conic-gradient(
-    from var(--island-rgb-angle),
-    rgba(56, 189, 248, 0.92) 0deg,
-    rgba(167, 139, 250, 0.92) 65deg,
-    rgba(244, 114, 182, 0.90) 130deg,
-    rgba(251, 146, 60, 0.85) 195deg,
-    rgba(52, 211, 153, 0.90) 260deg,
-    rgba(56, 189, 248, 0.92) 360deg
-  );
-  -webkit-mask: linear-gradient(#ffffff 0 0) content-box, linear-gradient(#ffffff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  animation:
-    island-rgb-spin 8.5s linear infinite,
-    island-rgb-breathe 4.4s ease-in-out infinite;
-  transition: opacity 280ms ease;
-}
-
-.island-rgb-glow[data-rgb-intensity='music'] {
-  animation-duration: 5.6s, 3.2s;
-}
-
 .island-rgb-sheen {
   position: absolute;
   inset: 0;
@@ -104,12 +66,12 @@ body,
   padding: 1px;
   background: conic-gradient(
     from var(--island-rgb-angle),
-    rgba(125, 211, 252, 0.7) 0deg,
-    rgba(167, 139, 250, 0.7) 75deg,
-    rgba(244, 114, 182, 0.65) 150deg,
-    rgba(251, 146, 60, 0.6) 220deg,
-    rgba(52, 211, 153, 0.68) 290deg,
-    rgba(125, 211, 252, 0.7) 360deg
+    rgba(125, 211, 252, 0.72) 0deg,
+    rgba(167, 139, 250, 0.72) 75deg,
+    rgba(244, 114, 182, 0.68) 150deg,
+    rgba(251, 146, 60, 0.62) 220deg,
+    rgba(52, 211, 153, 0.70) 290deg,
+    rgba(125, 211, 252, 0.72) 360deg
   );
   -webkit-mask: linear-gradient(#ffffff 0 0) content-box, linear-gradient(#ffffff 0 0);
   -webkit-mask-composite: xor;
@@ -122,32 +84,11 @@ body,
   animation-duration: 5.6s;
 }
 
-.island-beat-glow {
-  position: absolute;
-  inset: -3px;
-  pointer-events: none;
-  padding: 9px;
-  filter: blur(7px);
-  background: conic-gradient(
-    from var(--island-rgb-angle),
-    var(--beat-c1, #38bdf8) 0deg,
-    var(--beat-c2, #a78bfa) 145deg,
-    var(--beat-c1, #38bdf8) 280deg,
-    var(--beat-c2, #a78bfa) 360deg
-  );
-  opacity: calc(0.32 + (var(--island-beat, 0) * 0.62));
-  -webkit-mask: linear-gradient(#ffffff 0 0) content-box, linear-gradient(#ffffff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  animation: island-rgb-spin 6.5s linear infinite;
-  transition: opacity 90ms linear;
-}
-
 .island-beat-sheen {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  padding: 1.25px;
+  padding: 1px;
   background: conic-gradient(
     from var(--island-rgb-angle),
     var(--beat-c1, #38bdf8) 0deg,
@@ -155,7 +96,7 @@ body,
     var(--beat-c1, #38bdf8) 280deg,
     var(--beat-c2, #a78bfa) 360deg
   );
-  opacity: calc(0.28 + (var(--island-beat, 0) * 0.48));
+  opacity: calc(0.24 + (var(--island-beat, 0) * 0.42));
   -webkit-mask: linear-gradient(#ffffff 0 0) content-box, linear-gradient(#ffffff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -291,9 +232,7 @@ input[type='range'].island-slider::-webkit-slider-thumb:hover {
   .lyric-typing-cursor {
     animation: none !important;
   }
-  .island-rgb-glow,
   .island-rgb-sheen,
-  .island-beat-glow,
   .island-beat-sheen {
     animation: none !important;
   }

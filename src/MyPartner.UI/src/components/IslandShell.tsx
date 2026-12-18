@@ -119,7 +119,6 @@ export function IslandShell() {
   const notchStop2Ref = useRef<SVGStopElement | null>(null);
   const notchStop3Ref = useRef<SVGStopElement | null>(null);
   const notchGradId = useId();
-  const notchBlurId = useId();
 
   useEffect(() => {
     focusEngineStore.getState().syncIdleSettingsDurations();
@@ -460,9 +459,6 @@ export function IslandShell() {
               className="pointer-events-none absolute inset-0 h-full w-full z-20"
             >
               <defs>
-                <filter id={notchBlurId} x="-25%" y="-25%" width="150%" height="150%">
-                  <feGaussianBlur stdDeviation="3.4" />
-                </filter>
                 <linearGradient
                   ref={notchGradRef}
                   id={notchGradId}
@@ -484,21 +480,12 @@ export function IslandShell() {
                 strokeWidth="1"
               />
               {showBeatAura && (
-                <g data-testid="island-beat-ring" style={{ opacity: 'calc(0.45 + (var(--island-beat, 0) * 0.55))' }}>
+                <g data-testid="island-beat-ring" style={{ opacity: 'calc(0.22 + (var(--island-beat, 0) * 0.42))' }}>
                   <path
                     d={notchPaths.strokePath}
                     fill="none"
                     stroke={`url(#${notchGradId})`}
-                    strokeWidth="8"
-                    filter={`url(#${notchBlurId})`}
-                    opacity="0.72"
-                  />
-                  <path
-                    d={notchPaths.strokePath}
-                    fill="none"
-                    stroke={`url(#${notchGradId})`}
-                    strokeWidth="1.25"
-                    opacity="0.45"
+                    strokeWidth="1"
                   />
                 </g>
               )}
@@ -511,16 +498,8 @@ export function IslandShell() {
                     d={notchPaths.strokePath}
                     fill="none"
                     stroke={`url(#${notchGradId})`}
-                    strokeWidth="7.5"
-                    filter={`url(#${notchBlurId})`}
-                    opacity={musicAppDetected ? 0.78 : 0.54}
-                  />
-                  <path
-                    d={notchPaths.strokePath}
-                    fill="none"
-                    stroke={`url(#${notchGradId})`}
-                    strokeWidth="1.1"
-                    opacity={musicAppDetected ? 0.46 : 0.32}
+                    strokeWidth="1"
+                    opacity={musicAppDetected ? 0.38 : 0.24}
                   />
                 </g>
               )}
@@ -533,7 +512,6 @@ export function IslandShell() {
               className="pointer-events-none absolute inset-0 overflow-hidden z-20"
               style={{ borderRadius: borderRadiusCss }}
             >
-              <div className="island-beat-glow" style={{ borderRadius: borderRadiusCss }} />
               <div className="island-beat-sheen" style={{ borderRadius: borderRadiusCss }} />
             </div>
           )}
@@ -546,19 +524,11 @@ export function IslandShell() {
               style={{ borderRadius: borderRadiusCss }}
             >
               <div
-                className="island-rgb-glow"
-                data-rgb-intensity={musicAppDetected ? 'music' : 'idle'}
-                style={{
-                  borderRadius: borderRadiusCss,
-                  opacity: musicAppDetected ? 0.88 : 0.62,
-                }}
-              />
-              <div
                 className="island-rgb-sheen"
                 data-rgb-intensity={musicAppDetected ? 'music' : 'idle'}
                 style={{
                   borderRadius: borderRadiusCss,
-                  opacity: musicAppDetected ? 0.44 : 0.28,
+                  opacity: musicAppDetected ? 0.38 : 0.24,
                 }}
               />
             </div>
