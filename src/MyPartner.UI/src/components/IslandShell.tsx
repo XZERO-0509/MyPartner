@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { Bluetooth } from 'lucide-react';
 import { AnimatePresence, motion, type MotionStyle } from 'framer-motion';
 import { hostBridge } from '../bridge/hostBridge';
 import type { AnimationFeel } from '../bridge/types';
@@ -11,6 +12,7 @@ import { findActiveLyricIndex } from '../utils/lyrics';
 import { CompactView } from './CompactView';
 import { ExpandedCard } from './ExpandedCard';
 import {
+  getBluetoothBatteryColor,
   PrivacyDots,
   useResolvedMediaAccent,
 } from './shared/IslandPrimitives';
@@ -125,6 +127,7 @@ export function IslandShell() {
   const mediaLyrics = useIslandStore((s) => s.mediaLyrics);
   const musicAppDetected = useIslandStore((s) => s.musicAppDetected);
   const privacy = useIslandStore((s) => s.privacy);
+  const bluetoothDevices = useIslandStore((s) => s.bluetoothDevices);
   const systemPulse = useIslandStore((s) => s.systemPulse);
   const weather = useIslandStore((s) => s.weather);
   const privacyMode = useIslandStore((s) => s.privacyMode);
@@ -382,6 +385,9 @@ export function IslandShell() {
     // Idle mode
     const idleMode = settings.idleDisplay;
     const showIdleWeather = settings.idleShowWeather;
+    const btBatteryDevice = bluetoothDevices.find(
+      (bt) => bt.isConnected && typeof bt.batteryPercent === 'number',
+    );
     const idleTempLabel = weather
       ? `${Math.round(
           settings.weatherUnit === 'F'
@@ -402,13 +408,18 @@ export function IslandShell() {
               : 'h-[30px] px-3 min-w-[138px]'
         }`}
       >
-        {isNotch && idleMode === 'minimal' && !showIdleWeather && !privacy.cameraActive && !privacy.micActive && (
-          <span
-            data-testid="notch-camera-dot"
-            aria-hidden="true"
-            className="h-2.5 w-2.5 rounded-full bg-[#090d16] ring-1 ring-white/[0.08] shadow-inner"
-          />
-        )}
+        {isNotch &&
+          idleMode === 'minimal' &&
+          !showIdleWeather &&
+          !privacy.cameraActive &&
+          !privacy.micActive &&
+          !btBatteryDevice && (
+            <span
+              data-testid="notch-camera-dot"
+              aria-hidden="true"
+              className="h-2.5 w-2.5 rounded-full bg-[#090d16] ring-1 ring-white/[0.08] shadow-inner"
+            />
+          )}
         {idleMode !== 'minimal' && (
           <span className="text-[11.5px] font-medium text-white/75 tabular-nums">
             {clockLabel}
@@ -439,6 +450,17 @@ export function IslandShell() {
               className="h-3.5 w-3.5 shrink-0"
             />
             <span>{idleTempLabel}</span>
+          </span>
+        )}
+        {btBatteryDevice && typeof btBatteryDevice.batteryPercent === 'number' && (
+          <span
+            data-testid="idle-bt-battery-pill"
+            title={`${btBatteryDevice.name}: ${btBatteryDevice.batteryPercent}%`}
+            className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 border border-sky-400/25 px-1.5 py-0.2 text-[10px] font-semibold tabular-nums shrink-0"
+            style={{ color: getBluetoothBatteryColor(btBatteryDevice.batteryPercent) }}
+          >
+            <Bluetooth className="h-2.5 w-2.5 text-[#64D2FF] shrink-0" />
+            <span>{Math.round(btBatteryDevice.batteryPercent)}%</span>
           </span>
         )}
         <PrivacyDots privacy={privacy} size="sm" />

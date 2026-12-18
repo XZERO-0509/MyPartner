@@ -4,18 +4,24 @@ import {
   CheckCircle2,
   CloudRain,
   Coffee,
+  Disc3,
   Flame,
+  Music2,
   Pause,
   Play,
   Plus,
   RotateCcw,
   SkipForward,
+  SlidersHorizontal,
+  Sparkles,
   Target,
   Timer,
   Trash2,
   Volume2,
   VolumeX,
   Waves,
+  Wind,
+  X,
 } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
 import type {
@@ -23,7 +29,8 @@ import type {
   PomodoroStats,
   TimerAlarmItem,
 } from '../../bridge/types';
-import { focusEngineStore, useFocusEngine, type PomodoroPhase, type SoundscapePreset } from '../../state/focusEngine';
+import { focusEngineStore, useFocusEngine, type PomodoroPhase } from '../../state/focusEngine';
+import type { SoundscapeId } from '../../utils/soundscapeEngine';
 import { useI18n, type TranslationKey } from '../../i18n/translations';
 import { islandStore, useIslandStore } from '../../state/islandStore';
 import {
@@ -147,10 +154,12 @@ export function FocusTab() {
   const stopwatchSec = useFocusEngine((s) => s.stopwatchSec);
   const stopwatchRunning = useFocusEngine((s) => s.stopwatchRunning);
   const stopwatchLaps = useFocusEngine((s) => s.stopwatchLaps);
-  const soundscapePreset = useFocusEngine((s) => s.soundscapePreset);
   const soundscapePlaying = useFocusEngine((s) => s.soundscapePlaying);
   const soundscapeVolume = useFocusEngine((s) => s.soundscapeVolume);
   const soundscapeAutoWithFocus = useFocusEngine((s) => s.soundscapeAutoWithFocus);
+  const soundscapeActiveChannels = useFocusEngine((s) => s.soundscapeActiveChannels);
+  const soundscapeChannelVolumes = useFocusEngine((s) => s.soundscapeChannelVolumes);
+  const [showAllMixerSliders, setShowAllMixerSliders] = useState(false);
 
   const timersAlarms = useIslandStore((s) => s.timersAlarms);
   const setTimersAlarms = useIslandStore((s) => s.setTimersAlarms);
@@ -482,100 +491,195 @@ export function FocusTab() {
             </div>
           </div>
 
-          {/* Focus Soundscape Generator */}
-          <div
-            data-testid="focus-soundscape-card"
-            className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 space-y-2"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/80">
-                <Waves className="h-3.5 w-3.5 text-[#64D2FF]" />
-                <span>{tr('focus.soundscape')}</span>
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  aria-pressed={soundscapeAutoWithFocus}
-                  onClick={() =>
-                    focusEngineStore.getState().setSoundscapeAutoWithFocus(!soundscapeAutoWithFocus)
-                  }
-                  className={`rounded-full px-2 py-0.5 text-[9.5px] font-medium border transition-colors ${
-                    soundscapeAutoWithFocus
-                      ? 'border-[#0A84FF]/45 bg-[#0A84FF]/20 text-[#64D2FF]'
-                      : 'border-white/10 bg-white/5 text-white/50 hover:text-white'
-                  }`}
-                >
-                  {tr('focus.soundAutoFocus')}
-                </button>
-                <button
-                  type="button"
-                  aria-label={soundscapePlaying ? 'Stop soundscape' : 'Play soundscape'}
-                  onClick={() => focusEngineStore.getState().toggleSoundscape()}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition-colors ${
-                    soundscapePlaying
-                      ? 'bg-[#30D158]/25 text-[#30D158] border border-[#30D158]/40'
-                      : 'bg-white/10 text-white/80 hover:bg-white/20'
-                  }`}
-                >
-                  {soundscapePlaying ? <Pause className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5" />}
-                  <span>{soundscapePlaying ? tr('focus.stop') : tr('focus.go')}</span>
-                </button>
-              </div>
-            </div>
+          {/* Focus Soundscape & Music Mixer */}
+          {(() => {
+            const channels: ReadonlyArray<{ id: SoundscapeId; label: string; Icon: typeof CloudRain; accent: string }> = [
+              { id: 'rain', label: tr('focus.soundRain'), Icon: CloudRain, accent: '#64D2FF' },
+              { id: 'brown', label: tr('focus.soundBrown'), Icon: Waves, accent: '#BF9B7A' },
+              { id: 'white', label: tr('focus.soundWhite'), Icon: Wind, accent: '#A8C7FA' },
+              { id: 'cafe', label: tr('focus.soundCafe'), Icon: Coffee, accent: '#FFD60A' },
+              { id: 'lofi', label: tr('focus.soundLofi'), Icon: Disc3, accent: '#C084FC' },
+              { id: 'relax', label: tr('focus.soundRelax'), Icon: Sparkles, accent: '#30D158' },
+              { id: 'jazz', label: tr('focus.soundJazz'), Icon: Music2, accent: '#FF9F0A' },
+            ];
+            const mixerRows = showAllMixerSliders
+              ? channels
+              : channels.filter((c) => soundscapeActiveChannels.includes(c.id));
 
-            <div className="flex items-center gap-1 flex-wrap">
-              {(
-                [
-                  { id: 'rain', label: tr('focus.soundRain'), Icon: CloudRain },
-                  { id: 'brown', label: tr('focus.soundBrown'), Icon: Waves },
-                  { id: 'white', label: tr('focus.soundWhite'), Icon: Volume2 },
-                  { id: 'cafe', label: tr('focus.soundCafe'), Icon: Coffee },
-                ] as ReadonlyArray<{ id: SoundscapePreset; label: string; Icon: typeof CloudRain }>
-              ).map(({ id, label, Icon }) => {
-                const active = soundscapePreset === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={active && soundscapePlaying}
-                    onClick={() => focusEngineStore.getState().setSoundscapePreset(id)}
-                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-medium border transition-colors ${
-                      active && soundscapePlaying
-                        ? 'border-[#64D2FF]/50 bg-[#64D2FF]/15 text-white'
-                        : active
-                          ? 'border-white/25 bg-white/10 text-white/90'
-                          : 'border-white/10 bg-white/[0.03] text-white/65 hover:text-white hover:bg-white/[0.08]'
-                    }`}
+            return (
+              <div
+                data-testid="focus-soundscape-card"
+                className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/85">
+                    <Waves className="h-3.5 w-3.5 text-[#64D2FF]" />
+                    <span>{tr('focus.soundscape')}</span>
+                    {soundscapeActiveChannels.length > 1 && (
+                      <span className="rounded-full bg-[#64D2FF]/15 px-1.5 py-0.2 text-[9.5px] font-semibold text-[#64D2FF] tabular-nums">
+                        {soundscapeActiveChannels.length}
+                      </span>
+                    )}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-pressed={showAllMixerSliders}
+                      aria-label={tr('focus.soundMixer')}
+                      onClick={() => setShowAllMixerSliders((v) => !v)}
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-medium border transition-colors ${
+                        showAllMixerSliders
+                          ? 'border-[#C084FC]/45 bg-[#C084FC]/20 text-[#E9D5FF]'
+                          : 'border-white/10 bg-white/5 text-white/60 hover:text-white'
+                      }`}
+                    >
+                      <SlidersHorizontal className="h-2.5 w-2.5" />
+                      <span>{tr('focus.soundMixer')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={soundscapeAutoWithFocus}
+                      onClick={() =>
+                        focusEngineStore.getState().setSoundscapeAutoWithFocus(!soundscapeAutoWithFocus)
+                      }
+                      className={`rounded-full px-2 py-0.5 text-[9.5px] font-medium border transition-colors ${
+                        soundscapeAutoWithFocus
+                          ? 'border-[#0A84FF]/45 bg-[#0A84FF]/20 text-[#64D2FF]'
+                          : 'border-white/10 bg-white/5 text-white/50 hover:text-white'
+                      }`}
+                    >
+                      {tr('focus.soundAutoFocus')}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={soundscapePlaying ? 'Stop soundscape' : 'Play soundscape'}
+                      onClick={() => focusEngineStore.getState().toggleSoundscape()}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                        soundscapePlaying
+                          ? 'bg-[#30D158]/25 text-[#30D158] border border-[#30D158]/40'
+                          : 'bg-white/10 text-white/80 hover:bg-white/20'
+                      }`}
+                    >
+                      {soundscapePlaying ? <Pause className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5" />}
+                      <span>{soundscapePlaying ? tr('focus.stop') : tr('focus.go')}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Multi-layer Sound & Music Channel Pills */}
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {channels.map(({ id, label, Icon, accent }) => {
+                      const inMix = soundscapeActiveChannels.includes(id);
+                      const isLive = inMix && soundscapePlaying;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          aria-pressed={isLive}
+                          onClick={() => focusEngineStore.getState().toggleSoundscapeChannel(id)}
+                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-medium border transition-colors ${
+                            isLive
+                              ? 'border-[#64D2FF]/55 bg-[#64D2FF]/16 text-white'
+                              : inMix
+                                ? 'border-white/25 bg-white/10 text-white/90'
+                                : 'border-white/10 bg-white/[0.03] text-white/65 hover:text-white hover:bg-white/[0.08]'
+                          }`}
+                        >
+                          <Icon className="h-3 w-3 shrink-0" style={{ color: isLive ? accent : undefined }} />
+                          <span>{label}</span>
+                          {isLive && (
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#30D158] animate-pulse" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center justify-between text-[9.5px] text-white/40">
+                    <span>{tr('focus.soundMixHint')}</span>
+                    {soundscapeActiveChannels.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => focusEngineStore.getState().clearSoundscapeMix()}
+                        className="text-white/55 hover:text-white transition-colors"
+                      >
+                        {tr('focus.clear')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Per-Channel Volume Mixer Sliders */}
+                {mixerRows.length > 0 && (
+                  <div
+                    data-testid="soundscape-mixer-panel"
+                    className="rounded-lg border border-white/10 bg-black/25 px-2.5 py-2 space-y-1.5"
                   >
-                    <Icon className="h-3 w-3" />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
+                    {mixerRows.map(({ id, label, Icon, accent }) => {
+                      const chVol = soundscapeChannelVolumes[id] ?? 60;
+                      const inMix = soundscapeActiveChannels.includes(id);
+                      return (
+                        <div key={id} className="flex items-center gap-2">
+                          <Icon className="h-3 w-3 shrink-0" style={{ color: inMix ? accent : 'rgba(255,255,255,0.4)' }} />
+                          <span className={`w-16 truncate text-[10px] ${inMix ? 'text-white/85 font-medium' : 'text-white/45'}`}>
+                            {label}
+                          </span>
+                          <input
+                            type="range"
+                            aria-label={`${label} volume`}
+                            min={0}
+                            max={100}
+                            value={chVol}
+                            onChange={(e) =>
+                              focusEngineStore.getState().setSoundscapeChannelVolume(id, Number(e.target.value))
+                            }
+                            className="island-slider flex-1"
+                          />
+                          <span className="w-7 text-right text-[10px] text-white/65 tabular-nums">
+                            {chVol}%
+                          </span>
+                          {inMix && (
+                            <button
+                              type="button"
+                              aria-label={`Remove ${label}`}
+                              onClick={() => focusEngineStore.getState().toggleSoundscapeChannel(id)}
+                              className="rounded p-0.5 text-white/40 hover:text-white hover:bg-white/10 transition-colors"
+                            >
+                              <X className="h-2.5 w-2.5" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
-            <div className="flex items-center gap-2">
-              {soundscapeVolume === 0 ? (
-                <VolumeX className="h-3.5 w-3.5 text-white/45 shrink-0" />
-              ) : (
-                <Volume2 className="h-3.5 w-3.5 text-white/65 shrink-0" />
-              )}
-              <input
-                type="range"
-                aria-label="Soundscape volume"
-                min={0}
-                max={100}
-                value={soundscapeVolume}
-                onChange={(e) =>
-                  focusEngineStore.getState().setSoundscapeVolume(Number(e.target.value))
-                }
-                className="island-slider flex-1"
-              />
-              <span className="w-8 text-right text-[10.5px] text-white/70 tabular-nums">
-                {soundscapeVolume}%
-              </span>
-            </div>
-          </div>
+                {/* Master Volume */}
+                <div className="flex items-center gap-2 pt-0.5">
+                  {soundscapeVolume === 0 ? (
+                    <VolumeX className="h-3.5 w-3.5 text-white/45 shrink-0" />
+                  ) : (
+                    <Volume2 className="h-3.5 w-3.5 text-white/65 shrink-0" />
+                  )}
+                  <span className="text-[10px] text-white/55 shrink-0">{tr('focus.soundMaster')}</span>
+                  <input
+                    type="range"
+                    aria-label="Soundscape volume"
+                    min={0}
+                    max={100}
+                    value={soundscapeVolume}
+                    onChange={(e) =>
+                      focusEngineStore.getState().setSoundscapeVolume(Number(e.target.value))
+                    }
+                    className="island-slider flex-1"
+                  />
+                  <span className="w-8 text-right text-[10.5px] text-white/70 tabular-nums">
+                    {soundscapeVolume}%
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
         </>
       )}
 

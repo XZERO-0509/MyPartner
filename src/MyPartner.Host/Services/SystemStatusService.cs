@@ -65,6 +65,7 @@ internal sealed class SystemStatusService : IDisposable
     private long _prevRxBytes;
     private long _prevTxBytes;
     private long _prevNetTimestamp;
+    private long _lastBtBatteryRefreshTickMs;
 
     private SystemPulsePayload? _latestPulse;
     private Task? _pulseLoopTask;
@@ -169,6 +170,11 @@ internal sealed class SystemStatusService : IDisposable
         if (expanded)
         {
             SignalPulseLoop();
+            if (Environment.TickCount64 - Volatile.Read(ref _lastBtBatteryRefreshTickMs) >= 10_000 &&
+                HasConnectedBluetoothDevicesWithContainer())
+            {
+                _ = RefreshConnectedBluetoothBatteriesAsync(_lifeToken);
+            }
         }
     }
 
@@ -637,11 +643,19 @@ internal sealed class SystemStatusService : IDisposable
         string deviceId,
         Guid containerId,
         string? notifyHudName,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool retryIfNull = true)
     {
         try
         {
             int? batteryPct = await TryLookupContainerBatteryPercentAsync(containerId, cancellationToken).ConfigureAwait(false);
+            if (!batteryPct.HasValue && retryIfNull && !_disposed && !cancellationToken.IsCancellationRequested)
+            {
+                // Windows HFP/GATT battery properties often settle ~2s after initial BT connect.
+                await Task.Delay(2500, cancellationToken).ConfigureAwait(false);
+                batteryPct = await TryLookupContainerBatteryPercentAsync(containerId, cancellationToken).ConfigureAwait(false);
+            }
+
             if (_disposed || cancellationToken.IsCancellationRequested || !batteryPct.HasValue)
             {
                 return;
@@ -677,6 +691,79 @@ internal sealed class SystemStatusService : IDisposable
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Bluetooth battery lookup failed: {ex.Message}");
+        }
+    }
+
+    private bool HasConnectedBluetoothDevicesWithContainer()
+    {
+        lock (_stateLock)
+        {
+            foreach (BluetoothDeviceState state in _bluetoothDevices.Values)
+            {
+                if (state.IsConnected && state.ContainerId.HasValue)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    internal async Task RefreshConnectedBluetoothBatteriesAsync(CancellationToken cancellationToken)
+    {
+        List<(string Id, Guid ContainerId)> targets = [];
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            foreach ((string id, BluetoothDeviceState state) in _bluetoothDevices)
+            {
+                if (state.IsConnected && state.ContainerId.HasValue)
+                {
+                    targets.Add((id, state.ContainerId.Value));
+                }
+            }
+        }
+
+        Volatile.Write(ref _lastBtBatteryRefreshTickMs, Environment.TickCount64);
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        bool anyUpdated = false;
+        foreach ((string id, Guid containerId) in targets)
+        {
+            if (_disposed || cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            int? pct = await TryLookupContainerBatteryPercentAsync(containerId, cancellationToken).ConfigureAwait(false);
+            if (!pct.HasValue)
+            {
+                continue;
+            }
+
+            lock (_stateLock)
+            {
+                if (_bluetoothDevices.TryGetValue(id, out BluetoothDeviceState? existing) &&
+                    existing.IsConnected &&
+                    existing.BatteryPercent != pct)
+                {
+                    _bluetoothDevices[id] = existing with { BatteryPercent = pct };
+                    anyUpdated = true;
+                }
+            }
+        }
+
+        if (anyUpdated && !_disposed)
+        {
+            PublishConnectedBluetoothSnapshot();
         }
     }
 
@@ -738,15 +825,30 @@ internal sealed class SystemStatusService : IDisposable
     {
         try
         {
-            string selector = $"System.Devices.ContainerId:=\"{containerId:B}\"";
+            string deviceSelector = $"System.Devices.ContainerId:=\"{containerId:B}\"";
             DeviceInformationCollection devices = await DeviceInformation
-                .FindAllAsync(selector, [BluetoothBatteryPropertyKey], DeviceInformationKind.Device)
+                .FindAllAsync(deviceSelector, [BluetoothBatteryPropertyKey], DeviceInformationKind.Device)
                 .AsTask(cancellationToken)
                 .ConfigureAwait(false);
 
             foreach (DeviceInformation dev in devices)
             {
                 int? pct = TryGetPropertyByteInt(dev.Properties, BluetoothBatteryPropertyKey);
+                if (pct.HasValue)
+                {
+                    return pct.Value;
+                }
+            }
+
+            string aepSelector = $"System.Devices.Aep.ContainerId:=\"{containerId:B}\"";
+            DeviceInformationCollection endpoints = await DeviceInformation
+                .FindAllAsync(aepSelector, [BluetoothBatteryPropertyKey], DeviceInformationKind.AssociationEndpoint)
+                .AsTask(cancellationToken)
+                .ConfigureAwait(false);
+
+            foreach (DeviceInformation endpoint in endpoints)
+            {
+                int? pct = TryGetPropertyByteInt(endpoint.Properties, BluetoothBatteryPropertyKey);
                 if (pct.HasValue)
                 {
                     return pct.Value;
@@ -1004,6 +1106,12 @@ internal sealed class SystemStatusService : IDisposable
         CheckBatteryAndEmitTransient();
         SystemPulsePayload pulse = SampleSystemPulse(includeNetwork: _isIslandExpanded);
         SafePush("system:pulse", pulse);
+
+        if (Environment.TickCount64 - Volatile.Read(ref _lastBtBatteryRefreshTickMs) >= 45_000 &&
+            HasConnectedBluetoothDevicesWithContainer())
+        {
+            _ = RefreshConnectedBluetoothBatteriesAsync(_lifeToken);
+        }
     }
 
     private SystemPulsePayload SampleSystemPulse(bool includeNetwork = true)

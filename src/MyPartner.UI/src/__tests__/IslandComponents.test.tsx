@@ -2299,4 +2299,62 @@ describe('Dynamic Island UI Components', () => {
     fireEvent.click(screen.getByTestId('briefing-reopen-btn'));
     expect(screen.getByTestId('morning-briefing-card')).toBeTruthy();
   });
+
+  it('supports layering Lo-Fi, Jazz, Relaxation, and Rain simultaneously with per-channel mixer sliders', () => {
+    render(<FocusTab />);
+
+    // Start Rain, then layer Lo-Fi and Jazz on top while already playing
+    fireEvent.click(screen.getByRole('button', { name: 'Rain' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lo-Fi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Jazz' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Relaxation' }));
+
+    const state = focusEngineStore.getState();
+    expect(state.soundscapePlaying).toBe(true);
+    expect(state.soundscapeActiveChannels).toEqual(['rain', 'lofi', 'jazz', 'relax']);
+
+    expect(screen.getByTestId('soundscape-mixer-panel')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Lo-Fi volume'), { target: { value: '82' } });
+    fireEvent.change(screen.getByLabelText('Rain volume'), { target: { value: '35' } });
+    expect(focusEngineStore.getState().soundscapeChannelVolumes.lofi).toBe(82);
+    expect(focusEngineStore.getState().soundscapeChannelVolumes.rain).toBe(35);
+
+    // Turning off one channel keeps the remaining active mix playing
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Jazz' }));
+    expect(focusEngineStore.getState().soundscapeActiveChannels).toEqual(['rain', 'lofi', 'relax']);
+    expect(focusEngineStore.getState().soundscapePlaying).toBe(true);
+  });
+
+  it('renders connected Bluetooth battery indicators across SystemTab, LiveTab, and idle IslandShell', () => {
+    vi.spyOn(hostBridge, 'send').mockResolvedValue({ id: 'bt', type: 'audio:listOutputs', ok: true, data: { devices: [] } });
+    act(() => {
+      islandStore.setState({
+        bluetoothDevices: [
+          { id: 'bt-xm5', name: 'Sony WH-1000XM5', isConnected: true, batteryPercent: 68 },
+          { id: 'bt-mouse', name: 'MX Master 3S', isConnected: true, batteryPercent: null },
+        ],
+        mode: 'idle',
+      });
+    });
+
+    const systemView = render(<SystemTab />);
+    const chips = screen.getAllByTestId('bluetooth-device-chip');
+    expect(chips.length).toBe(2);
+    expect(chips[0]?.textContent).toContain('Sony WH-1000XM5');
+    expect(chips[0]?.textContent).toContain('68%');
+    expect(chips[1]?.textContent).toContain('Connected');
+    systemView.unmount();
+
+    const liveView = render(<LiveTab />);
+    const livePill = screen.getByTestId('live-bluetooth-battery-pill');
+    expect(livePill.textContent).toContain('68%');
+    fireEvent.click(livePill);
+    expect(islandStore.getState().activeTab).toBe('system');
+    liveView.unmount();
+
+    const shellView = render(<IslandShell />);
+    const idlePill = screen.getByTestId('idle-bt-battery-pill');
+    expect(idlePill.textContent).toContain('68%');
+    shellView.unmount();
+  });
 });

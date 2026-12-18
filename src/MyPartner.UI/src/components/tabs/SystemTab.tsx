@@ -20,6 +20,7 @@ import { hostBridge } from '../../bridge/hostBridge';
 import { useI18n } from '../../i18n/translations';
 import { useIslandStore } from '../../state/islandStore';
 import { formatThroughputKbps } from '../../utils/formatters';
+import { BluetoothBatteryGauge } from '../shared/IslandPrimitives';
 
 export function SystemTab() {
   const tr = useI18n();
@@ -272,25 +273,33 @@ export function SystemTab() {
         )}
 
         {bluetoothDevices.length > 0 && (
-          <div className="pt-1.5 border-t border-white/10 space-y-1">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-white/45">
-              {tr('system.bluetoothDevices')}
+          <div className="pt-2 border-t border-white/10 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                {tr('system.bluetoothBattery')}
+              </span>
+              <span className="text-[10px] text-white/45 tabular-nums">{bluetoothDevices.length}</span>
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="grid grid-cols-1 gap-1.5">
               {bluetoothDevices.map((bt) => (
-                <span
+                <div
                   key={bt.id}
                   data-testid="bluetooth-device-chip"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/25 bg-sky-500/10 px-2.5 py-0.5 text-[10.5px] text-sky-100"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-sky-400/25 bg-sky-500/[0.08] px-2.5 py-1.5 text-[11px] text-sky-100"
                 >
-                  <Bluetooth className="h-3 w-3 text-[#64D2FF]" />
-                  <span className="truncate max-w-[145px]">{bt.name}</span>
-                  {typeof bt.batteryPercent === 'number' && (
-                    <span className="font-semibold text-[#30D158] tabular-nums">
-                      {bt.batteryPercent}%
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <Bluetooth className="h-3.5 w-3.5 text-[#64D2FF] shrink-0" />
+                    <span className="truncate font-medium">{bt.name}</span>
+                  </span>
+                  {typeof bt.batteryPercent === 'number' ? (
+                    <BluetoothBatteryGauge percent={bt.batteryPercent} />
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#30D158]/15 px-2 py-0.5 text-[9.5px] font-medium text-[#30D158] shrink-0">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#30D158]" />
+                      <span>{tr('system.bluetoothConnected')}</span>
                     </span>
                   )}
-                </span>
+                </div>
               ))}
             </div>
           </div>

@@ -81,6 +81,50 @@ export function PrivacyDots({
   );
 }
 
+export function getBluetoothBatteryColor(percent: number): string {
+  if (percent <= 20) {
+    return '#FF453A';
+  }
+  if (percent <= 49) {
+    return '#FFD60A';
+  }
+  return '#30D158';
+}
+
+export function BluetoothBatteryGauge({
+  percent,
+  compact = false,
+}: {
+  percent: number;
+  compact?: boolean;
+}) {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  const color = getBluetoothBatteryColor(clamped);
+
+  return (
+    <span className="inline-flex items-center gap-1.5 shrink-0">
+      <span
+        aria-hidden="true"
+        className={`relative inline-flex items-center rounded-[3px] border border-white/25 p-[1.5px] ${
+          compact ? 'h-2.5 w-4' : 'h-3 w-5'
+        }`}
+      >
+        <span
+          className="h-full rounded-[1.5px] transition-all"
+          style={{ width: `${clamped}%`, backgroundColor: color }}
+        />
+        <span className="absolute -right-[3px] top-1/2 -translate-y-1/2 h-1.5 w-[2px] rounded-r-sm bg-white/30" />
+      </span>
+      <span
+        className="font-semibold tabular-nums"
+        style={{ color }}
+      >
+        {clamped}%
+      </span>
+    </span>
+  );
+}
+
 const WAVE_HEIGHTS: readonly number[][] = [
   [0.35, 0.95, 0.45, 0.8],
   [0.85, 0.4, 1.0, 0.5],

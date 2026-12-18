@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   AlarmClock,
   ArrowUpRight,
+  Bluetooth,
   CalendarClock,
   Camera,
   Mic,
@@ -22,6 +23,7 @@ import { hexToRgba } from '../../utils/colorExtract';
 import { formatClockSeconds, formatCountdownShort } from '../../utils/formatters';
 import {
   AlbumArtThumb,
+  BluetoothBatteryGauge,
   MediaWaveform,
   useResolvedMediaAccent,
 } from '../shared/IslandPrimitives';
@@ -43,6 +45,7 @@ export function LiveTab() {
   const mediaLyrics = useIslandStore((s) => s.mediaLyrics);
   const activities = useIslandStore((s) => s.activities);
   const privacy = useIslandStore((s) => s.privacy);
+  const bluetoothDevices = useIslandStore((s) => s.bluetoothDevices);
   const ambientGlow = useIslandStore((s) => s.settings.ambientGlow);
   const lyricsEnabled = useIslandStore((s) => s.settings.lyricsEnabled);
   const weather = useIslandStore((s) => s.weather);
@@ -409,6 +412,27 @@ export function LiveTab() {
               {privacy.micActive ? privacy.micApps.join(', ') || tr('live.micActive') : tr('live.micOff')}
             </span>
           </span>
+          {bluetoothDevices.length > 0 && (() => {
+            const btWithBattery = bluetoothDevices.find((b) => typeof b.batteryPercent === 'number');
+            const primaryBt = btWithBattery ?? bluetoothDevices[0]!;
+            return (
+              <button
+                type="button"
+                data-testid="live-bluetooth-battery-pill"
+                title={primaryBt.name}
+                onClick={() => setActiveTab('system')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/25 bg-sky-500/10 px-2 py-0.5 text-[10.5px] text-sky-100 hover:bg-sky-500/20 transition-colors shrink-0"
+              >
+                <Bluetooth className="h-3 w-3 text-[#64D2FF] shrink-0" />
+                <span className="truncate max-w-[78px]">{primaryBt.name}</span>
+                {typeof primaryBt.batteryPercent === 'number' ? (
+                  <BluetoothBatteryGauge percent={primaryBt.batteryPercent} compact />
+                ) : (
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#30D158]" />
+                )}
+              </button>
+            );
+          })()}
         </div>
         <button
           type="button"

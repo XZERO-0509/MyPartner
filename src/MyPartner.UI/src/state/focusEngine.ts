@@ -3,7 +3,11 @@ import { useStore } from 'zustand';
 import { hostBridge } from '../bridge/hostBridge';
 import type { LiveActivity } from '../bridge/types';
 import { islandStore } from './islandStore';
-import { soundscapeEngine, type SoundscapeId } from '../utils/soundscapeEngine';
+import {
+  DEFAULT_CHANNEL_VOLUMES,
+  soundscapeEngine,
+  type SoundscapeId,
+} from '../utils/soundscapeEngine';
 
 export type PomodoroPhase = 'focus' | 'shortBreak' | 'longBreak';
 export type SoundscapePreset = 'off' | SoundscapeId;
@@ -33,6 +37,8 @@ export interface FocusEngineState {
   soundscapePlaying: boolean;
   soundscapeVolume: number;
   soundscapeAutoWithFocus: boolean;
+  soundscapeActiveChannels: SoundscapeId[];
+  soundscapeChannelVolumes: Record<SoundscapeId, number>;
 
   startPomodoro: () => void;
   pausePomodoro: () => void;
@@ -47,8 +53,11 @@ export interface FocusEngineState {
   lapStopwatch: () => void;
   resetStopwatch: () => void;
   setSoundscapePreset: (preset: SoundscapePreset) => void;
+  toggleSoundscapeChannel: (id: SoundscapeId) => void;
   toggleSoundscape: () => void;
   setSoundscapeVolume: (volume: number) => void;
+  setSoundscapeChannelVolume: (id: SoundscapeId, volume: number) => void;
+  clearSoundscapeMix: () => void;
   setSoundscapeAutoWithFocus: (enabled: boolean) => void;
   syncIdleSettingsDurations: () => void;
   resetAll: () => void;
@@ -232,18 +241,28 @@ export const focusEngineStore = createStore<FocusEngineState>((set, get) => {
     soundscapePlaying: false,
     soundscapeVolume: 45,
     soundscapeAutoWithFocus: true,
+    soundscapeActiveChannels: ['rain'],
+    soundscapeChannelVolumes: { ...DEFAULT_CHANNEL_VOLUMES },
 
     startPomodoro: () => {
       const s = get();
+      const channelsToPlay: SoundscapeId[] =
+        s.soundscapeActiveChannels.length > 0
+          ? s.soundscapeActiveChannels
+          : s.soundscapePreset !== 'off'
+            ? [s.soundscapePreset]
+            : [];
       const shouldStartSound =
-        s.phase === 'focus' && s.soundscapeAutoWithFocus && s.soundscapePreset !== 'off';
-      if (shouldStartSound && s.soundscapePreset !== 'off') {
-        soundscapeEngine.start(s.soundscapePreset, s.soundscapeVolume);
+        s.phase === 'focus' && s.soundscapeAutoWithFocus && channelsToPlay.length > 0;
+      if (shouldStartSound) {
+        soundscapeEngine.syncMix(channelsToPlay, s.soundscapeChannelVolumes, s.soundscapeVolume);
       }
       set({
         running: true,
         startedAtIso: s.startedAtIso ?? new Date().toISOString(),
-        ...(shouldStartSound ? { soundscapePlaying: true } : {}),
+        ...(shouldStartSound
+          ? { soundscapePlaying: true, soundscapeActiveChannels: channelsToPlay }
+          : {}),
       });
       ensureTickerRunning();
       syncFocusActivitiesToIsland(get());
@@ -358,11 +377,51 @@ export const focusEngineStore = createStore<FocusEngineState>((set, get) => {
       const s = get();
       if (preset === 'off') {
         soundscapeEngine.stop();
-        set({ soundscapePreset: 'off', soundscapePlaying: false });
+        set({ soundscapePreset: 'off', soundscapeActiveChannels: [], soundscapePlaying: false });
         return;
       }
-      soundscapeEngine.start(preset, s.soundscapeVolume);
-      set({ soundscapePreset: preset, soundscapePlaying: true });
+      const nextChannels: SoundscapeId[] = [preset];
+      soundscapeEngine.syncMix(nextChannels, s.soundscapeChannelVolumes, s.soundscapeVolume);
+      set({ soundscapePreset: preset, soundscapeActiveChannels: nextChannels, soundscapePlaying: true });
+    },
+
+    toggleSoundscapeChannel: (id) => {
+      const s = get();
+      if (!s.soundscapePlaying) {
+        const nextChannels: SoundscapeId[] =
+          s.soundscapeActiveChannels.length > 1
+            ? Array.from(new Set([...s.soundscapeActiveChannels, id]))
+            : [id];
+        soundscapeEngine.syncMix(nextChannels, s.soundscapeChannelVolumes, s.soundscapeVolume);
+        set({
+          soundscapeActiveChannels: nextChannels,
+          soundscapePreset: id,
+          soundscapePlaying: true,
+        });
+        return;
+      }
+
+      const exists = s.soundscapeActiveChannels.includes(id);
+      const nextChannels = exists
+        ? s.soundscapeActiveChannels.filter((ch) => ch !== id)
+        : [...s.soundscapeActiveChannels, id];
+
+      if (nextChannels.length === 0) {
+        soundscapeEngine.stop();
+        set({
+          soundscapeActiveChannels: [],
+          soundscapePreset: 'off',
+          soundscapePlaying: false,
+        });
+        return;
+      }
+
+      soundscapeEngine.syncMix(nextChannels, s.soundscapeChannelVolumes, s.soundscapeVolume);
+      set({
+        soundscapeActiveChannels: nextChannels,
+        soundscapePreset: exists ? nextChannels[0]! : id,
+        soundscapePlaying: true,
+      });
     },
 
     toggleSoundscape: () => {
@@ -372,15 +431,41 @@ export const focusEngineStore = createStore<FocusEngineState>((set, get) => {
         set({ soundscapePlaying: false });
         return;
       }
-      const preset = s.soundscapePreset === 'off' ? 'rain' : s.soundscapePreset;
-      soundscapeEngine.start(preset, s.soundscapeVolume);
-      set({ soundscapePreset: preset, soundscapePlaying: true });
+      const channels: SoundscapeId[] =
+        s.soundscapeActiveChannels.length > 0
+          ? s.soundscapeActiveChannels
+          : [s.soundscapePreset === 'off' ? 'rain' : s.soundscapePreset];
+      soundscapeEngine.syncMix(channels, s.soundscapeChannelVolumes, s.soundscapeVolume);
+      set({
+        soundscapeActiveChannels: channels,
+        soundscapePreset: channels[0] ?? 'rain',
+        soundscapePlaying: true,
+      });
     },
 
     setSoundscapeVolume: (volume) => {
       const clamped = Math.round(Math.max(0, Math.min(100, volume)));
       soundscapeEngine.setVolume(clamped);
       set({ soundscapeVolume: clamped });
+    },
+
+    setSoundscapeChannelVolume: (id, volume) => {
+      const clamped = Math.round(Math.max(0, Math.min(100, volume)));
+      const s = get();
+      const nextVolumes = { ...s.soundscapeChannelVolumes, [id]: clamped };
+      if (s.soundscapePlaying && s.soundscapeActiveChannels.includes(id)) {
+        soundscapeEngine.setChannelVolume(id, clamped);
+      }
+      set({ soundscapeChannelVolumes: nextVolumes });
+    },
+
+    clearSoundscapeMix: () => {
+      soundscapeEngine.stop();
+      set({
+        soundscapeActiveChannels: [],
+        soundscapePreset: 'off',
+        soundscapePlaying: false,
+      });
     },
 
     setSoundscapeAutoWithFocus: (enabled) => {
@@ -417,7 +502,12 @@ export const focusEngineStore = createStore<FocusEngineState>((set, get) => {
         stopwatchSec: 0,
         stopwatchRunning: false,
         stopwatchLaps: [],
+        soundscapePreset: 'rain',
         soundscapePlaying: false,
+        soundscapeVolume: 45,
+        soundscapeAutoWithFocus: true,
+        soundscapeActiveChannels: ['rain'],
+        soundscapeChannelVolumes: { ...DEFAULT_CHANNEL_VOLUMES },
       });
     },
 
