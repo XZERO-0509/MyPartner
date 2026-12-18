@@ -6,7 +6,8 @@ namespace MyPartner.Core.Captions;
 public readonly record struct CaptionAudioChunk(
     float[] Samples,
     double AverageRms,
-    bool IsInterim);
+    bool IsInterim,
+    bool IsFinalizeOnly = false);
 
 /// <summary>
 /// Pure PCM/IEEE-float conversion, 16 kHz mono resampling, soft-clip stream mixing, WAV encoding,
@@ -263,8 +264,11 @@ public sealed class SpeechUtteranceChunker
 {
     private const int PreRollCapacity = 4800; // 300 ms @ 16 kHz
     private const int MinSpeechSamples = 4000; // 250 ms
-    private const int MaxInterimSilenceSamples = 1600; // Do not emit interims during >100 ms silence
-    private const int MaxInterimWindowSamples = 96000; // Cap interim Whisper window to 6 s for low CPU
+    private const int FirstInterimMinSamples = 12000; // 750 ms fast first-word interim
+    private const int QuickFlushSilenceSamples = 4480; // 280 ms pause quick-flush
+    private const int MaxInterimSilenceSamples = 1600; // Do not emit periodic interims during >100 ms silence
+    private const int MaxInterimWindowSamples = 96000; // Cap periodic interim Whisper window to 6 s for low CPU
+    private const int MaxHardSegmentSamples = 14 * CaptionAudioDsp.TargetSampleRate; // Matches audio_ctx=768 (~15.36s)
 
     private readonly float[] _preRoll = new float[PreRollCapacity];
     private int _preRollWriteIdx;
@@ -275,12 +279,16 @@ public sealed class SpeechUtteranceChunker
     private bool _inSpeech;
     private int _silenceSamples;
     private int _samplesSinceLastInterim;
+    private bool _hasEmittedInterim;
+    private bool _hasNewSpeechSinceLastEmit;
+    private bool _pauseFlushEmitted;
+    private bool _interimCoveredFullUtterance;
     private double _noiseFloorRms = 0.004;
 
     private double _silenceThresholdDb = -42.0;
     private int _chunkPauseMs = 650;
     private double _maxSegmentSeconds = 8.0;
-    private int _interimEmitIntervalSamples = 24000;
+    private int _interimEmitIntervalSamples = 17600;
 
     public SpeechUtteranceChunker(
         double silenceThresholdDb = -42.0,
@@ -299,8 +307,8 @@ public sealed class SpeechUtteranceChunker
     {
         _silenceThresholdDb = Math.Clamp(silenceThresholdDb, -65.0, -15.0);
         _chunkPauseMs = Math.Clamp(chunkPauseMs, 300, 5000);
-        _maxSegmentSeconds = Math.Clamp(maxSegmentSeconds, 3.0, 20.0);
-        _interimEmitIntervalSamples = fastInterimMode ? 22400 : 35200;
+        _maxSegmentSeconds = Math.Clamp(maxSegmentSeconds, 3.0, 14.0);
+        _interimEmitIntervalSamples = fastInterimMode ? 13600 : 17600;
     }
 
     public void Reset()
@@ -312,6 +320,10 @@ public sealed class SpeechUtteranceChunker
         _inSpeech = false;
         _silenceSamples = 0;
         _samplesSinceLastInterim = 0;
+        _hasEmittedInterim = false;
+        _hasNewSpeechSinceLastEmit = false;
+        _pauseFlushEmitted = false;
+        _interimCoveredFullUtterance = false;
     }
 
     public IReadOnlyList<CaptionAudioChunk> AppendSamples(ReadOnlySpan<float> samples16k, bool emitInterims = true)
@@ -358,6 +370,10 @@ public sealed class SpeechUtteranceChunker
                 _inSpeech = true;
                 _silenceSamples = 0;
                 _samplesSinceLastInterim = 0;
+                _hasEmittedInterim = false;
+                _hasNewSpeechSinceLastEmit = true;
+                _pauseFlushEmitted = false;
+                _interimCoveredFullUtterance = false;
                 AppendPreRollToUtterance();
                 AppendFrameToUtterance(frame, rms);
             }
@@ -372,11 +388,13 @@ public sealed class SpeechUtteranceChunker
         }
 
         AppendFrameToUtterance(frame, rms);
-        _samplesSinceLastInterim += frame.Length;
 
         if (hasVoice)
         {
             _silenceSamples = 0;
+            _samplesSinceLastInterim += frame.Length;
+            _hasNewSpeechSinceLastEmit = true;
+            _pauseFlushEmitted = false;
         }
         else
         {
@@ -384,16 +402,30 @@ public sealed class SpeechUtteranceChunker
         }
 
         int pauseSampleTarget = (_chunkPauseMs * CaptionAudioDsp.TargetSampleRate) / 1000;
-        int maxSampleTarget = Math.Max(
-            (int)(_maxSegmentSeconds * CaptionAudioDsp.TargetSampleRate),
-            pauseSampleTarget + (int)(2.5 * CaptionAudioDsp.TargetSampleRate));
+        int maxSampleTarget = Math.Min(
+            MaxHardSegmentSamples,
+            Math.Max(
+                (int)(_maxSegmentSeconds * CaptionAudioDsp.TargetSampleRate),
+                pauseSampleTarget + (int)(2.5 * CaptionAudioDsp.TargetSampleRate)));
 
         if (_silenceSamples >= pauseSampleTarget)
         {
             if (_utterance.Count - _silenceSamples >= MinSpeechSamples)
             {
-                int trimSilence = Math.Max(0, _silenceSamples - 2400);
-                emitted.Add(BuildFinalChunkAndReset(trimSilence));
+                if (emitInterims &&
+                    _hasEmittedInterim &&
+                    _interimCoveredFullUtterance &&
+                    !_hasNewSpeechSinceLastEmit)
+                {
+                    // Speech already flushed cleanly during the pause interim; finalize without re-running ASR.
+                    Reset();
+                    emitted.Add(new CaptionAudioChunk([], 0, IsInterim: false, IsFinalizeOnly: true));
+                }
+                else
+                {
+                    int trimSilence = Math.Max(0, _silenceSamples - 2400);
+                    emitted.Add(BuildFinalChunkAndReset(trimSilence));
+                }
             }
             else
             {
@@ -409,16 +441,42 @@ public sealed class SpeechUtteranceChunker
             return;
         }
 
-        if (emitInterims &&
-            _silenceSamples <= MaxInterimSilenceSamples &&
-            _samplesSinceLastInterim >= _interimEmitIntervalSamples &&
-            _utterance.Count >= CaptionAudioDsp.TargetSampleRate)
+        if (!emitInterims)
+        {
+            return;
+        }
+
+        if (_silenceSamples >= QuickFlushSilenceSamples &&
+            !_pauseFlushEmitted &&
+            _hasNewSpeechSinceLastEmit &&
+            _utterance.Count - _silenceSamples >= MinSpeechSamples)
+        {
+            int trimSilence = Math.Max(0, _silenceSamples - 1600);
+            int takeCount = Math.Max(MinSpeechSamples, _utterance.Count - trimSilence);
+            takeCount = Math.Min(takeCount, _utterance.Count);
+            float[] quickSamples = _utterance.GetRange(0, takeCount).ToArray();
+            (double quickRms, _, _) = CaptionAudioDsp.ComputeRmsAndDbfs(quickSamples);
+            _pauseFlushEmitted = true;
+            _hasEmittedInterim = true;
+            _hasNewSpeechSinceLastEmit = false;
+            _interimCoveredFullUtterance = true;
+            _samplesSinceLastInterim = 0;
+            emitted.Add(new CaptionAudioChunk(quickSamples, quickRms, IsInterim: true));
+            return;
+        }
+
+        bool firstInterimReady = !_hasEmittedInterim && _utterance.Count >= FirstInterimMinSamples;
+        bool periodicInterimReady = _hasEmittedInterim && _samplesSinceLastInterim >= _interimEmitIntervalSamples;
+        if (_silenceSamples <= MaxInterimSilenceSamples && (firstInterimReady || periodicInterimReady))
         {
             _samplesSinceLastInterim = 0;
             int offset = Math.Max(0, _utterance.Count - MaxInterimWindowSamples);
             int count = _utterance.Count - offset;
             float[] windowSamples = _utterance.GetRange(offset, count).ToArray();
             (double winRms, _, _) = CaptionAudioDsp.ComputeRmsAndDbfs(windowSamples);
+            _hasEmittedInterim = true;
+            _hasNewSpeechSinceLastEmit = false;
+            _interimCoveredFullUtterance = offset == 0;
             emitted.Add(new CaptionAudioChunk(windowSamples, winRms, IsInterim: true));
         }
     }

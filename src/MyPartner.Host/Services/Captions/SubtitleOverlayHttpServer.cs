@@ -748,7 +748,7 @@ internal sealed class SubtitleOverlayHttpServer : IDisposable
         }
         const curStep = wordStepMap[active.id] ?? 0;
         if (curStep >= groups.length - 1) return;
-        const intervalMs = Math.max(260, Math.min(850, Math.round((active.durationMs || 2200) / groups.length)));
+        const intervalMs = Math.max(180, Math.min(420, Math.round((active.durationMs || 1400) / groups.length)));
         wordPaceTimer = setInterval(function () {
           const next = (wordStepMap[active.id] ?? 0) + 1;
           wordStepMap[active.id] = Math.min(groups.length - 1, next);
@@ -765,6 +765,10 @@ internal sealed class SubtitleOverlayHttpServer : IDisposable
         const idx = lines.findIndex(function (l) { return l.id === entry.id; });
         if (idx >= 0) {
           lines[idx] = entry;
+          if (currentStyle.displayMode === 'words') {
+            const groups = splitWordGroups(entry.originalText, currentStyle.wordsPerChunk);
+            wordStepMap[entry.id] = Math.max(0, groups.length - 1);
+          }
         } else {
           lines.push(entry);
           wordStepMap[entry.id] = 0;

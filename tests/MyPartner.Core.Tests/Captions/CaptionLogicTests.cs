@@ -205,21 +205,46 @@ public sealed class CaptionLogicTests : IDisposable
     }
 
     [Fact]
-    public void SpeechUtteranceChunker_NeverEmitsInterimChunksDuringExtendedPause()
+    public void SpeechUtteranceChunker_EmitsFastFirstInterimAndQuickFlushThenZeroCostFinalize()
     {
         var chunker = new SpeechUtteranceChunker(silenceThresholdDb: -35, chunkPauseMs: 4000, maxSegmentSeconds: 8.0, fastInterimMode: true);
 
-        float[] voice = new float[19200]; // 1.2 s voice
-        for (int i = 0; i < voice.Length; i++)
+        // 0.8 s voice (> 750ms first-interim threshold) emits fast first interim immediately
+        float[] voice0_8s = new float[12800];
+        for (int i = 0; i < voice0_8s.Length; i++)
         {
-            voice[i] = 0.25f * MathF.Sin(2f * MathF.PI * 300f * i / 16000f);
+            voice0_8s[i] = 0.25f * MathF.Sin(2f * MathF.PI * 300f * i / 16000f);
         }
-        _ = chunker.AppendSamples(voice, emitInterims: true);
 
-        // 2.5 s of silence (> 300ms interim silence gate) should emit zero redundant interim chunks
+        var firstBatch = chunker.AppendSamples(voice0_8s, emitInterims: true);
+        Assert.Single(firstBatch);
+        Assert.True(firstBatch[0].IsInterim);
+
+        // Add another 0.4 s of speech so new speech awaits flush
+        float[] voice0_4s = new float[6400];
+        for (int i = 0; i < voice0_4s.Length; i++)
+        {
+            voice0_4s[i] = 0.25f * MathF.Sin(2f * MathF.PI * 300f * i / 16000f);
+        }
+        _ = chunker.AppendSamples(voice0_4s, emitInterims: true);
+
+        // 2.5 s of silence emits exactly ONE quick-flush interim at ~280ms and NO further interims
         float[] silence2_5s = new float[40000];
         var duringSilence = chunker.AppendSamples(silence2_5s, emitInterims: true);
-        Assert.Empty(duringSilence);
+        Assert.Single(duringSilence);
+        Assert.True(duringSilence[0].IsInterim);
+        Assert.False(duringSilence[0].IsFinalizeOnly);
+
+        // Additional 1.0 s still inside 4.0s pause emits ZERO interims
+        var midPause = chunker.AppendSamples(new float[16000], emitInterims: true);
+        Assert.Empty(midPause);
+
+        // Crossing 4.0s pause emits zero-cost IsFinalizeOnly promotion without re-decoding audio
+        var finalized = chunker.AppendSamples(new float[16000], emitInterims: true);
+        Assert.Single(finalized);
+        Assert.False(finalized[0].IsInterim);
+        Assert.True(finalized[0].IsFinalizeOnly);
+        Assert.Empty(finalized[0].Samples);
     }
 
     [Fact]
@@ -251,7 +276,7 @@ public sealed class CaptionLogicTests : IDisposable
         Assert.Equal("both", norm.AudioSource);
         Assert.Equal(-65.0, norm.SilenceThresholdDb);
         Assert.Equal(300, norm.ChunkPauseMs);
-        Assert.Equal(20.0, norm.MaxSegmentSeconds);
+        Assert.Equal(14.0, norm.MaxSegmentSeconds);
         Assert.Equal(18765, norm.OverlayPort);
         Assert.Equal("spotify", norm.Style!.Theme);
         Assert.Equal(64, norm.Style.FontSizePx);

@@ -212,6 +212,29 @@ internal sealed class WhisperLocalTranscriber : IDisposable
         }
     }
 
+    public async Task WarmUpAsync(
+        string modelId,
+        string languageMode,
+        string customPrompt,
+        CancellationToken cancellationToken)
+    {
+        if (_disposed || !IsModelInstalled(modelId))
+        {
+            return;
+        }
+
+        await _factoryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            EnsureInitializedLocked(modelId, languageMode, customPrompt);
+        }
+        finally
+        {
+            _factoryGate.Release();
+        }
+    }
+
     public async Task<TranscribeSegmentResult> TranscribeAsync(
         string modelId,
         float[] samples16k,
@@ -233,71 +256,10 @@ internal sealed class WhisperLocalTranscriber : IDisposable
                 ? modelId
                 : throw new FileNotFoundException($"Whisper model '{modelId}' is not downloaded yet.");
 
-            if (_factory is null || !string.Equals(_loadedModelId, resolvedModelId, StringComparison.OrdinalIgnoreCase))
+            (string normalizedLang, bool isAutoLang) = EnsureInitializedLocked(resolvedModelId, languageMode, customPrompt);
+            if (_cachedProcessor is null)
             {
-                _cachedProcessor?.Dispose();
-                _cachedProcessor = null;
-                _cachedProcessorKey = null;
-                _factory?.Dispose();
-                _factory = null;
-                _loadedModelId = null;
-
-                string modelPath = GetModelPath(resolvedModelId);
-                try
-                {
-                    _factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions
-                    {
-                        UseGpu = true,
-                        UseFlashAttention = true,
-                    });
-                }
-                catch
-                {
-                    _factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions
-                    {
-                        UseGpu = false,
-                        UseFlashAttention = false,
-                    });
-                }
-
-                _loadedModelId = resolvedModelId;
-                _activeBackend = DetectLoadedBackendLabel();
-            }
-
-            string normalizedLang = CaptionTextCleaner.NormalizeLanguageCode(languageMode);
-            bool isAutoLang = string.IsNullOrWhiteSpace(normalizedLang) ||
-                              string.Equals(normalizedLang, "auto", StringComparison.OrdinalIgnoreCase);
-            string langKey = isAutoLang ? "auto" : normalizedLang.Split('-')[0];
-            string promptKey = string.IsNullOrWhiteSpace(customPrompt) ? string.Empty : customPrompt.Trim();
-            string processorKey = $"{resolvedModelId}|{langKey}|{promptKey}";
-
-            if (_cachedProcessor is null || !string.Equals(_cachedProcessorKey, processorKey, StringComparison.Ordinal))
-            {
-                _cachedProcessor?.Dispose();
-                _cachedProcessor = null;
-                _cachedProcessorKey = null;
-
-                int threads = Math.Clamp(Environment.ProcessorCount / 2, 2, 4);
-                WhisperProcessorBuilder builder = _factory.CreateBuilder()
-                    .WithThreads(threads)
-                    .WithProbabilities()
-                    .WithNoContext()
-                    .WithTemperature(0.0f)
-                    .WithTemperatureInc(0.2f)
-                    .WithNoSpeechThreshold(0.55f);
-                builder = builder.WithGreedySamplingStrategy(static g => g.WithBestOf(1));
-
-                builder = isAutoLang
-                    ? builder.WithLanguage("auto").WithLanguageDetection()
-                    : builder.WithLanguage(langKey);
-
-                if (!string.IsNullOrEmpty(promptKey))
-                {
-                    builder = builder.WithPrompt(promptKey);
-                }
-
-                _cachedProcessor = builder.Build();
-                _cachedProcessorKey = processorKey;
+                return new TranscribeSegmentResult(string.Empty, string.Empty, 0);
             }
 
             float[] normalizedSamples = CaptionAudioDsp.NormalizeForSpeech(samples16k);
@@ -403,6 +365,82 @@ internal sealed class WhisperLocalTranscriber : IDisposable
         _factory?.Dispose();
         _factory = null;
         _factoryGate.Dispose();
+    }
+
+    private (string NormalizedLang, bool IsAutoLang) EnsureInitializedLocked(
+        string resolvedModelId,
+        string languageMode,
+        string customPrompt)
+    {
+        if (_factory is null || !string.Equals(_loadedModelId, resolvedModelId, StringComparison.OrdinalIgnoreCase))
+        {
+            _cachedProcessor?.Dispose();
+            _cachedProcessor = null;
+            _cachedProcessorKey = null;
+            _factory?.Dispose();
+            _factory = null;
+            _loadedModelId = null;
+
+            string modelPath = GetModelPath(resolvedModelId);
+            try
+            {
+                _factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions
+                {
+                    UseGpu = true,
+                    UseFlashAttention = true,
+                });
+            }
+            catch
+            {
+                _factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions
+                {
+                    UseGpu = false,
+                    UseFlashAttention = false,
+                });
+            }
+
+            _loadedModelId = resolvedModelId;
+            _activeBackend = DetectLoadedBackendLabel();
+        }
+
+        string normalizedLang = CaptionTextCleaner.NormalizeLanguageCode(languageMode);
+        bool isAutoLang = string.IsNullOrWhiteSpace(normalizedLang) ||
+                          string.Equals(normalizedLang, "auto", StringComparison.OrdinalIgnoreCase);
+        string langKey = isAutoLang ? "auto" : normalizedLang.Split('-')[0];
+        string promptKey = string.IsNullOrWhiteSpace(customPrompt) ? string.Empty : customPrompt.Trim();
+        string processorKey = $"{resolvedModelId}|{langKey}|{promptKey}";
+
+        if (_cachedProcessor is null || !string.Equals(_cachedProcessorKey, processorKey, StringComparison.Ordinal))
+        {
+            _cachedProcessor?.Dispose();
+            _cachedProcessor = null;
+            _cachedProcessorKey = null;
+
+            int threads = Math.Clamp(Environment.ProcessorCount / 2, 2, 4);
+            WhisperProcessorBuilder builder = _factory.CreateBuilder()
+                .WithThreads(threads)
+                .WithAudioContextSize(768)
+                .WithProbabilities()
+                .WithNoContext()
+                .WithTemperature(0.0f)
+                .WithTemperatureInc(0.2f)
+                .WithNoSpeechThreshold(0.55f);
+            builder = builder.WithGreedySamplingStrategy(static g => g.WithBestOf(1));
+
+            builder = isAutoLang
+                ? builder.WithLanguage("auto").WithLanguageDetection()
+                : builder.WithLanguage(langKey);
+
+            if (!string.IsNullOrEmpty(promptKey))
+            {
+                builder = builder.WithPrompt(promptKey);
+            }
+
+            _cachedProcessor = builder.Build();
+            _cachedProcessorKey = processorKey;
+        }
+
+        return (normalizedLang, isAutoLang);
     }
 
     private static (GgmlType Type, QuantizationType Quantization) MapGgmlModel(string modelId) =>

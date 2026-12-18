@@ -62,6 +62,7 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
     private double _lastSentAudioLevel = -1;
     private int _isTranscribing;
     private long _lastInterimTranslateTickMs;
+    private string? _lastRequestedTranslationKey;
     private IReadOnlyList<CaptionAudioInputDevice> _cachedInputDevices = [];
     private IReadOnlyList<CaptionWhisperModelInfo> _cachedModels = [];
     private int _testSampleIndex;
@@ -188,6 +189,16 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
             }
             else
             {
+                if (cfg.Engine == "whisperLocal")
+                {
+                    // Pre-load Whisper model/processor before starting capture to eliminate cold-start delay.
+                    await _whisperLocal.WarmUpAsync(
+                        cfg.WhisperModel,
+                        cfg.LanguageMode,
+                        cfg.CustomVocabularyPrompt,
+                        sessionCts.Token).ConfigureAwait(false);
+                }
+
                 var channel = Channel.CreateBounded<CaptionAudioChunk>(new BoundedChannelOptions(2)
                 {
                     FullMode = BoundedChannelFullMode.DropOldest,
@@ -547,12 +558,49 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
 
                 CaptionConfig cfg;
                 string prevLang;
-                Interlocked.Exchange(ref _isTranscribing, 1);
                 lock (_stateLock)
                 {
                     cfg = _config;
                     prevLang = _detectedLanguage;
                 }
+
+                if (chunk.IsFinalizeOnly)
+                {
+                    CaptionLineEntry? promotedEntry = null;
+                    lock (_stateLock)
+                    {
+                        if (!string.IsNullOrEmpty(_activeUtteranceLineId))
+                        {
+                            int idx = _recentLines.FindIndex(l => string.Equals(l.Id, _activeUtteranceLineId, StringComparison.Ordinal));
+                            if (idx >= 0)
+                            {
+                                promotedEntry = _recentLines[idx] with { IsFinal = true };
+                            }
+
+                            _activeUtteranceLineId = null;
+                        }
+                    }
+
+                    if (promotedEntry is not null)
+                    {
+                        RecordAndBroadcastLine(promotedEntry);
+                        if (cfg.BilingualEnabled &&
+                            string.IsNullOrWhiteSpace(promotedEntry.TranslatedText) &&
+                            !CaptionTextCleaner.AreSameBaseLanguage(promotedEntry.DetectedLanguage, cfg.TargetLanguage))
+                        {
+                            string trKey = $"{promotedEntry.Id}|{promotedEntry.OriginalText}";
+                            if (!string.Equals(Volatile.Read(ref _lastRequestedTranslationKey), trKey, StringComparison.Ordinal))
+                            {
+                                Volatile.Write(ref _lastRequestedTranslationKey, trKey);
+                                _ = TranslateAndUpdateLineAsync(promotedEntry, cfg.TargetLanguage, ct);
+                            }
+                        }
+                    }
+
+                    continue;
+                }
+
+                Interlocked.Exchange(ref _isTranscribing, 1);
 
                 try
                 {
@@ -647,17 +695,26 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
                                            !CaptionTextCleaner.AreSameBaseLanguage(detectedLang, cfg.TargetLanguage);
                     if (shouldTranslate)
                     {
-                        long tickNow = Environment.TickCount64;
-                        bool allowedInterim = chunk.IsInterim &&
-                                              (tickNow - Volatile.Read(ref _lastInterimTranslateTickMs) >= 900);
-                        if (!chunk.IsInterim || allowedInterim)
+                        string trKey = $"{entry.Id}|{entry.OriginalText}";
+                        bool sameTextAlreadyRequested = string.Equals(
+                            Volatile.Read(ref _lastRequestedTranslationKey),
+                            trKey,
+                            StringComparison.Ordinal);
+                        if (!sameTextAlreadyRequested)
                         {
-                            if (chunk.IsInterim)
+                            long tickNow = Environment.TickCount64;
+                            bool allowedInterim = chunk.IsInterim &&
+                                                  (tickNow - Volatile.Read(ref _lastInterimTranslateTickMs) >= 900);
+                            if (!chunk.IsInterim || allowedInterim)
                             {
-                                Volatile.Write(ref _lastInterimTranslateTickMs, tickNow);
-                            }
+                                if (chunk.IsInterim)
+                                {
+                                    Volatile.Write(ref _lastInterimTranslateTickMs, tickNow);
+                                }
 
-                            _ = TranslateAndUpdateLineAsync(entry, cfg.TargetLanguage, ct);
+                                Volatile.Write(ref _lastRequestedTranslationKey, trKey);
+                                _ = TranslateAndUpdateLineAsync(entry, cfg.TargetLanguage, ct);
+                            }
                         }
                     }
                 }
@@ -771,12 +828,33 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
                 return;
             }
 
-            CaptionLineEntry updated = sourceEntry with
+            CaptionLineEntry updated;
+            lock (_stateLock)
             {
-                TranslatedText = translated,
-            };
+                int idx = _recentLines.FindIndex(l => string.Equals(l.Id, sourceEntry.Id, StringComparison.Ordinal));
+                if (idx >= 0 && !string.Equals(_recentLines[idx].OriginalText, sourceEntry.OriginalText, StringComparison.Ordinal))
+                {
+                    // Newer interim/final text already replaced this utterance; drop stale translation.
+                    return;
+                }
 
-            RecordAndBroadcastLine(updated);
+                CaptionLineEntry targetBase = idx >= 0 ? _recentLines[idx] : sourceEntry;
+                updated = targetBase with { TranslatedText = translated };
+                if (idx >= 0)
+                {
+                    _recentLines[idx] = updated;
+                }
+            }
+
+            _overlayServer.PushCaptionLine(updated);
+            try
+            {
+                LineEmitted?.Invoke(updated);
+            }
+            catch
+            {
+                // Ignore subscriber errors.
+            }
         }
         catch (OperationCanceledException)
         {
@@ -790,16 +868,25 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
 
     private void RecordAndBroadcastLine(CaptionLineEntry entry)
     {
+        CaptionLineEntry effectiveEntry = entry;
         lock (_stateLock)
         {
             int existingIdx = _recentLines.FindIndex(l => string.Equals(l.Id, entry.Id, StringComparison.Ordinal));
             if (existingIdx >= 0)
             {
-                _recentLines[existingIdx] = entry;
+                CaptionLineEntry prev = _recentLines[existingIdx];
+                if (string.IsNullOrWhiteSpace(effectiveEntry.TranslatedText) &&
+                    !string.IsNullOrWhiteSpace(prev.TranslatedText))
+                {
+                    // Preserve prior translation on live updates so bilingual subtitles never flicker blank.
+                    effectiveEntry = effectiveEntry with { TranslatedText = prev.TranslatedText };
+                }
+
+                _recentLines[existingIdx] = effectiveEntry;
             }
             else
             {
-                _recentLines.Add(entry);
+                _recentLines.Add(effectiveEntry);
                 while (_recentLines.Count > MaxStoredLines)
                 {
                     _recentLines.RemoveAt(0);
@@ -807,10 +894,10 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
             }
         }
 
-        _overlayServer.PushCaptionLine(entry);
+        _overlayServer.PushCaptionLine(effectiveEntry);
         try
         {
-            LineEmitted?.Invoke(entry);
+            LineEmitted?.Invoke(effectiveEntry);
         }
         catch
         {

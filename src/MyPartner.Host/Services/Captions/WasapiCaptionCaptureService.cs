@@ -163,7 +163,7 @@ internal sealed class WasapiCaptionCaptureService : IDisposable
         {
             try
             {
-                Thread.Sleep(25);
+                Thread.Sleep(15);
             }
             catch (ThreadInterruptedException)
             {
@@ -310,7 +310,7 @@ internal sealed class WasapiCaptionCaptureService : IDisposable
                 int hrInit = audioClient.Initialize(
                     CoreAudioEndpointClient.AudioClientShareModeShared,
                     streamFlags,
-                    hnsBufferDuration: HnsPerSecond / 5,
+                    hnsBufferDuration: HnsPerSecond / 10,
                     hnsPeriodicity: 0,
                     pFormat: pMixFormat,
                     audioSessionGuid: nint.Zero);
@@ -337,6 +337,7 @@ internal sealed class WasapiCaptionCaptureService : IDisposable
 
                 started = true;
                 consecutiveFailures = 0;
+                long lastAudioTickMs = Environment.TickCount64;
 
                 while (!token.IsCancellationRequested)
                 {
@@ -347,9 +348,22 @@ internal sealed class WasapiCaptionCaptureService : IDisposable
 
                     if (packetFrames == 0)
                     {
-                        Thread.Sleep(15);
+                        if (flow == EDataFlow.Render)
+                        {
+                            long nowTick = Environment.TickCount64;
+                            if (nowTick - lastAudioTickMs >= 40)
+                            {
+                                // Loopback stops emitting packets during silence; feed 40ms silence frames so VAD pauses flush promptly.
+                                lastAudioTickMs = nowTick;
+                                onSamples(new float[640]);
+                            }
+                        }
+
+                        Thread.Sleep(10);
                         continue;
                     }
+
+                    lastAudioTickMs = Environment.TickCount64;
 
                     while (packetFrames > 0 && !token.IsCancellationRequested)
                     {
