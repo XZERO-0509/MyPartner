@@ -20,6 +20,10 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     $Version = if ($parts.Length -ge 3) { "$($parts[0]).$($parts[1]).$($parts[2])" } else { $rawVer }
 }
 
+if ($Version -notmatch '^\d+\.\d+\.\d+$') {
+    throw "Invalid Version '$Version'. Expected MAJOR.MINOR.PATCH (e.g. 2.6.0)."
+}
+
 Write-Host "=== MyPartner Release Builder v$Version ===" -ForegroundColor Cyan
 
 if (-not $SkipUiBuild) {

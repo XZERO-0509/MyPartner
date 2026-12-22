@@ -2,6 +2,58 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.6.0.0] - 2026-12-22
+### Added & Hardened
+- **Self-Contained `.exe` Installer & Uninstaller (`packaging/MyPartner.iss`, `packaging/Build-Installer.ps1`, `build-installer.cmd`, `packaging/Register-HybridIdentity.ps1`):**
+  - Added Inno Setup 6 installer generating `MyPartner-Setup-x64.exe` (self-contained `.NET 9`, no SDK/Node.js/Developer Mode required), `MyPartner-Portable-x64.zip`, and `SHA256SUMS.txt`.
+  - Automatically registers `unins000.exe` in **Windows Settings → Apps → Installed Apps**, cleanly removes shortcuts, startup Registry entries, and optional hybrid MSIX identity while preserving `%LOCALAPPDATA%\MyPartner` user data.
+- **Built-in GitHub Releases Auto-Updater (`AppUpdateModels.cs`, `AppUpdateService.cs`, `LiveTab.tsx`, `DataBackupSection.tsx`):**
+  - Periodic background update checks with **Update Now** / **Ask Me Later** banner and **Ask me first** vs **Auto-Update** toggle in Settings.
+  - Hardened updater to enforce fail-closed `SHA256SUMS.txt` verification, post-redirect HTTPS GitHub host allowlisting, and `.exe` filename validation before execution.
+- **Dual-Mode Start with Windows (`StartupTaskService.cs`):**
+  - Supports WinRT `StartupTask` when packaged and seamlessly falls back to `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` for standalone `.exe` installs.
+- **Hardened GitHub Actions Release Pipeline & Documentation (`.github/workflows/release.yml`, `.gitignore`, `README.md`):**
+  - Fixed CI/CD expression injection by passing untrusted workflow inputs through `env:` with strict SemVer regex validation; isolated `publish-release` job with least-privilege permissions (`contents: read` at workflow level, `contents: write` only on `publish-release`) using official `gh release create`.
+  - Added strict `$Version` regex validation in `packaging/Build-Installer.ps1` and expanded `.gitignore` to block `.env`, certificates, databases, large AI models, and release binaries.
+  - Updated `README.md` across all 4 languages (`EN`, `ID`, `JA`, `VI`) for v2.6.0.
+
+## [2.5.6.0] - 2026-12-21
+### Fixed
+- **Live Auto-Transcript Accuracy Overhaul:** Restored full Whisper context (removed `.WithAudioContextSize(768)`), disabled Vulkan flash attention (`UseFlashAttention = false`), added dual-tier Beam Search final / Greedy interim decoding, `StreamingResampler16k` Butterworth anti-aliased resampler with PCM24/32 support, and lossless finals.
+
+## [2.5.5.0] - 2026-12-20
+### Added
+- **Studio-Grade 7-Channel Focus Soundscape Mixer (`Focus`):** Replaced harsh noise synthesis with seamless equal-power crossfaded stereo buffers across **Rain**, **Brown**, **White**, **Café**, **Lo-Fi**, **Relaxation**, and **Jazz**, with independent per-channel volume sliders.
+- **Connected Bluetooth Battery Indicators:** Added live Bluetooth device battery reporting across **System Tab**, **Live Tab**, and the collapsed **Idle Pill**.
+
+## [2.5.4.0] - 2026-12-20
+### Improved (Performance & Memory)
+- Reduced RAM and background CPU footprint via Workstation GC (`GC.ConserveMemory=7`), `ProcessMemoryTrimmer`, WebView2 `MemoryUsageTargetLevel.Low`, Toolhelp32 music detector, cached `SchedulerService`, adaptive `SystemStatusService` / hit-test timers, and aura window `Hide()`.
+
+## [2.5.3.0] - 2026-12-19
+### Improved
+- Eliminated steady-state live auto-transcript latency on GPU/CPU pipelines.
+
+## [2.5.2.0] - 2026-12-19
+### Improved & Fixed
+- Improved Whisper automatic language detection accuracy and optimized CPU/RAM usage during live captioning.
+
+## [2.5.1.0] - 2026-12-19
+### Added
+- Configurable live subtitle cadence: **word / N-word** display vs **sentence** display with 3–5 second silence pause splitting.
+
+## [2.5.0.0] - 2026-12-19
+### Added
+- **Live Auto-Transcript, Bilingual Auto-Subtitle & OBS/TikTok Overlay Studio:** Local Whisper.net speech-to-text with live translation and a Spotify-style transparent browser overlay served strictly on `127.0.0.1` for OBS Studio, TikTok Live, and YouTube Live.
+
+## [2.4.0.0] - 2026-12-18
+### Added
+- **Audio Output Switcher, Bluetooth Battery, Focus Soundscape, Command Palette & Morning Briefing** across Dynamic Island and MP Workspace.
+
+## [2.3.0.0] – [2.3.6.0] - 2026-12-18
+### Added & Fixed
+- Distinct seamless single-piece **Notch** geometry, smooth scrolling across Settings & MP Workspace, **Beat-Reactive Album Aura**, soft luminous rotating **Gemini RGB Halo** (auto-hidden when expanded or in full idle, slimmer 50% radius, active when a music app is open), and full verification of all Surface, Idle Display, and Workspace settings.
+
 ## [2.2.2.0] - 2026-12-17
 ### Improved (UI/UX Pro Max Visual & Ergonomics Overhaul)
 - **Design Tokens, Keyboard Accessibility & Reduced Motion (`studio.css`, `island.css`, `settings.css`):**

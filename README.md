@@ -1,6 +1,6 @@
 # MyPartner
 
-A non-intrusive, Apple-inspired **Dynamic Island & Personal Productivity Partner** for **Windows 10 (version 2004 / Build 19041+) and Windows 11**.
+A lightweight, non-intrusive, Apple-inspired **Dynamic Island & Personal Productivity Partner** for **Windows 10 (version 2004 / Build 19041+) and Windows 11**.
 
 Built with **.NET 9 (WPF + Win32 + WebView2)** and **React + TypeScript + Tailwind CSS**, using local SQLite persistence and Windows DPAPI encryption.
 
@@ -14,194 +14,118 @@ Built with **.NET 9 (WPF + Win32 + WebView2)** and **React + TypeScript + Tailwi
 
 ### Overview
 
-**MyPartner** brings a floating pill or notch-style Dynamic Island to the top of your Windows desktop without stealing focus or blocking mouse clicks behind transparent regions (`SetWindowRgn` + `WS_EX_LAYERED` precision hit-testing).
+**MyPartner** brings a floating pill or distinct notch-style Dynamic Island to the top of your Windows desktop without stealing focus or blocking mouse clicks behind transparent regions (`SetWindowRgn` + `WS_EX_LAYERED` precision hit-testing), paired with **MP Workspace** for Weather, Notebooks, Agenda, Keyless Translation, Document Export, and Live Auto-Transcript / OBS Subtitle Studio.
 
 ### Key Features
 
-- **Adaptive Dynamic Island (`Floating Pill` & `Notch-style`) & 9 UI Languages**
-  - Smooth spring animations (`Snappy`, `Balanced`, `Soft`) with customizable scale (`85%–130%`), top margin, rim contrast, and **9 display languages** (`English`, `Bahasa Indonesia`, `日本語`, `한국어`, `简体中文`, `Tiếng Việt`, `Español`, `Français`, `Deutsch`).
-  - **Auto-Fade when Idle & Island Opacity (`20%–100%`):** Fades into a subtle translucent pill when idle (`5%–100%`, default `18%`), then reveals cleanly on hover or active events, plus overall **Island Opacity (`20%–100%`)**.
-  - **Multi-Activity Split Bubble & Transient HUDs:** Displays simultaneous active tasks and temporary popups for volume, brightness, battery, Bluetooth, Caps Lock/mic mute, alarms, and notifications.
-  - **Multi-Monitor & Fullscreen Auto-Hide:** Automatically hides over fullscreen games/videos while staying summonable via global hotkeys.
+- **Adaptive Dynamic Island (`Floating Pill` & `Notch-style`), Beat Aura & 9 Languages**
+  - Smooth spring animations (`Snappy`, `Balanced`, `Soft`) with customizable scale (`85%–130%`), top margin, surface modes, idle opacity (`5%–100%`), island opacity (`20%–100%`), **Idle Weather & Temperature pill**, and **9 display languages** (`English`, `Bahasa Indonesia`, `日本語`, `한국어`, `简体中文`, `Tiếng Việt`, `Español`, `Français`, `Deutsch`).
+  - **Beat-Reactive Album Aura & Gemini RGB Halo:** Outer luminous glow follows your music beat and album art palette while playing, displays a refined rotating Gemini RGB halo when a music app is open, and hides cleanly when expanded or in full idle.
+  - **RAM & CPU Optimized:** Workstation GC memory conservation, WebView2 low memory target level, adaptive polling timers, and Toolhelp32 music app detection for minimal background overhead.
+  - **Multi-Activity Split Bubble, Command Palette, Morning Briefing & Fullscreen Auto-Hide:** Transient popups for volume, brightness, battery, Bluetooth, Caps Lock/mic mute, alarms, and notifications; automatically hides over fullscreen games/videos while staying summonable via global hotkeys.
 - **Spotify-Style Dynamic Media HUD & Synced Lyrics**
-  - Connects to Windows **SMTC** (Spotify, browsers, media players) with Play/Pause, Next, Previous, Seek bar, album art, and dynamic blurred album-art background glow.
-  - **Synced Lyrics (`.lrc`) & Multi-Script Support:** Expanded lyrics stay collapsed by default behind the **Lyrics** button, compact pill displays progressive **typing-text** lyrics, and LRCLIB + `lyrics.ovh` lookup supports Latin and non-Latin tracks (Japanese, Korean, Chinese, Vietnamese, Thai, etc.) with offline caching in `%LOCALAPPDATA%\MyPartner\lyrics_cache\`.
-- **Focus, Pomodoro, Timers & Wellness (`Focus`)**
-  - Configurable Pomodoro focus/break timers with session stats and optional auto-pause media.
-  - Concurrent countdown timers, stopwatch with laps, recurring alarms (`Snooze` / `Dismiss`), and wellness reminders (Water, Eye Break, Stretch).
-- **Offline Agenda, `.ics` Calendar & PDF/Photo Schedule Scan (`Agenda`)**
-  - Local event management, offline `.ics` calendar import (including `RRULE` recurrences), and 100% offline PDF/Photo schedule scanning (English, Indonesian, and Japanese 2D weekly timetables via Windows OCR with strict input sanitization and a confirmation checklist).
-- **Quick Notes (`Notes`) & Checklist**
-  - Encrypted local markdown scratchpad notes with pinning and a daily checklist.
-- **File Shelf & Clipboard History (`Shelf`)**
-  - Drag & drop files onto the top Dynamic Island pill to hold them temporarily, then drag out to another app or open/reveal in Explorer.
-  - Local encrypted text & sanitized image clipboard history with pinning and optional auto-clear on lock.
-- **System Controls & Privacy Indicators (`System` & `Privacy & Security`)**
-  - Volume/Mute slider, laptop WMI / external DDC/CI display brightness control, live CPU/RAM/Battery/Network pulse.
-  - Real-time Camera & Microphone active indicators + **Windows Notification Bridge** with **Do Not Disturb**, per-app muting, and **Privacy Mode**.
-- **Global Hotkeys, System Tray & Backup**
-  - Default shortcuts: `Ctrl+Alt+Space` (Expand), `Ctrl+Alt+H` (Show/Hide), `Ctrl+Alt+F` (Focus), `Ctrl+Alt+N` (Quick Note), `Ctrl+Alt+P` (Privacy Mode), `Ctrl+Alt+C` (Hidden Calculator), `Ctrl+Alt+A` (Quick AI Overlay), `Ctrl+Alt+T` (Select-to-Translate), `Ctrl+Alt+S` (Screen-Snip Vision).
-  - **Subtle Hidden Calculator (`Std` / `Sci` / `Prog`):** Low-profile bottom-right trigger (`Ctrl+Alt+C`) with Standard, Scientific, and 64-bit Programmer modes (live `HEX` / `DEC` / `OCT` / `BIN` conversion and bitwise ops).
-  - **Phase 2A — Multi-Provider AI Partner, Universal Translator & Glassmorphism AI Studio:**
-    - **Multi-Provider + Auto-Offline Failover:** Supports **Google Gemini** (`x-goog-api-key` + Web Research `google_search` citations + Vision), **OpenAI-Compatible** endpoints, and 100% offline **Ollama** (`127.0.0.1:11434`, recommended `gemma3:4b` or `qwen2.5:7b`) with automatic pre-token failover when offline.
-    - **All-Language Translator, `Select-to-Translate` (`Ctrl+Alt+T`) & `Screen-Snip Vision` (`Ctrl+Alt+S`):** Instant translation across any world language/custom register without polluting Clipboard History, plus multi-DPI Screen-Snip Vision with offline Windows OCR fallback.
-    - **Hardware-Accelerated Glassmorphism AI Studio & Native `.pdf` / `.docx` / `.xlsx` Export:** Frameless Windows DWM Acrylic/Mica workspace (`Ctrl+Alt+A` → `↗ Studio`, Always-on-Top Pin, Opacity slider) with DPAPI-encrypted sessions, confirmed **Save to Notes / Agenda / Checklist / Pomodoro** cards, and CJK-complete export to PDF, Word, and Excel.
-  - Full local JSON export/import backup in **Settings → Data & Backup** (API keys stored DPAPI-encrypted locally and never exported).
+  - Connects to Windows **SMTC** (Spotify, browsers, media players) with Play/Pause, Next, Previous, Seek bar, album art, and blurred album-art glow.
+  - **Synced Lyrics (`.lrc`) & Multi-Script Support:** Progressive typing-text lyrics in the compact pill and expandable card, supporting Latin and non-Latin scripts (Japanese, Korean, Chinese, Vietnamese, Thai, etc.) via LRCLIB + `lyrics.ovh` with offline caching in `%LOCALAPPDATA%\MyPartner\lyrics_cache\`.
+- **MP Workspace (Spatial Frosted / Bubble Glass Window)**
+  - Frameless Windows DWM per-pixel transparent window (`Light | Dark` polarity, `Clear`, `Acrylic`, `Mica`, and frosted `Bubble` textures, independent background & UI opacity, **Stealth Mode**) with **full 9-language parent sync** and **6 dedicated tools**:
+    - **Animated Weather:** Free Open-Meteo Forecast + Air Quality (`US AQI`, `PM2.5`, `PM10`), 24-hour & 7-day forecasts, wind, UV, pressure, visibility, sunrise/sunset, city search, IP geolocation, and GPU-composited rain/drizzle/storm/fog/snow/sun sky animations.
+    - **Topic Notebooks (NotebookLM-Style):** SQLite-backed collections of local files (`PDF`, `DOCX`, `XLSX`, `PPTX`, code, text, images), DPAPI-encrypted Markdown notes, and verified `http/https` web links with grid/list views, search, custom covers, and Island note promotion.
+    - **Full Agenda & Offline OCR Schedule Scan:** Local event management, `.ics` calendar import (`RRULE`), and 100% offline PDF/Photo schedule scanning (Windows OCR) with a confirmation checklist.
+    - **Keyless All-Language Translator (`Ctrl+Alt+T` & `Ctrl+Alt+S`):** Instant translation across 79+ world languages and style presets with zero API key setup required; includes clipboard-preserving **Select-to-Translate** and multi-DPI **Screen-Snip OCR** fallback.
+    - **Document Studio:** Local Markdown templates (`Summary`, `Study Guide`, `Excel Table`) with native `.pdf`, `.docx`, and `.xlsx` export (CJK-complete PDF fidelity and CWE-1236 formula-injection protection).
+    - **Live Auto-Transcript & OBS/TikTok Subtitle Studio:** Local **Whisper.net** engine (GPU Vulkan / CPU) with automatic language detection, lossless anti-aliased 16 kHz resampling, configurable **word / N-word vs sentence cadence** (3–5s silence pause split), optional live bilingual translation, and a transparent Spotify-style subtitle overlay served locally on `127.0.0.1` compatible with **OBS Studio, TikTok Live, and YouTube Live**.
+- **Multi-Track Focus Soundscape Mixer, Pomodoro & Wellness (`Focus`)**
+  - **7 Polyphonic Studio Channels:** Mix **Rain**, **Brown Noise**, **White Noise**, **Café**, **Lo-Fi**, **Relaxation**, and **Jazz** simultaneously with independent per-channel volume sliders and seamless equal-power crossfaded audio buffers.
+  - Configurable **Pomodoro** focus/break timers (optional auto-pause media), concurrent countdown timers, stopwatch with laps, recurring alarms (`Snooze` / `Dismiss`), and wellness reminders (Water, Eye Break, Stretch).
+- **Bluetooth Battery, Audio Output Switcher, File Shelf, Hidden Calculator & Privacy**
+  - **Connected Bluetooth Battery Indicators** across the System tab, Live tab, and collapsed Idle Pill, plus a quick **Audio Output Switcher**, laptop WMI / DDC/CI brightness control, live CPU/RAM/Battery/Network stats, and Camera/Microphone active indicators.
+  - **File Shelf & Encrypted Clipboard History:** Drag & drop temporary files onto the pill, and encrypted text/sanitized image clipboard history that automatically excludes password-manager payloads.
+  - **Hidden Daily Calculator (`Ctrl+Alt+C`):** 100% offline recursive-descent evaluator with **Standard**, **Scientific**, and 64-bit **Programmer** (`HEX` / `DEC` / `OCT` / `BIN`) modes.
+- **Built-in Auto-Updater & Dual-Mode Start with Windows**
+  - Automatically checks GitHub Releases for updates with **SHA-256 checksum verification** (fail-closed) and HTTPS GitHub host allowlisting.
+  - Offers an in-app **Update Now** / **Ask Me Later** banner plus a **Software Updates** toggle in Settings (`Ask me first` vs `Auto-Update`).
+  - Dual-mode **Start with Windows** works in both standalone `.exe` installs (Registry `HKCU\...\Run`) and packaged MSIX installs (`StartupTask`).
+- **Security & Privacy**
+  - Zero telemetry, zero cloud account required.
+  - Sensitive notes, clipboard payloads, and notebook notes are encrypted at rest with **Windows DPAPI** (`DataProtectionScope.CurrentUser`).
+  - Password-manager clipboard entries (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`) are automatically skipped.
+  - Subtitle overlay HTTP server binds strictly to loopback `127.0.0.1`.
+  - Release installers are built by isolated GitHub Actions jobs with SHA-256 checksums (`SHA256SUMS.txt`).
 
 ### Project Structure
 
 ```text
 MyPartner/
+├── .github/
+│   └── workflows/
+│       └── release.yml             # Hardened CI/CD build & GitHub Release workflow
 ├── docs/
-│   ├── plans/                 # Implementation plans
-│   └── specs/                 # Architecture & design specifications
+│   ├── plans/                      # Implementation plans
+│   └── specs/                      # Architecture & design specifications
 ├── packaging/
-│   ├── Assets/                # Packaged Store/Start Menu PNG icons
-│   ├── AppxManifest.xml       # Windows Sparse Package manifest
-│   ├── Install-MyPartner.ps1  # Automated prerequisite check, build, register & launch script
-│   ├── New-DevCert.ps1        # Local development certificate helper
-│   ├── Register-SparsePackage.ps1
-│   ├── Uninstall-MyPartner.ps1 # One-command clean uninstaller script
-│   └── Update-MyPartner.ps1   # One-command git pull + rebuild + update script
+│   ├── Assets/                     # Store / Start Menu PNG icons
+│   ├── AppxManifest.xml            # Optional hybrid Windows Sparse Package manifest
+│   ├── Build-Installer.ps1         # Self-contained publish + ZIP + Inno Setup + SHA256SUMS
+│   ├── Install-MyPartner.ps1       # Automated source build, register & launch script
+│   ├── MyPartner.iss               # Inno Setup 6 installer & unins000.exe definition
+│   ├── New-DevCert.ps1             # Local dev certificate helper (.certs/ is gitignored)
+│   ├── Register-HybridIdentity.ps1 # Optional best-effort MSIX identity helper for .exe
+│   ├── Register-SparsePackage.ps1  # Sparse Package registration for source installs
+│   ├── Uninstall-MyPartner.ps1     # One-command uninstaller for source installs
+│   └── Update-MyPartner.ps1        # One-command git pull + rebuild updater
 ├── src/
-│   ├── MyPartner.Core/        # Domain logic, SQLite repositories, security guards, OCR schedule parser
-│   ├── MyPartner.Host/        # .NET 9 WPF + Win32 + WebView2 native desktop host
-│   └── MyPartner.UI/          # React + TypeScript + Tailwind Dynamic Island & Settings UI
+│   ├── MyPartner.Core/             # Domain logic, SQLite, DPAPI, update & security guards
+│   ├── MyPartner.Host/             # .NET 9 WPF + Win32 + WebView2 native desktop host
+│   └── MyPartner.UI/               # React + TypeScript + Tailwind Island, Workspace & Settings
 ├── tests/
-│   ├── MyPartner.Core.Tests/  # Core unit & security tests (xUnit)
-│   └── MyPartner.Host.Tests/  # Host interop, service & packaging tests (xUnit)
-├── .editorconfig
-├── .gitattributes
-├── .gitignore
+│   ├── MyPartner.Core.Tests/       # Core unit & security tests (xUnit)
+│   └── MyPartner.Host.Tests/       # Host interop, service & packaging tests (xUnit)
+├── build-installer.cmd             # Local release builder launcher
+├── install.cmd                     # Source installer launcher
+├── uninstall.cmd                   # Source uninstaller launcher
+├── update.cmd                      # Source updater launcher
 ├── CHANGELOG.md
-├── install.cmd                # One-command cross-laptop Windows installer launcher
-├── uninstall.cmd              # One-command Windows uninstaller launcher
-├── update.cmd                 # One-command cross-laptop updater launcher
 └── MyPartner.sln
 ```
 
-### System Requirements
+### Installation (Recommended — One-Click `.exe` Installer)
 
-- **OS:** Windows 10 version 2004 (Build `19041`) or newer, or Windows 11 (x64)
-- **.NET 9 SDK** *(required to build from source — Desktop Runtime alone is not sufficient)* ([Microsoft .NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0))
-- **Node.js 22 LTS (`22.12+` recommended; `20+` supported for build)** & **npm** ([nodejs.org](https://nodejs.org/))
-- **Git** (or **Code → Download ZIP** on GitHub)
-- **Microsoft Edge WebView2 Evergreen Runtime** (pre-installed on modern Windows 10/11; otherwise install from [Microsoft WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/))
+1. Go to [**GitHub Releases → Latest**](https://github.com/XZERO-0509/MyPartner/releases/latest).
+2. Download **`MyPartner-Setup-x64.exe`** *(or `MyPartner-Portable-x64.zip` for a no-install folder)*.
+3. Run **`MyPartner-Setup-x64.exe`** and follow the wizard.
+   - **No .NET SDK, Node.js, Git, or Windows Developer Mode required** (self-contained `.NET 9` build).
+   - Automatically verifies integrity and installs to `%LOCALAPPDATA%\Programs\MyPartner\`.
+   - Registers Start Menu shortcut (optional Desktop shortcut) and clean uninstall support.
+4. *(Optional)* Verify your download against `SHA256SUMS.txt`:
+   ```powershell
+   Get-FileHash .\MyPartner-Setup-x64.exe -Algorithm SHA256
+   ```
 
-> **Quick prerequisite install on a fresh Windows PC (PowerShell / Terminal):**
-> ```powershell
-> winget install Git.Git Microsoft.DotNet.SDK.9 OpenJS.NodeJS.LTS
-> ```
-> *(Restart your terminal after `winget` finishes so `git`, `dotnet`, and `npm` are in `PATH`.)*
+> **Note:** First-time unsigned community builds may show a Windows SmartScreen prompt (`Windows protected your PC`). Click **More info → Run anyway** only if you downloaded directly from this official GitHub repository and verified the SHA-256 hash.
 
-### Quick Installation (Recommended — One Command)
+### Updating & Uninstalling (`.exe` Install)
 
-1. *(Optional, for Start Menu, Startup & Notification Bridge)* Enable **Developer Mode** in Windows (`Win + I` → search **Use developer features** → toggle **Developer Mode** ON). If left OFF, the installer automatically runs MyPartner in Portable mode instead.
-2. Clone (or extract ZIP) and run **`install.cmd`** (do **not** place inside `Program Files`; user folders or `C:\Apps\MyPartner` work best):
+- **Automatic Updates:** MyPartner checks GitHub Releases periodically and notifies you with **Update Now** or **Ask Me Later**. Switch between **Ask me first** and **Auto-Update** in **Settings → Data & Backup → Software Updates**.
+- **Uninstall:** Open **Windows Settings → Apps → Installed Apps → MyPartner → Uninstall** (or run `%LOCALAPPDATA%\Programs\MyPartner\unins000.exe`).
+  - Automatically stops MyPartner, removes the startup Registry entry, unregisters any optional hybrid MSIX identity, removes shortcuts and binaries.
+  - **Preserves your personal data** safely in `%LOCALAPPDATA%\MyPartner`.
+
+### Build from Source (Developers)
+
+**Prerequisites:** Windows 10 (2004 / Build `19041+`) or Windows 11 (x64), **.NET 9 SDK**, **Node.js 22 LTS**, **Git**, and **WebView2 Evergreen Runtime**.
 
 ```powershell
+winget install Git.Git Microsoft.DotNet.SDK.9 OpenJS.NodeJS.LTS
 git clone https://github.com/XZERO-0509/MyPartner.git
 cd MyPartner
 .\install.cmd
 ```
 
-`install.cmd` automatically checks prerequisites, builds the React UI **before** the .NET 9 Host, bypasses PowerShell `ExecutionPolicy` / ZIP warnings, stages outside `OneDrive` if needed, registers the Sparse Package (`MyPartner.Desktop`), and launches MyPartner.
+> **Important Build Order (Manual):** Always run `npm --prefix src\MyPartner.UI run build` **before** `dotnet build src\MyPartner.Host\MyPartner.Host.csproj -c Release`.
 
-- To install to a permanent folder: `.\install.cmd -InstallDir C:\Apps\MyPartner`
-- To force Portable mode (no Sparse Package / no Developer Mode): `.\install.cmd -Portable`
-
-### Manual Step-by-Step Installation
-
-> **Important Build Order:** Always build `src\MyPartner.UI` **before** `dotnet build`, so `ui-dist` is copied alongside `MyPartner.Host.exe`.
-
-1. **Enable Windows Developer Mode:** `Win + I` → **Use developer features** → **Developer Mode = ON**.
-2. **Build UI & .NET 9 Host:**
-   ```powershell
-   git clone https://github.com/XZERO-0509/MyPartner.git
-   cd MyPartner
-
-   npm --prefix src\MyPartner.UI ci
-   npm --prefix src\MyPartner.UI run build
-   dotnet build src\MyPartner.Host\MyPartner.Host.csproj -c Release
-   ```
-3. **Register the Sparse Package** (Option A: directly from `bin\Release`; or Option B: copy to `C:\Apps\MyPartner` first):
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Configuration Release
-   ```
-   *(Or copy `src\MyPartner.Host\bin\Release\net9.0-windows10.0.19041.0\*` to `C:\Apps\MyPartner` and pass `-ExternalLocation "C:\Apps\MyPartner"`.)*
-4. **Launch & Configure:** Search **MyPartner** in the **Start Menu**, then double-click the **MyPartner** tray icon (bottom-right taskbar) → **Open Settings**.
-
-### Alternative: Portable / Unpackaged Mode (No Developer Mode Required)
-
-After building UI + Host (`npm --prefix src\MyPartner.UI run build` then `dotnet build ... -c Release`), run directly:
-
-```powershell
-.\src\MyPartner.Host\bin\Release\net9.0-windows10.0.19041.0\MyPartner.Host.exe
-```
-
-*Limitation in unpackaged mode:* Windows restricts `StartupTask` (Launch on Startup) and `UserNotificationListener` (Notification Bridge) to apps with Package Identity. All other modules work normally, storing local data under `%LOCALAPPDATA%\MyPartner\`.
-
-### Updating
-
-- **Fastest Way — Direct from MyPartner (No need to hunt for folders):**
-  1. Double-click the **MyPartner** icon in the **System Tray** → **Data & Backup** → click **Update MyPartner** (or click **Open Install Folder** to jump directly to `update.cmd`).
-  2. Or right-click the **MyPartner** icon in the **System Tray** → **Open Install Folder** → double-click **`update.cmd`**.
-- **Via Terminal (`git clone` install):**
-  Open PowerShell inside your `MyPartner` folder and run:
-  ```powershell
-  .\update.cmd
-  ```
-  `update.cmd` automatically stops the running app, runs `git pull --ff-only origin main`, rebuilds the React UI + .NET 9 Release host, updates the Sparse Package, and relaunches MyPartner.
-  *(If you used a custom folder such as `C:\Apps\MyPartner`, run `.\update.cmd -InstallDir C:\Apps\MyPartner`.)*
-- **If installed via GitHub ZIP (without Git):**
-  Click **Open Install Folder**, download the latest ZIP from GitHub → extract/overwrite the folder → run `.\install.cmd`.
-- **All personal data stays intact:** Your Agenda events, Notes, Checklist, Settings, and Lyrics cache live in Windows AppData (`LocalState` / `%LOCALAPPDATA%\MyPartner`) and are **not** overwritten by updates (you can also jump straight there via **Data & Backup → Open Data Folder**).
-
-### Troubleshooting
-
-- **Script blocked (`running scripts is disabled` / Security Warning):** Always use `.\install.cmd` or run with `-ExecutionPolicy Bypass`:
-  ```powershell
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Configuration Release
-  ```
-- **Error `0x80073CFF`:** Windows **Developer Mode** is OFF. Turn it ON under **Use developer features**, or run Portable mode (`.\install.cmd -Portable`).
-- **`dotnet` error (`SDK not found` / `CS...`):** Ensure **.NET 9 SDK** (not only Desktop Runtime) is installed (`dotnet --list-sdks`).
-- **App opens blank / `ui-dist` not found:** `dotnet build` was run before `npm --prefix src\MyPartner.UI run build`. Re-run `.\install.cmd` or rebuild UI first, then `dotnet build`.
-- **PowerShell 7 (`pwsh`) `Appx` error:** Both `install.cmd` and `Register-SparsePackage.ps1` now handle PowerShell 5.1 / 7 automatically.
-- **Cloned inside `OneDrive`:** Windows AppX registration often fails inside cloud-synced OneDrive folders. Use `.\install.cmd` (auto-stages in `%LOCALAPPDATA%\MyPartnerApp`) or `-InstallDir C:\Apps\MyPartner`.
-- **Start Menu icon shows a generic/gray icon after updating:** Restart Windows Explorer so Windows refreshes its icon cache:
-  ```powershell
-  Stop-Process -Name explorer -Force
-  ```
-
-### Uninstall
-
-Run the 1-command uninstaller from the repository root (stops `MyPartner.Host`, unregisters the Sparse Package, and cleans `%LOCALAPPDATA%\MyPartnerApp` if staged):
-
-```powershell
-.\uninstall.cmd
-```
-
-Optional flags:
-
-```powershell
-# Also delete unpackaged local data (%LOCALAPPDATA%\MyPartner)
-.\uninstall.cmd -RemoveData
-
-# Also remove a custom install directory (e.g., C:\Apps\MyPartner)
-.\uninstall.cmd -InstallDir C:\Apps\MyPartner
-```
-
-<details>
-<summary>Manual uninstall fallback</summary>
-
-1. Right-click the **MyPartner** icon in the System Tray → **Quit**.
-2. Unregister the Sparse Package:
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Unregister
-   ```
-3. Delete `C:\Apps\MyPartner` or `%LOCALAPPDATA%\MyPartnerApp` (if used) and optionally remove `%LOCALAPPDATA%\MyPartner\`.
-
-</details>
+- Update source install: `.\update.cmd`
+- Uninstall source install: `.\uninstall.cmd` *(add `-RemoveData` to also remove `%LOCALAPPDATA%\MyPartner`)*
+- Build local installer (requires Inno Setup 6): `.\build-installer.cmd`
 
 ---
 
@@ -211,119 +135,63 @@ Optional flags:
 
 ### Ringkasan
 
-**MyPartner** adalah aplikasi **Dynamic Island & Partner Produktivitas Personal** yang ringan dan non-intrusif untuk **Windows 10 (versi 2004 / Build 19041+) dan Windows 11**.
-
-Dibangun menggunakan **.NET 9 (WPF + Win32 + WebView2)** dan **React + TypeScript + Tailwind CSS**, dengan penyimpanan lokal SQLite serta enkripsi Windows DPAPI.
+**MyPartner** adalah aplikasi **Dynamic Island & Partner Produktivitas Personal** yang ringan dan non-intrusif untuk **Windows 10 (versi 2004 / Build 19041+) dan Windows 11**, dibangun dengan **.NET 9 (WPF + Win32 + WebView2)** dan **React + TypeScript + Tailwind CSS**, penyimpanan lokal SQLite, serta enkripsi Windows DPAPI.
 
 ### Fitur Utama
 
-- **Dynamic Island Adaptif (`Floating Pill` & `Notch-style`) & 9 Bahasa**
-  - Animasi *spring* halus (`Snappy`, `Balanced`, `Soft`), skala (`85%–130%`), jarak tepi atas, garis tepi, serta **9 pilihan bahasa UI** (`English`, `Bahasa Indonesia`, `日本語`, `한국어`, `简体中文`, `Tiếng Việt`, `Español`, `Français`, `Deutsch`).
-  - **Transparan Saat Idle & Pengaturan Opacity (`20%–100%`):** Meredup saat idle (`5%–100%`, default `18%`) dan muncul penuh saat kursor diarahkan ke atas.
-  - **Split Bubble & Transient HUD:** Menampilkan 2 aktivitas sekaligus serta popup cepat untuk volume, kecerahan layar, baterai, Bluetooth, Caps Lock/Mic Mute, alarm, dan notifikasi.
-  - **Multi-Monitor & Auto-Hide Fullscreen:** Otomatis bersembunyi saat game atau video layar penuh, tetap bisa dipanggil lewat hotkey.
+- **Dynamic Island Adaptif (`Floating Pill` & `Notch-style`), Beat Aura & 9 Bahasa**
+  - Animasi *spring* halus (`Snappy`, `Balanced`, `Soft`), skala (`85%–130%`), transparansi saat idle (`5%–100%`) & opacity Island (`20%–100%`), **logo cuaca & suhu saat idle**, serta **9 bahasa UI** (`English`, `Bahasa Indonesia`, `日本語`, `한국어`, `简体中文`, `Tiếng Việt`, `Español`, `Français`, `Deutsch`).
+  - **Beat-Reactive Aura & Gemini RGB Halo:** Aura cahaya mengikuti *beat* & warna sampul lagu saat diputar, menampilkan halo RGB halus ala Gemini saat aplikasi musik terbuka, dan otomatis hilang saat Island membesar atau *full idle*.
+  - **Ringan & Hemat RAM/CPU:** Optimasi Workstation GC, WebView2 low memory target, timer adaptif, dan deteksi pemutar musik ringan.
 - **Media HUD ala Spotify & Lirik Tersinkronisasi**
-  - Terhubung ke **Windows SMTC** (Spotify, browser, media player) lengkap dengan kontrol playback, cover album, dan cahaya latar warna sampul album.
-  - **Lirik Tersinkronisasi (`.lrc`) & Dukungan Multi-Aksara:** Lirik penuh tersembunyi secara default di balik tombol **Lyrics**, pill mini menampilkan lirik berjalan bergaya **typing text**, serta pencarian LRCLIB + `lyrics.ovh` mendukung lagu beraksara non-Latin (Jepang, Korea, Mandarin, Vietnam, Thailand, dll.) lengkap dengan cache offline di `%LOCALAPPDATA%\MyPartner\lyrics_cache\`.
-- **Fokus, Pomodoro, Timer & Kesehatan (`Focus`)**
-  - Timer Pomodoro dengan statistik sesi dan opsi jeda media otomatis, timer hitung mundur paralel, stopwatch, alarm (*Snooze* / *Dismiss*), serta pengingat minum air, istirahat mata, dan peregangan.
-- **Agenda, Kalender `.ics` & Scan Jadwal PDF/Foto (`Agenda`)**
-  - Kelola jadwal harian, impor kalender `.ics` offline (`RRULE`), dan scan jadwal kuliah/kegiatan dari PDF atau foto 100% offline via Windows OCR dengan daftar centang konfirmasi.
-- **Catatan Cepat (`Notes`), Kalkulator Tersembunyi (`Ctrl+Alt+C`), File Shelf & Privasi**
-  - Catatan Markdown terenkripsi, **Kalkulator Tersembunyi** samar di pojok kanan bawah (mode Standar, Ilmiah, & Programmer **HEX / DEC / OCT / BIN** 64-bit), File Shelf *drag & drop*, riwayat clipboard terenkripsi, kontrol volume/kecerahan layar, indikator Kamera/Mikrofon aktif, **Notification Bridge**, serta Export/Import JSON.
-- **Phase 2A — Partner AI Multi-Provider, Penerjemah Universal & AI Studio Glassmorphism (`Ctrl+Alt+A` / `T` / `S`)**
-  - **Multi-Provider + Failover Otomatis Offline:** Mendukung **Google Gemini** (Web Research `google_search` + sitasi), **OpenAI-Compatible**, dan **Ollama Local** 100% offline (`gemma3:4b` / `qwen2.5:7b`) dengan perpindahan otomatis saat internet terputus.
-  - **Terjemah Semua Bahasa (`Ctrl+Alt+T`) & Screen-Snip Vision (`Ctrl+Alt+S`):** Terjemahkan teks terpilih atau tangkapan layar rumus/kanji Jepang (fallback otomatis Windows OCR offline) ke bahasa/gaya bahasa apa saja tanpa mengotori riwayat clipboard.
-  - **AI Studio Transparan & Export `.pdf` / `.docx` / `.xlsx`:** Jendela glassmorphism Windows DWM Acrylic/Mica ringan (`60–120fps`), pin *Always on Top*, dan export laporan rapi ke PDF, Word, maupun Excel.
+  - Integrasi Windows **SMTC** (Spotify, browser, media player) dengan tombol playback, cover album, dan lirik tersinkronisasi (`.lrc`) bergaya *typing text* yang mendukung aksara Latin, Jepang, Korea, Mandarin, Vietnam, Thailand, dll. lengkap dengan cache offline.
+- **MP Workspace (Jendela Kaca Frosted / Bubble Transparan)**
+  - Mengikuti bahasa pengaturan induk (9 bahasa), mendukung mode `Light | Dark`, material `Clear` / `Acrylic` / `Mica` / `Bubble`, dan **Stealth Mode**:
+    - **Cuaca Lengkap Beranimasi:** Open-Meteo Forecast + Kualitas Udara (`US AQI`, `PM2.5`, `PM10`), prakiraan 24 jam & 7 hari, angin, UV, tekanan, jarak pandang, serta animasi hujan/mendung/gerimis/petir/kabut/salju/cerah.
+    - **Topic Notebooks (ala NotebookLM):** Kumpulkan file lokal (`PDF`, `DOCX`, `XLSX`, `PPTX`, kode, gambar), catatan Markdown terenkripsi DPAPI, dan link `http/https` berdasarkan topik.
+    - **Agenda & Scan Jadwal OCR Offline:** Impor `.ics` (`RRULE`) serta scan jadwal dari PDF/Foto 100% offline via Windows OCR dengan daftar konfirmasi.
+    - **Translator Semua Bahasa Tanpa API Key (`Ctrl+Alt+T` & `Ctrl+Alt+S`):** Terjemahan instan 79+ bahasa & gaya bahasa tanpa perlu API Key, dilengkapi *Select-to-Translate* dan *Screen-Snip OCR*.
+    - **Document Studio:** Template Markdown lokal dengan export asli ke `.pdf`, `.docx`, dan `.xlsx` (aman dari formula injection CWE-1236).
+    - **Live Auto-Transcript & Subtitle Overlay OBS/TikTok/YouTube:** Mesin lokal **Whisper.net** (GPU Vulkan / CPU) dengan deteksi bahasa otomatis, pengaturan tampil **per kata / N kata atau per kalimat** (jeda diam 3–5 detik), terjemahan langsung, dan overlay transparan lokal (`127.0.0.1`) kompatibel OBS Studio & aplikasi live streaming.
+- **Multi-Track Focus Soundscape Mixer, Pomodoro & Kesehatan (`Focus`)**
+  - **7 Kanal Audio Studio yang Bisa Digabung:** Campur suara **Hujan (Rain)**, **Brown Noise**, **White Noise**, **Café**, **Lo-Fi**, **Relaxation**, dan **Jazz** secara bersamaan lengkap dengan slider volume masing-masing kanal, ditambah timer **Pomodoro**, countdown paralel, stopwatch, alarm, dan pengingat kesehatan.
+- **Indikator Baterai Bluetooth, Audio Switcher, File Shelf, Kalkulator & Privasi**
+  - Indikator daya **perangkat Bluetooth terhubung** (tab System, tab Live, dan pill idle), **Audio Output Switcher**, **Command Palette**, **Morning Briefing**, kontrol volume/kecerahan layar, indikator Kamera/Mic, **File Shelf**, riwayat clipboard terenkripsi (mengabaikan password manager), serta **Kalkulator Tersembunyi (`Ctrl+Alt+C`)** mode Standar/Ilmiah/Programmer.
+- **Auto-Update Bawaan & Dual-Mode Start with Windows**
+  - Cek pembaruan otomatis ke GitHub Releases dengan **verifikasi wajib SHA-256** dan pembatasan host HTTPS GitHub.
+  - Notifikasi **Update Now** / **Ask Me Later**, serta pilihan mode **Ask me first** atau **Auto-Update** di **Settings → Data & Cadangan**.
+- **Keamanan & Privasi**
+  - Tanpa telemetri, tanpa login akun. Data sensitif dienkripsi lokal memakai **Windows DPAPI**. Server overlay subtitle hanya mengikat ke `127.0.0.1`.
 
-### Kebutuhan Sistem
+### Instalasi (Direkomendasikan — Installer 1-Klik `.exe`)
 
-- **OS:** Windows 10 versi 2004 (Build `19041`) ke atas, atau Windows 11 (x64)
-- **.NET 9 SDK** *(wajib SDK untuk build dari source code — Desktop Runtime saja tidak cukup)*
-- **Node.js 22 LTS (`22.12+` disarankan; `20+` cukup untuk build)** & **npm**
-- **Git** (atau Download ZIP dari GitHub)
-- **Microsoft Edge WebView2 Evergreen Runtime** (umumnya sudah terpasang di Windows 10/11 modern)
+1. Buka halaman [**GitHub Releases → Latest**](https://github.com/XZERO-0509/MyPartner/releases/latest).
+2. Unduh **`MyPartner-Setup-x64.exe`** *(atau `MyPartner-Portable-x64.zip` jika ingin versi tanpa instal)*.
+3. Jalankan **`MyPartner-Setup-x64.exe`** dan ikuti panduan instalasi.
+   - **Tidak perlu install .NET SDK, Node.js, Git, maupun mengaktifkan Developer Mode** (sudah *self-contained* `.NET 9`).
+   - Terpasang di `%LOCALAPPDATA%\Programs\MyPartner\` lengkap dengan shortcut Start Menu & uninstaller resmi.
+4. *(Opsional)* Cocokkan hash file dengan `SHA256SUMS.txt`:
+   ```powershell
+   Get-FileHash .\MyPartner-Setup-x64.exe -Algorithm SHA256
+   ```
 
-> **Install cepat semua kebutuhan di laptop baru (lewat PowerShell / Terminal):**
-> ```powershell
-> winget install Git.Git Microsoft.DotNet.SDK.9 OpenJS.NodeJS.LTS
-> ```
-> *(Tutup dan buka ulang terminal setelah selesai agar `git`, `dotnet`, dan `npm` terbaca.)*
+> **Catatan SmartScreen:** Jika muncul peringatan Windows SmartScreen untuk rilis komunitas yang belum bertanda tangan sertifikat berbayar, klik **More info → Run anyway** hanya bila file diunduh langsung dari repo resmi ini dan hash SHA-256 cocok.
 
-### Instalasi Cepat (Direkomendasikan — 1 Perintah)
+### Cara Update & Uninstall (Versi `.exe`)
 
-1. *(Opsional agar masuk Start Menu, Launch on Startup & Notification Bridge)* Nyalakan **Developer Mode** di Windows (`Win + I` → cari **Use developer features** → aktifkan **Developer Mode**). Jika tidak dinyalakan, installer otomatis menjalankan mode Portable.
-2. Clone repo (atau ekstrak ZIP) lalu jalankan **`install.cmd`**:
+- **Update Otomatis:** MyPartner otomatis memberi tahu jika ada versi baru dengan tombol **Update Now** / **Ask Me Later**. Atur preferensi di **Settings → Data & Cadangan → Software Updates**.
+- **Uninstall (`unins000.exe`):** Buka **Windows Settings → Apps → Installed Apps → MyPartner → Uninstall** (atau jalankan `%LOCALAPPDATA%\Programs\MyPartner\unins000.exe`). Shortcut, Registry Startup, dan file program dihapus bersih sementara data pribadi Anda tetap aman di `%LOCALAPPDATA%\MyPartner`.
+
+### Build dari Source Code (Developer)
 
 ```powershell
+winget install Git.Git Microsoft.DotNet.SDK.9 OpenJS.NodeJS.LTS
 git clone https://github.com/XZERO-0509/MyPartner.git
 cd MyPartner
 .\install.cmd
 ```
 
-Skrip `install.cmd` otomatis mengecek dependensi, membuild React UI **sebelum** .NET 9 Host, melewati blokir `ExecutionPolicy`, menyalin keluar dari folder `OneDrive` bila perlu, mendaftarkan Sparse Package, lalu menjalankan **MyPartner**.
-
-- Pasang ke folder permanen: `.\install.cmd -InstallDir C:\Apps\MyPartner`
-- Pakai mode Portable tanpa Sparse Package: `.\install.cmd -Portable`
-
-### Instalasi Manual (Langkah demi Langkah)
-
-> **Urutan Penting:** Selalu jalankan `npm --prefix src\MyPartner.UI run build` **sebelum** `dotnet build`, agar folder `ui-dist` ikut tersalin.
-
-1. Nyalakan **Developer Mode** di Windows (**Use developer features**).
-2. Clone & Build:
-   ```powershell
-   git clone https://github.com/XZERO-0509/MyPartner.git
-   cd MyPartner
-
-   npm --prefix src\MyPartner.UI ci
-   npm --prefix src\MyPartner.UI run build
-   dotnet build src\MyPartner.Host\MyPartner.Host.csproj -c Release
-   ```
-3. Daftarkan aplikasi:
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Configuration Release
-   ```
-4. Buka **Start Menu** → cari **MyPartner**, lalu klik ganda ikon di **System Tray** untuk membuka Settings.
-
-### Mode Alternatif: Portable / Tanpa Developer Mode
-
-```powershell
-.\src\MyPartner.Host\bin\Release\net9.0-windows10.0.19041.0\MyPartner.Host.exe
-```
-
-### Cara Update
-
-- **Cara Paling Praktis — Langsung dari Aplikasi MyPartner (Tidak Perlu Cari Folder):**
-  1. Klik ganda ikon **MyPartner** di **System Tray** → **Data & Cadangan** → klik **Update MyPartner** (atau klik **Buka Folder Instalasi** untuk langsung membuka lokasi `update.cmd`).
-  2. Atau klik kanan ikon **System Tray MyPartner → Open Install Folder** → klik dua kali **`update.cmd`**.
-- **Lewat Terminal (jika dulu `git clone`):**
-  Buka PowerShell di folder `MyPartner` lalu jalankan:
-  ```powershell
-  .\update.cmd
-  ```
-  *(Jika memakai folder khusus seperti `C:\Apps\MyPartner`, jalankan `.\update.cmd -InstallDir C:\Apps\MyPartner`.)*
-- **Jika dulu install lewat Download ZIP (tanpa Git):**
-  Klik **Buka Folder Instalasi**, unduh ZIP terbaru dari GitHub → ekstrak/timpa folder lama → jalankan `.\install.cmd`.
-- **Data pribadi aman:** Semua Agenda, Catatan, Checklist, Pengaturan, dan cache lirik tersimpan di Windows AppData (`LocalState` / `%LOCALAPPDATA%\MyPartner`) dan **tidak akan hilang** saat update (bisa juga langsung dibuka lewat **Data & Cadangan → Buka Folder Data**).
-
-### Pemecahan Masalah & Uninstall
-
-- **Skrip `.ps1` diblokir ExecutionPolicy / hasil Download ZIP:** Gunakan `.\install.cmd` atau jalankan `powershell -NoProfile -ExecutionPolicy Bypass -File ...`.
-- **Error `0x80073CFF`:** **Developer Mode** belum menyala — aktifkan di **Use developer features**, atau jalankan `.\install.cmd -Portable`.
-- **Gagal `dotnet build` padahal sudah install .NET:** Pastikan yang terpasang adalah **.NET 9 SDK**, bukan hanya Desktop Runtime (`dotnet --list-sdks`).
-- **Jendela terbuka kosong / blank:** `dotnet build` dijalankan sebelum `npm run build`. Jalankan ulang `.\install.cmd`.
-- **Folder repo berada di `OneDrive`:** Windows AppX sering menolak registrasi di dalam folder sinkronisasi OneDrive. Gunakan `.\install.cmd` atau `-InstallDir C:\Apps\MyPartner`.
-- **Ikon Start Menu masih abu-abu:** Jalankan `Stop-Process -Name explorer -Force`.
-- **Uninstall instan (1 perintah):** Jalankan dari folder repo untuk menghentikan `MyPartner.Host`, mencopot Sparse Package, dan menghapus folder staging `%LOCALAPPDATA%\MyPartnerApp` (bila ada):
-  ```powershell
-  .\uninstall.cmd
-  # Tambah -RemoveData untuk ikut menghapus data lokal (%LOCALAPPDATA%\MyPartner)
-  .\uninstall.cmd -RemoveData
-  # Tambah -InstallDir bila memakai folder instalasi custom
-  .\uninstall.cmd -InstallDir C:\Apps\MyPartner
-  ```
-  _(Fallback manual: **klik kanan ikon System Tray → Quit**, lalu `powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Unregister`)_.
+*(Update: `.\update.cmd` · Uninstall: `.\uninstall.cmd` · Build installer lokal dengan Inno Setup 6: `.\build-installer.cmd`.)*
 
 ---
 
@@ -333,36 +201,28 @@ Skrip `install.cmd` otomatis mengecek dependensi, membuild React UI **sebelum** 
 
 ### 概要
 
-**MyPartner** は、**Windows 10（バージョン 2004 / ビルド 19041 以降）および Windows 11** 向けに設計された、邪魔にならない Apple スタイルの **Dynamic Island ＆ パーソナル生産性パートナー** デスクトップアプリです。
-
-**.NET 9（WPF + Win32 + WebView2）** と **React + TypeScript + Tailwind CSS** で構築され、ローカル SQLite と Windows DPAPI 暗号化を採用しています。
+**MyPartner** は、**Windows 10（2004 / Build 19041以降）および Windows 11** 向けの軽量 **Dynamic Island ＆ パーソナル生産性パートナー** デスクトップアプリです。**.NET 9（WPF + Win32 + WebView2）** と **React + TypeScript + Tailwind CSS** で構築され、ローカル SQLite と Windows DPAPI 暗号化を採用しています。
 
 ### 主な機能
 
-- **アダプティブ Dynamic Island ＆ 9言語対応**
-  - `Floating Pill` / `Notch-style`、スプリング物理アニメーション、スケール（`85%〜130%`）、不透明度（`20%〜100%`）・アイドル透過（`5%〜100%`）および **9言語 UI**（English / Bahasa Indonesia / 日本語 / 한국어 / 简体中文 / Tiếng Việt / Español / Français / Deutsch）に対応。
-- **Spotify 風ダイナミック背景 ＆ 同期歌詞表示**
-  - Windows **SMTC** と連携。拡大カードの歌詞はデフォルト非表示（**歌詞**ボタンで表示）、コンパクトピルではタイピング表示を採用し、日本語・韓国語・中国語・ベトナム語・タイ語など非ラテン文字楽曲の検索＆オフラインキャッシュにも対応。
-- **集中タイマー（`Focus`）・オフライン予定表＆PDF/画像スキャン（`Agenda`）・メモ（`Notes`）・隠し電卓（`Ctrl+Alt+C`：標準/関数/2・8・10・16進数）・シェルフ＆クリップボード（`Shelf`）・システム／プライバシー表示**
+- **アダプティブ Dynamic Island（`Floating Pill` / `Notch-style`）・ビート連動オーラ・9言語対応**
+  - スプリング物理アニメーション、アイドル透過、**アイドル時の天気＆気温表示**、音楽のビートとジャケット色に連動するオーラ＆Gemini 風 RGB ハロー、RAM/CPU 最適化に対応。
+- **Spotify 風メディア HUD ＆ 同期歌詞**
+  - Windows **SMTC** 連携、日本語・韓国語・中国語・ベトナム語等の多言語 `.lrc` 同期歌詞表示＆オフラインキャッシュ。
+- **MP Workspace（フロスト／バブルガラスウィンドウ）**
+  - 9言語自動同期。**アニメーション天気**（Open-Meteo + AQI）、**トピック別ノートブック**（NotebookLM 風）、**予定表＆PDF/画像 OCR スキャン**、**APIキー不要の多言語翻訳**（`Ctrl+Alt+T` / `Ctrl+Alt+S` OCR）、**ドキュメント出力**（`.pdf` / `.docx` / `.xlsx`）、**ライブ自動文字起こし＆OBS/TikTok/YouTube 対応字幕オーバーレイ**（ローカル Whisper.net、`127.0.0.1` 限定）。
+- **マルチトラック集中サウンドミキサー（7ch）・Pomodoro・健康リマインダー**
+  - Rain / Brown / White / Café / Lo-Fi / Relaxation / Jazz を同時再生＆個別音量調整。
+- **Bluetooth バッテリー表示・オーディオ出力切替・隠し電卓（`Ctrl+Alt+C`）・ファイルシェルフ・プライバシー保護**
+- **内蔵自動アップデート（SHA-256 検証必須）＆ Windows 起動時自動実行**
+  - **Update Now** / **Ask Me Later** 通知と **Ask me first** / **Auto-Update** 切替を搭載。
 
-### 動作環境
+### インストール（推奨：ワンクリック `.exe`）
 
-- **OS：** Windows 10 バージョン 2004（Build `19041`）以降、または Windows 11（x64）
-- **.NET 9 SDK** *（ソースからのビルドには Desktop Runtime ではなく SDK が必要です）*
-- **Node.js 22 LTS（`22.12+` 推奨 / ビルドは `20+` 可）＆ npm**
-- **Git**（または GitHub の ZIP ダウンロード）
-- **Microsoft Edge WebView2 Evergreen ランタイム**
+1. [**GitHub Releases → Latest**](https://github.com/XZERO-0509/MyPartner/releases/latest) から **`MyPartner-Setup-x64.exe`**（または `MyPartner-Portable-x64.zip`）をダウンロードして実行します。
+2. **.NET SDK / Node.js / 開発者モード不要**。アンインストールは **Windows 設定 → アプリ → MyPartner**（または `unins000.exe`）から実行でき、`%LOCALAPPDATA%\MyPartner` の個人データは保持されます。
 
-> **新しい PC での前提ツール一括導入（PowerShell）：**
-> ```powershell
-> winget install Git.Git Microsoft.DotNet.SDK.9 OpenJS.NodeJS.LTS
-> ```
-> *（インストール後にターミナルを開き直してください。）*
-
-### クイックインストール（推奨：1コマンド）
-
-1. *（スタートメニュー登録・自動起動・通知ブリッジを使う場合）* Windows の **開発者モード**（`Win + I` → **開発者向け機能を使う**）をオンにします。オフのままでも自動でポータブル起動します。
-2. クローンして **`install.cmd`** を実行します：
+### ソースからビルド（開発者向け）
 
 ```powershell
 git clone https://github.com/XZERO-0509/MyPartner.git
@@ -370,46 +230,7 @@ cd MyPartner
 .\install.cmd
 ```
 
-- 固定フォルダへ配置：`.\install.cmd -InstallDir C:\Apps\MyPartner`
-- ポータブルモード強制：`.\install.cmd -Portable`
-
-### 手動インストール（ビルド順が重要です）
-
-> **注意：** `dotnet build` より先に必ず `npm --prefix src\MyPartner.UI run build` を実行してください。
-
-```powershell
-git clone https://github.com/XZERO-0509/MyPartner.git
-cd MyPartner
-
-npm --prefix src\MyPartner.UI ci
-npm --prefix src\MyPartner.UI run build
-dotnet build src\MyPartner.Host\MyPartner.Host.csproj -c Release
-powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Configuration Release
-```
-
-### アップデート方法
-
-- **一番簡単な方法（アプリ内から直接・フォルダを探す必要なし）：**
-  1. **システムトレイ**の **MyPartner** アイコンをダブルクリック → **データとバックアップ** → **MyPartner を更新**（または **インストール先を開く**）。
-  2. またはトレイアイコンを右クリック → **Open Install Folder** → **`update.cmd`** をダブルクリック。
-- **ターミナルから更新（`git clone` の場合）：** `MyPartner` フォルダで `.\update.cmd` を実行します。（`C:\Apps\MyPartner` 導入時は `.\update.cmd -InstallDir C:\Apps\MyPartner`。）
-- **ZIP 導入の場合：** **インストール先を開く** からフォルダを確認し、GitHub の最新 ZIP を展開して `.\install.cmd` を実行します。
-- 予定・メモ・設定・歌詞キャッシュなどのローカルデータは別領域に保存されているため消えません（**データフォルダを開く** から直接開けます）。
-
-### トラブルシューティング ＆ アンインストール
-
-- **`ExecutionPolicy` エラー：** `.\install.cmd` または `-ExecutionPolicy Bypass` 付きで実行してください。
-- **`0x80073CFF` エラー：** Windows の **開発者モード** をオンにするか、`.\install.cmd -Portable` を使用してください。
-- **OneDrive フォルダ内での失敗：** `.\install.cmd`（自動で `%LOCALAPPDATA%\MyPartnerApp` に配置）または `-InstallDir C:\Apps\MyPartner` を使用してください。
-- **ワンコマンド・アンインストール：** リポジトリルートから以下を実行（`MyPartner.Host` の停止、Sparse Package の登録解除、`%LOCALAPPDATA%\MyPartnerApp` の削除を自動実行）：
-  ```powershell
-  .\uninstall.cmd
-  # ローカルデータ (%LOCALAPPDATA%\MyPartner) も削除する場合
-  .\uninstall.cmd -RemoveData
-  # カスタムインストール先を指定した場合
-  .\uninstall.cmd -InstallDir C:\Apps\MyPartner
-  ```
-  _（手動手順：トレイアイコン右クリック → **Quit** 後、`powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Unregister`）_
+*(更新：`.\update.cmd` · アンインストール：`.\uninstall.cmd` · インストーラー生成：`.\build-installer.cmd`)*
 
 ---
 
@@ -419,44 +240,28 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparseP
 
 ### Tổng quan
 
-**MyPartner** là ứng dụng desktop **Dynamic Island & Trợ lý Năng suất Cá nhân** phong cách Apple gọn nhẹ, không gây phiền cho **Windows 10 (phiên bản 2004 / Build 19041 trở lên) và Windows 11**.
-
-Ứng dụng được xây dựng bằng **.NET 9 (WPF + Win32 + WebView2)** và **React + TypeScript + Tailwind CSS**, lưu trữ cục bộ bằng SQLite và mã hóa Windows DPAPI.
+**MyPartner** là ứng dụng desktop **Dynamic Island & Trợ lý Năng suất Cá nhân** gọn nhẹ cho **Windows 10 (2004 / Build 19041+) và Windows 11**, xây dựng bằng **.NET 9 (WPF + Win32 + WebView2)** và **React + TypeScript + Tailwind CSS**, lưu trữ cục bộ SQLite và mã hóa Windows DPAPI.
 
 ### Tính năng chính
 
-- **Dynamic Island thích ứng (`Viên thuốc nổi` & `Kiểu Notch`) & 9 ngôn ngữ**
-  - Chuyển động lò xo mượt mà (`Nhanh gọn`, `Cân bằng`, `Êm dịu`), tùy chỉnh tỷ lệ (`85%–130%`), độ sáng viền, độ mờ Island (`20%–100%`), tự làm mờ khi chờ (`5%–100%`) và **9 ngôn ngữ hiển thị** (`English`, `Bahasa Indonesia`, `日本語`, `한국어`, `简体中文`, `Tiếng Việt`, `Español`, `Français`, `Deutsch`).
-  - **Hiển thị nhiều tác vụ (Split Bubble) & HUD nhanh:** Tự hiện thông báo nhỏ khi chỉnh âm lượng, độ sáng màn hình, pin, Bluetooth, Caps Lock/tắt mic, báo thức và thông báo Windows.
-  - **Đa màn hình & Tự ẩn toàn màn hình:** Tự ẩn khi chơi game hoặc xem video toàn màn hình, vẫn gọi lại nhanh bằng phím tắt toàn cục.
+- **Dynamic Island thích ứng (`Floating Pill` & `Notch-style`), Aura theo nhịp nhạc & 9 ngôn ngữ**
+  - Chuyển động lò xo mượt mà, độ mờ khi chờ, hiển thị **thời tiết & nhiệt độ khi idle**, **aura theo beat & màu bìa album**, halo RGB kiểu Gemini và tối ưu RAM/CPU.
 - **Trình phát Media kiểu Spotify & Lời bài hát đồng bộ**
-  - Kết nối **Windows SMTC** (Spotify, trình duyệt, trình phát nhạc) với nút Phát/Tạm dừng, Chuyển bài, thanh tua, ảnh bìa và hiệu ứng nền mờ theo màu bìa album.
-  - **Lời bài hát đồng bộ (`.lrc`) & hỗ trợ đa bảng chữ cái:** Phần lời trong thẻ mở rộng mặc định được thu gọn dưới nút **Lời bài hát**, viên thuốc nhỏ hiển thị lời chạy kiểu **gõ chữ (typing text)**, hỗ trợ tốt tiếng Việt có dấu, tiếng Nhật, Hàn, Trung, Thái... qua LRCLIB + `lyrics.ovh` và lưu cache ngoại tuyến tại `%LOCALAPPDATA%\MyPartner\lyrics_cache\`.
-- **Tập trung, Pomodoro, Hẹn giờ & Sức khỏe (`Focus`)**
-  - Đồng hồ Pomodoro với thống kê và tùy chọn tự tạm dừng nhạc, nhiều bộ đếm ngược song song, đồng hồ bấm giờ, báo thức lặp lại và nhắc uống nước / nghỉ mắt / giãn cơ.
-- **Lịch trình ngoại tuyến, nhập `.ics` & Quét lịch từ PDF/Ảnh (`Agenda`)**
-  - Quản lý sự kiện cục bộ, nhập file lịch `.ics` (`RRULE`), và quét thời khóa biểu từ file **PDF / Ảnh** 100% ngoại tuyến bằng Windows OCR có danh sách đánh dấu xác nhận an toàn.
-- **Ghi chú nhanh (`Notes`), Máy tính ẩn (`Ctrl+Alt+C`), Kệ tệp & Clipboard (`Shelf`), Hệ thống & Quyền riêng tư**
-  - Ghi chú Markdown mã hóa cục bộ, **Máy tính ẩn** ở góc dưới phải (Cơ bản, Khoa học & Lập trình **HEX / DEC / OCT / BIN**), Kệ tệp kéo-thả, lịch sử clipboard mã hóa, thanh âm lượng & độ sáng màn hình (WMI / DDC/CI), đèn báo Camera/Mic đang dùng, **Cầu nối thông báo**, **Chế độ riêng tư** và sao lưu JSON.
+  - Kết nối Windows **SMTC**, lời đồng bộ (`.lrc`) hỗ trợ tiếng Việt có dấu, Nhật, Hàn, Trung... và cache ngoại tuyến.
+- **MP Workspace (Cửa sổ kính mờ / Bubble Glass)**
+  - Đồng bộ đủ 9 ngôn ngữ: **Thời tiết động** (Open-Meteo + AQI), **Notebook theo chủ đề** (kiểu NotebookLM), **Lịch trình & OCR ngoại tuyến**, **Dịch mọi ngôn ngữ không cần API key** (`Ctrl+Alt+T` / `Ctrl+Alt+S`), **Xuất tài liệu** (`.pdf` / `.docx` / `.xlsx`), và **Phụ đề trực tiếp / Auto-Transcript** (Whisper.net cục bộ + overlay trong suốt cho **OBS / TikTok Live / YouTube** trên `127.0.0.1`).
+- **Bộ trộn âm thanh tập trung 7 kênh, Pomodoro & Sức khỏe**
+  - Phối trộn đồng thời Rain, Brown, White, Café, Lo-Fi, Relaxation và Jazz với thanh âm lượng riêng.
+- **Pin thiết bị Bluetooth, Chuyển đổi đầu ra âm thanh, Kệ tệp, Máy tính ẩn (`Ctrl+Alt+C`) & Quyền riêng tư**
+- **Tự động cập nhật (bắt buộc xác thực SHA-256) & Khởi động cùng Windows**
+  - Thông báo **Update Now** / **Ask Me Later** và chế độ **Ask me first** / **Auto-Update** trong Cài đặt.
 
-### Yêu cầu hệ thống
+### Cài đặt (Khuyên dùng — File cài đặt `.exe`)
 
-- **Hệ điều hành:** Windows 10 phiên bản 2004 (Build `19041`) trở lên, hoặc Windows 11 (x64)
-- **.NET 9 SDK** *(bắt buộc cài bản SDK để build từ mã nguồn — chỉ cài Desktop Runtime sẽ không build được)* ([Microsoft .NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0))
-- **Node.js 22 LTS (khuyên dùng `22.12+`; `20+` build được)** & **npm** ([nodejs.org](https://nodejs.org/))
-- **Git** (hoặc tải file ZIP từ GitHub)
-- **Microsoft Edge WebView2 Evergreen Runtime** (thường có sẵn trên Windows 10/11 hiện đại)
+1. Tải **`MyPartner-Setup-x64.exe`** *(hoặc `MyPartner-Portable-x64.zip`)* tại [**GitHub Releases → Latest**](https://github.com/XZERO-0509/MyPartner/releases/latest) và chạy cài đặt.
+2. **Không cần .NET SDK, Node.js hay Developer Mode.** Gỡ cài đặt dễ dàng tại **Windows Settings → Apps → MyPartner** (hoặc `unins000.exe`), dữ liệu cá nhân tại `%LOCALAPPDATA%\MyPartner` luôn được giữ an toàn.
 
-> **Cài nhanh toàn bộ công cụ cần thiết trên máy Windows mới (PowerShell / Terminal):**
-> ```powershell
-> winget install Git.Git Microsoft.DotNet.SDK.9 OpenJS.NodeJS.LTS
-> ```
-> *(Đóng và mở lại cửa sổ terminal sau khi cài xong để nhận lệnh `git`, `dotnet`, `npm`.)*
-
-### Cài đặt nhanh (Khuyên dùng — 1 lệnh duy nhất)
-
-1. *(Tùy chọn, để có trong Start Menu, tự chạy khi khởi động & nhận thông báo Windows)* Bật **Developer Mode** trên Windows (`Win + I` → tìm **Use developer features** → bật **Developer Mode**). Nếu tắt, bộ cài sẽ tự động chạy ở chế độ Portable.
-2. Clone mã nguồn (hoặc giải nén ZIP) rồi chạy **`install.cmd`**:
+### Build từ mã nguồn (Nhà phát triển)
 
 ```powershell
 git clone https://github.com/XZERO-0509/MyPartner.git
@@ -464,57 +269,4 @@ cd MyPartner
 .\install.cmd
 ```
 
-Tệp `install.cmd` sẽ tự kiểm tra công cụ cần thiết, build giao diện React **trước** khi build .NET 9 Host, tự bỏ qua chặn `ExecutionPolicy`, tự chép ra ngoài thư mục `OneDrive` nếu cần, đăng ký Sparse Package (`MyPartner.Desktop`) và khởi chạy **MyPartner**.
-
-- Cài vào thư mục cố định: `.\install.cmd -InstallDir C:\Apps\MyPartner`
-- Chạy chế độ Portable (không cần Developer Mode / Sparse Package): `.\install.cmd -Portable`
-
-### Cài đặt thủ công (Từng bước)
-
-> **Lưu ý thứ tự build:** Luôn chạy `npm --prefix src\MyPartner.UI run build` **trước** `dotnet build` để thư mục `ui-dist` được sao chép cùng `MyPartner.Host.exe`.
-
-```powershell
-git clone https://github.com/XZERO-0509/MyPartner.git
-cd MyPartner
-
-npm --prefix src\MyPartner.UI ci
-npm --prefix src\MyPartner.UI run build
-dotnet build src\MyPartner.Host\MyPartner.Host.csproj -c Release
-powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Configuration Release
-```
-
-Sau đó mở **Start Menu**, tìm **MyPartner** để chạy, và **nhấp đúp biểu tượng MyPartner ở System Tray** (góc dưới bên phải thanh tác vụ) để mở Cài đặt → **Ngôn ngữ → Tiếng Việt**.
-
-### Chế độ Portable (Không cần Developer Mode)
-
-```powershell
-.\src\MyPartner.Host\bin\Release\net9.0-windows10.0.19041.0\MyPartner.Host.exe
-```
-
-*Lưu ý:* Ở chế độ chưa đóng gói, Windows giới hạn **Khởi động cùng Windows** và **Cầu nối thông báo**; mọi tính năng khác hoạt động bình thường, dữ liệu lưu tại `%LOCALAPPDATA%\MyPartner\`.
-
-### Cách cập nhật
-
-- **Cách nhanh nhất — Ngay trong MyPartner (Không cần tìm thư mục):**
-  1. Nhấp đúp biểu tượng **MyPartner** ở **System Tray** → **Dữ liệu & Sao lưu** → nhấn **Cập nhật MyPartner** (hoặc **Mở thư mục cài đặt** để mở ngay `update.cmd`).
-  2. Hoặc chuột phải biểu tượng **System Tray → Open Install Folder** → nhấp đúp **`update.cmd`**.
-- **Qua Terminal (nếu cài bằng `git clone`):** Mở PowerShell trong thư mục `MyPartner` rồi chạy `.\update.cmd` (nếu cài ở thư mục riêng như `C:\Apps\MyPartner`, chạy `.\update.cmd -InstallDir C:\Apps\MyPartner`).
-- **Nếu cài bằng file ZIP (không có Git):** Nhấn **Mở thư mục cài đặt**, tải bản ZIP mới nhất từ GitHub → giải nén đè → chạy `.\install.cmd`.
-- **Dữ liệu cá nhân được bảo toàn:** Lịch trình, Ghi chú, Checklist, Cài đặt và cache lời bài hát lưu trong Windows AppData nên **không bị mất** khi cập nhật (mở nhanh qua **Mở thư mục dữ liệu**).
-
-### Khắc phục sự cố & Gỡ cài đặt
-
-- **Lỗi chặn script PowerShell (`ExecutionPolicy`):** Dùng `.\install.cmd` hoặc thêm `-NoProfile -ExecutionPolicy Bypass`.
-- **Lỗi `0x80073CFF`:** Windows chưa bật **Developer Mode** (bật trong **Use developer features**) hoặc chạy `.\install.cmd -Portable`.
-- **Lỗi thiếu `.NET 9 SDK`:** Kiểm tra bằng `dotnet --list-sdks` — cần bản **SDK 9.x**, không phải chỉ Runtime.
-- **Cửa sổ trống trắng khi mở:** Do build `.NET` trước khi build React UI; hãy chạy lại `.\install.cmd`.
-- **Thư mục mã nguồn nằm trong `OneDrive`:** Windows AppX hay từ chối đăng ký trong OneDrive; dùng `.\install.cmd` hoặc `-InstallDir C:\Apps\MyPartner`.
-- **Gỡ cài đặt nhanh (1 lệnh):** Chạy từ thư mục repo để tự động dừng `MyPartner.Host`, hủy đăng ký Sparse Package và dọn `%LOCALAPPDATA%\MyPartnerApp` (nếu có):
-  ```powershell
-  .\uninstall.cmd
-  # Thêm -RemoveData để xóa luôn dữ liệu cục bộ (%LOCALAPPDATA%\MyPartner)
-  .\uninstall.cmd -RemoveData
-  # Thêm -InstallDir nếu bạn dùng thư mục cài đặt tùy chọn
-  .\uninstall.cmd -InstallDir C:\Apps\MyPartner
-  ```
-  _(Cách thủ công: chuột phải biểu tượng System Tray → **Quit**, rồi chạy `powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Register-SparsePackage.ps1 -Unregister`)_.
+*(Cập nhật: `.\update.cmd` · Gỡ cài đặt: `.\uninstall.cmd` · Đóng gói installer: `.\build-installer.cmd`)*

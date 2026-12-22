@@ -16,14 +16,48 @@ src/MyPartner.Host/ui-dist/
 
 # Packaging & certificates
 packaging/microsoft.system.package.metadata/
+packaging/.certs/
 *.pfx
 *.cer
 *.pvk
 *.key
+*.pem
+*.p12
+*.snk
+*.jks
+*.keystore
 
-# Logs, coverage & temporary OS files
+# Secrets & local configuration
+.env
+.env.*
+secrets.json
+*.secrets.json
+appsettings.*.local.json
+
+# Local databases & backups
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.bak
+
+# Large AI models & release installers (publish via GitHub Releases, never Git)
+*.bin
+*.gguf
+*.onnx
+*.exe
+*.msi
+*.msix
+*.appx
+*.zip
+
+# Logs, coverage & temporary OS / editor files
 coverage/
 *.tmp
 *.log
 Thumbs.db
 .DS_Store
+desktop.ini
+.vscode/
+.idea/

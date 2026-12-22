@@ -368,12 +368,31 @@ internal sealed class AppUpdateService : IAppUpdateService, IDisposable
             });
         }
 
-        string updatesDir = Path.Combine(Path.GetTempPath(), "MyPartner-Updates");
-        Directory.CreateDirectory(updatesDir);
+        if (string.IsNullOrWhiteSpace(release.ChecksumsUrl) ||
+            !AppUpdateHelper.IsTrustedDownloadUrl(release.ChecksumsUrl))
+        {
+            return UpdateState(s => s with
+            {
+                Status = "error",
+                ErrorMessage = "Release checksums file (SHA256SUMS.txt) is missing or untrusted.",
+            });
+        }
 
         string safeFileName = string.IsNullOrWhiteSpace(release.InstallerFileName)
             ? $"MyPartner-Setup-{release.Version}.exe"
             : Path.GetFileName(release.InstallerFileName);
+        if (!safeFileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+            safeFileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            return UpdateState(s => s with
+            {
+                Status = "error",
+                ErrorMessage = "Installer filename failed security validation.",
+            });
+        }
+
+        string updatesDir = Path.Combine(Path.GetTempPath(), "MyPartner-Updates");
+        Directory.CreateDirectory(updatesDir);
         string tempInstallerPath = Path.Combine(updatesDir, $"{Guid.NewGuid():N}-{safeFileName}");
 
         try
@@ -389,6 +408,17 @@ internal sealed class AppUpdateService : IAppUpdateService, IDisposable
                 .GetAsync(release.InstallerDownloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
             resp.EnsureSuccessStatusCode();
+
+            string? finalInstallerUrl = resp.RequestMessage?.RequestUri?.AbsoluteUri;
+            if (!AppUpdateHelper.IsTrustedDownloadUrl(finalInstallerUrl))
+            {
+                return UpdateState(s => s with
+                {
+                    Status = "error",
+                    DownloadProgress = null,
+                    ErrorMessage = "Installer redirect URL failed security validation.",
+                });
+            }
 
             long? totalBytes = resp.Content.Headers.ContentLength ?? release.InstallerSizeBytes;
             long receivedBytes = 0;
@@ -413,25 +443,48 @@ internal sealed class AppUpdateService : IAppUpdateService, IDisposable
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(release.ChecksumsUrl) &&
-                AppUpdateHelper.IsTrustedDownloadUrl(release.ChecksumsUrl))
+            using HttpResponseMessage sumResp = await _httpClient
+                .GetAsync(release.ChecksumsUrl, cancellationToken)
+                .ConfigureAwait(false);
+            sumResp.EnsureSuccessStatusCode();
+
+            string? finalChecksumsUrl = sumResp.RequestMessage?.RequestUri?.AbsoluteUri;
+            if (!AppUpdateHelper.IsTrustedDownloadUrl(finalChecksumsUrl))
             {
-                string checksumsText = await _httpClient.GetStringAsync(release.ChecksumsUrl, cancellationToken).ConfigureAwait(false);
-                if (AppUpdateHelper.TryExtractSha256ForFile(checksumsText, safeFileName, out string expectedHex))
+                TryDeleteFile(tempInstallerPath);
+                return UpdateState(s => s with
                 {
-                    await using var verifyStream = File.OpenRead(tempInstallerPath);
-                    byte[] hashBytes = await SHA256.HashDataAsync(verifyStream, cancellationToken).ConfigureAwait(false);
-                    string actualHex = Convert.ToHexStringLower(hashBytes);
-                    if (!string.Equals(expectedHex, actualHex, StringComparison.OrdinalIgnoreCase))
+                    Status = "error",
+                    DownloadProgress = null,
+                    ErrorMessage = "Checksums redirect URL failed security validation.",
+                });
+            }
+
+            string checksumsText = await sumResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            if (!AppUpdateHelper.TryExtractSha256ForFile(checksumsText, safeFileName, out string expectedHex))
+            {
+                TryDeleteFile(tempInstallerPath);
+                return UpdateState(s => s with
+                {
+                    Status = "error",
+                    DownloadProgress = null,
+                    ErrorMessage = "Release checksum entry is missing for this installer.",
+                });
+            }
+
+            await using (var verifyStream = File.OpenRead(tempInstallerPath))
+            {
+                byte[] hashBytes = await SHA256.HashDataAsync(verifyStream, cancellationToken).ConfigureAwait(false);
+                string actualHex = Convert.ToHexStringLower(hashBytes);
+                if (!string.Equals(expectedHex, actualHex, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeleteFile(tempInstallerPath);
+                    return UpdateState(s => s with
                     {
-                        TryDeleteFile(tempInstallerPath);
-                        return UpdateState(s => s with
-                        {
-                            Status = "error",
-                            DownloadProgress = null,
-                            ErrorMessage = "Installer checksum verification failed.",
-                        });
-                    }
+                        Status = "error",
+                        DownloadProgress = null,
+                        ErrorMessage = "Installer checksum verification failed.",
+                    });
                 }
             }
 
