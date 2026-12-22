@@ -11,6 +11,7 @@ import { hostBridge } from '../bridge/hostBridge';
 import {
   DEFAULT_SETTINGS,
   type AiProviderStatusSnapshot,
+  type AppUpdateStateSnapshot,
   type SettingsSnapshot,
 } from '../bridge/types';
 import { t, type TranslationKey } from '../i18n/translations';
@@ -101,6 +102,7 @@ export function SettingsApp() {
   const [settings, setSettings] = useState<SettingsSnapshot>(() => ({ ...DEFAULT_SETTINGS }));
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
   const [aiStatus, setAiStatus] = useState<AiProviderStatusSnapshot | null>(null);
+  const [appUpdate, setAppUpdate] = useState<AppUpdateStateSnapshot | null>(null);
   const [startupPending, setStartupPending] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
@@ -147,6 +149,8 @@ export function SettingsApp() {
         }
       } else if (message.type === 'ai:status') {
         setAiStatus(message.payload);
+      } else if (message.type === 'app:updateState') {
+        setAppUpdate(message.payload);
       } else if (message.type === 'island:command') {
         if (
           message.payload.command === 'setPrivacyMode' &&
@@ -168,6 +172,11 @@ export function SettingsApp() {
     void hostBridge.send('ai:getProviderStatus', {}).then((res) => {
       if (res.ok && res.data) {
         setAiStatus(res.data);
+      }
+    }).catch(() => {});
+    void hostBridge.send('app:getUpdateState', {}).then((res) => {
+      if (res.ok && res.data) {
+        setAppUpdate(res.data);
       }
     }).catch(() => {});
 
@@ -335,7 +344,14 @@ export function SettingsApp() {
                 <PrivacySecuritySection settings={settings} onUpdate={handleUpdateSetting} />
               )}
               {activeSection === 'data' && (
-                <DataBackupSection language={settings.language} onSettingsReload={loadSettingsFromHost} />
+                <DataBackupSection
+                  language={settings.language}
+                  settings={settings}
+                  appUpdate={appUpdate}
+                  onUpdateSetting={handleUpdateSetting}
+                  onAppUpdateState={setAppUpdate}
+                  onSettingsReload={loadSettingsFromHost}
+                />
               )}
             </div>
           </SettingsSectionBoundary>

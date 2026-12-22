@@ -36,6 +36,10 @@ export const ALLOWED_BRIDGE_COMMANDS = [
   'app:openExternalLink',
   'app:openAppLocation',
   'app:runUpdate',
+  'app:getUpdateState',
+  'app:checkUpdate',
+  'app:installUpdate',
+  'app:deferUpdate',
   'ai:sendPrompt',
   'ai:translate',
   'ai:promoteToStudio',
@@ -323,6 +327,25 @@ export interface PrivacyStatePayload {
   cameraApps: string[];
   micActive: boolean;
   micApps: string[];
+}
+
+export type UpdateMode = 'ask' | 'auto';
+
+export interface AppUpdateStateSnapshot {
+  currentVersion: string;
+  status: 'idle' | 'checking' | 'upToDate' | 'available' | 'downloading' | 'installing' | 'error';
+  latestVersion?: string | null;
+  releaseName?: string | null;
+  releaseNotes?: string | null;
+  downloadUrl?: string | null;
+  releasePageUrl?: string | null;
+  assetSizeBytes?: number | null;
+  downloadProgress?: number | null;
+  errorMessage?: string | null;
+  updateMode: UpdateMode;
+  deferredVersion?: string | null;
+  deferredUntilUtcMs?: number | null;
+  lastCheckedUtcMs?: number | null;
 }
 
 export interface SystemPulsePayload {
@@ -783,6 +806,7 @@ export interface SettingsSnapshot {
   weatherCustomLat?: number | null;
   weatherCustomLon?: number | null;
   weatherCustomTimezone: string;
+  updateMode: UpdateMode;
 }
 
 export const DEFAULT_SETTINGS: SettingsSnapshot = {
@@ -875,6 +899,7 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   weatherCustomLat: null,
   weatherCustomLon: null,
   weatherCustomTimezone: 'auto',
+  updateMode: 'ask',
 };
 
 export type DataCrudPayload =
@@ -996,6 +1021,10 @@ export interface BridgeCommandPayloadMap {
   'app:openExternalLink': { url: string };
   'app:openAppLocation': { target: 'install' | 'data' };
   'app:runUpdate': Record<string, never>;
+  'app:getUpdateState': Record<string, never>;
+  'app:checkUpdate': { manual?: boolean };
+  'app:installUpdate': Record<string, never>;
+  'app:deferUpdate': { version?: string | null; deferHours?: number };
   'ai:sendPrompt': {
     requestId?: string;
     sessionId?: string | null;
@@ -1138,6 +1167,10 @@ export interface BridgeCommandResponseMap {
   'app:openExternalLink': undefined;
   'app:openAppLocation': { target: 'install' | 'data'; path: string; hasUpdater: boolean };
   'app:runUpdate': { started: boolean; reason: string; repoPath?: string | null };
+  'app:getUpdateState': AppUpdateStateSnapshot;
+  'app:checkUpdate': AppUpdateStateSnapshot;
+  'app:installUpdate': AppUpdateStateSnapshot;
+  'app:deferUpdate': AppUpdateStateSnapshot;
   'ai:sendPrompt': { requestId: string; sessionId?: string | null; started: boolean };
   'ai:translate': { requestId: string; sessionId?: string | null; started: boolean };
   'ai:promoteToStudio': { sessionId: string | null };
@@ -1259,6 +1292,7 @@ export type HostPushMessage =
   | { type: 'captions:state'; payload: CaptionStatusSnapshot }
   | { type: 'captions:line'; payload: CaptionLineEntry }
   | { type: 'captions:level'; payload: { audioLevel: number } }
+  | { type: 'app:updateState'; payload: AppUpdateStateSnapshot }
   | { type: 'shelf:dragState'; payload: { isDraggingOverDesktopTop: boolean } }
   | { type: 'shelf:updated'; payload: { items: FileShelfItem[] } }
   | { type: 'clipboard:updated'; payload: { items: ClipboardEntry[] } }

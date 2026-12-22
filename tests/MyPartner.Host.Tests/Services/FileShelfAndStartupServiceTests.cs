@@ -92,21 +92,24 @@ public sealed class FileShelfAndStartupServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task StartupTaskService_HandlesUnpackagedEnvironmentGracefullyWithoutCrashing()
+    public async Task StartupTaskService_FallsBackToRegistryInUnpackagedEnvironmentWithoutCrashing()
     {
         var startupService = new StartupTaskService();
-        StartupToggleResult enableResult = await startupService.SetEnabledAsync(true);
+        try
+        {
+            StartupToggleResult enableResult = await startupService.SetEnabledAsync(true);
+            Assert.True(enableResult.Success);
+            Assert.True(enableResult.Enabled);
 
-        // In unpackaged unit tests, StartupTask.GetAsync has no package identity and must return
-        // a descriptive, non-crashing error result rather than throwing an unhandled exception.
-        Assert.False(enableResult.Success);
-        Assert.False(enableResult.Enabled);
-        Assert.Equal(StartupTaskOutcome.UnpackagedOrUnavailable, enableResult.Outcome);
-        Assert.False(string.IsNullOrWhiteSpace(enableResult.Message));
-
-        StartupTaskStatus status = await startupService.GetStatusAsync();
-        Assert.False(status.IsAvailable);
-        Assert.False(status.IsEnabled);
+            StartupTaskStatus status = await startupService.GetStatusAsync();
+            Assert.True(status.IsAvailable);
+            Assert.True(status.IsEnabled);
+        }
+        finally
+        {
+            // Always clean up so unit test runner (testhost.exe) is never left in HKCU Run.
+            _ = await startupService.SetEnabledAsync(false);
+        }
     }
 
     [Fact]
@@ -164,6 +167,42 @@ public sealed class FileShelfAndStartupServiceTests : IAsyncLifetime
 
             CurrentState = StartupTaskOutcome.Disabled;
             return Task.FromResult(new StartupToggleResult(true, false, StartupTaskOutcome.Disabled, null));
+        }
+    }
+
+    [Fact]
+    public async Task RegistryStartupTaskBackend_TogglesAndCleansUpIsolatedRunKey()
+    {
+        string testSubKey = $@"Software\MyPartner.Tests.{Guid.NewGuid():N}";
+        try
+        {
+            var backend = new StartupTaskService.RegistryStartupTaskBackend(
+                subKeyPath: testSubKey,
+                valueName: "MyPartnerTest",
+                exePathProvider: () => @"C:\Apps\MyPartner\MyPartner.Host.exe");
+            var service = new StartupTaskService(backend);
+
+            StartupTaskStatus initial = await service.GetStatusAsync();
+            Assert.True(initial.IsAvailable);
+            Assert.False(initial.IsEnabled);
+
+            StartupToggleResult enabled = await service.SetEnabledAsync(true);
+            Assert.True(enabled.Success);
+            Assert.True(enabled.Enabled);
+
+            StartupTaskStatus afterEnable = await service.GetStatusAsync();
+            Assert.True(afterEnable.IsEnabled);
+
+            StartupToggleResult disabled = await service.SetEnabledAsync(false);
+            Assert.True(disabled.Success);
+            Assert.False(disabled.Enabled);
+
+            StartupTaskStatus afterDisable = await service.GetStatusAsync();
+            Assert.False(afterDisable.IsEnabled);
+        }
+        finally
+        {
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(testSubKey, throwOnMissingSubKey: false);
         }
     }
 }

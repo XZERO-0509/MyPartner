@@ -110,6 +110,7 @@ export interface IslandStoreState {
   bluetoothDevices: BluetoothDevicePayload[];
   liveCaptionsRunning: boolean;
   liveCaptionsDetectedLang: string;
+  appUpdate: import('../bridge/types').AppUpdateStateSnapshot | null;
   aiOverlayMode: AiOverlayMode;
   aiOverlayPrefillText: string;
   aiOverlaySnip: AiSnipCaptureResult | null;
@@ -472,6 +473,7 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
       bluetoothDevices: [],
       liveCaptionsRunning: false,
       liveCaptionsDetectedLang: 'auto',
+      appUpdate: null,
       aiOverlayMode: 'ai',
       aiOverlayPrefillText: '',
       aiOverlaySnip: null,
@@ -1117,6 +1119,9 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
               liveCaptionsRunning: Boolean(message.payload.isRunning),
               liveCaptionsDetectedLang: message.payload.detectedLanguage || 'auto',
             });
+            break;
+          case 'app:updateState':
+            set({ appUpdate: message.payload });
             break;
           case 'shelf:dragState': {
             const wasDragging = get().isDraggingOverDesktopTop;

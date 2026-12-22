@@ -685,4 +685,43 @@ describe('SettingsApp & 5 Settings Sections', () => {
       value: 'musicOnly',
     });
   });
+
+  it('supports toggling Auto-Update / Ask me first and clicking Check for Updates in Data & Backup', async () => {
+    render(<SettingsApp />);
+    const sendSpy = vi.mocked(hostBridge.send);
+    sendSpy.mockImplementation(async (type) => {
+      if (type === 'app:checkUpdate') {
+        return {
+          id: 'u1',
+          type,
+          ok: true,
+          data: {
+            currentVersion: '2.6.0',
+            status: 'available',
+            latestVersion: '2.7.0',
+            updateMode: 'auto',
+          },
+        };
+      }
+      return { id: 'ok', type, ok: true, data: {} };
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /data & backup/i }));
+    expect(screen.getByTestId('settings-update-card')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /auto-update/i }));
+    expect(sendSpy).toHaveBeenCalledWith('data:crud', {
+      entity: 'settings',
+      action: 'set',
+      key: 'updateMode',
+      value: 'auto',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /check for updates/i }));
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith('app:checkUpdate', { manual: true });
+      expect(screen.getByRole('button', { name: /update now/i })).toBeTruthy();
+      expect(screen.getByRole('button', { name: /ask me later/i })).toBeTruthy();
+    });
+  });
 });

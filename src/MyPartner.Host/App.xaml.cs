@@ -69,6 +69,7 @@ public partial class App : WpfApplication
     private NotebookHostService? _notebookHostService;
     private LiveCaptionCoordinatorService? _liveCaptionService;
     private SelectToTranslateService? _selectToTranslateService;
+    private AppUpdateService? _appUpdateService;
 
     private IReadOnlyList<DisplayMonitorInfo> _monitors = [];
     private DisplayMonitorInfo? _targetMonitor;
@@ -209,6 +210,9 @@ public partial class App : WpfApplication
 
         _liveCaptionService?.Dispose();
         _liveCaptionService = null;
+
+        _appUpdateService?.Dispose();
+        _appUpdateService = null;
 
         _aiProviderRouter?.Dispose();
         _aiProviderRouter = null;
@@ -441,10 +445,21 @@ public partial class App : WpfApplication
             PostToWindowSafely(() => _aiStudioWindow, (w, t, p) => w.PostPushMessage(t, p), "captions:level", new { audioLevel = level });
         };
 
+        _appUpdateService = new AppUpdateService(
+            settingsRepo,
+            _dbGate,
+            requestAppShutdown: () => Dispatcher.BeginInvoke(() => Shutdown(0)));
+        _appUpdateService.StateChanged += updateState =>
+        {
+            PostToIslandSafely("app:updateState", updateState);
+            PostToWindowSafely(() => _settingsWindow, (w, t, p) => w.PostPushMessage(t, p), "app:updateState", updateState);
+        };
+
         dispatcher.BindAiHostService(_aiOrchestratorService);
         dispatcher.BindWeatherHostService(_weatherService);
         dispatcher.BindNotebookHostService(_notebookHostService);
         dispatcher.BindLiveCaptionService(_liveCaptionService);
+        dispatcher.BindAppUpdateService(_appUpdateService);
         dispatcher.BindStudioWindowActions(new StudioWindowActionsAdapter(
             Dispatcher,
             () => _aiStudioWindow,
@@ -596,6 +611,7 @@ public partial class App : WpfApplication
         {
             RunGuardedAsync(() => _liveCaptionService.InitializeAsync(_shutdownCts.Token));
         }
+        _appUpdateService?.Start();
         _fullscreenDetector.Start();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
@@ -628,6 +644,12 @@ public partial class App : WpfApplication
                 {
                     var captionState = await _liveCaptionService.GetStateAsync(_shutdownCts.Token);
                     _islandWindow?.PostPushMessage("captions:state", captionState);
+                }
+
+                if (_appUpdateService is not null)
+                {
+                    var updateState = await _appUpdateService.GetStateAsync(_shutdownCts.Token);
+                    _islandWindow?.PostPushMessage("app:updateState", updateState);
                 }
 
                 if (_fullscreenDetector?.IsFullscreen == true)
@@ -701,6 +723,11 @@ public partial class App : WpfApplication
                 {
                     var aiStatus = await _aiOrchestratorService.GetProviderStatusAsync(_shutdownCts.Token);
                     settingsWindow.PostPushMessage("ai:status", aiStatus);
+                }
+                if (_appUpdateService is not null)
+                {
+                    var updateState = await _appUpdateService.GetStateAsync(_shutdownCts.Token);
+                    settingsWindow.PostPushMessage("app:updateState", updateState);
                 }
             },
             shutdownToken: _shutdownCts.Token);
@@ -828,6 +855,7 @@ public partial class App : WpfApplication
         _notificationBridgeService?.UpdateSettings(settings);
         _schedulerService?.UpdateSettings(settings);
         _schedulerService?.SetVisibilityFlags(_fullscreenDetector?.IsFullscreen == true, _isManuallyHidden);
+        _appUpdateService?.UpdateSettings(settings);
         _aiStudioWindow?.ApplyTheme(settings.AiStudioTheme);
         _aiStudioWindow?.ApplyBackdrop(settings.AiStudioBackdrop);
         if (_aiStudioWindow is not null && _aiStudioWindow.Topmost != settings.AiStudioTopmost)

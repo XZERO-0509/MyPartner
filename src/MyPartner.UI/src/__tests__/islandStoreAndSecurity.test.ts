@@ -49,6 +49,10 @@ describe('bridge contract & hostBridge', () => {
       'app:openExternalLink',
       'app:openAppLocation',
       'app:runUpdate',
+      'app:getUpdateState',
+      'app:checkUpdate',
+      'app:installUpdate',
+      'app:deferUpdate',
       'ai:sendPrompt',
       'ai:translate',
       'ai:promoteToStudio',
@@ -93,7 +97,7 @@ describe('bridge contract & hostBridge', () => {
       'captions:clearHistory',
       'captions:sendTest',
     ];
-    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(75);
+    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(79);
     expect([...ALLOWED_BRIDGE_COMMANDS].sort()).toEqual([...expected].sort());
   });
 

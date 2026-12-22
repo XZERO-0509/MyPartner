@@ -8,6 +8,7 @@ using MyPartner.Core.Captions;
 using MyPartner.Core.Island;
 using MyPartner.Core.Repositories;
 using MyPartner.Core.Security;
+using MyPartner.Core.Updates;
 using MyPartner.Core.Weather;
 
 namespace MyPartner.Core.Bridge;
@@ -39,6 +40,7 @@ public sealed class HostCommandDispatcher
     private IWeatherHostService? _weatherHostService;
     private INotebookHostService? _notebookHostService;
     private ILiveCaptionService? _liveCaptionService;
+    private IAppUpdateService? _appUpdateService;
 
     public HostCommandDispatcher(
         SettingsRepository settingsRepository,
@@ -106,6 +108,9 @@ public sealed class HostCommandDispatcher
     public void BindLiveCaptionService(ILiveCaptionService liveCaptionService) =>
         _liveCaptionService = liveCaptionService ?? throw new ArgumentNullException(nameof(liveCaptionService));
 
+    public void BindAppUpdateService(IAppUpdateService appUpdateService) =>
+        _appUpdateService = appUpdateService ?? throw new ArgumentNullException(nameof(appUpdateService));
+
     /// <summary>
     /// Validates and routes <paramref name="envelope"/> against <see cref="BridgeSecurityGuard"/>,
     /// <paramref name="source"/> privilege boundaries, and registered repositories/services.
@@ -161,7 +166,8 @@ public sealed class HostCommandDispatcher
                 "calendar:importIcs" => await HandleImportIcsAsync(envelope, source, cancellationToken).ConfigureAwait(false),
                 "calendar:scanDocument" => await HandleScanDocumentAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "alarm:snooze" or "alarm:dismiss" => await HandleAlarmCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
-                "app:openSettingsWindow" or "app:openAiStudio" or "app:setStartup" or "app:exportBackup" or "app:importBackup" or "app:openExternalLink" or "app:openAppLocation" or "app:runUpdate"
+                "app:openSettingsWindow" or "app:openAiStudio" or "app:setStartup" or "app:exportBackup" or "app:importBackup" or "app:openExternalLink" or "app:openAppLocation" or "app:runUpdate" or
+                "app:getUpdateState" or "app:checkUpdate" or "app:installUpdate" or "app:deferUpdate"
                     => await HandleAppCommandAsync(envelope, source, cancellationToken).ConfigureAwait(false),
                 "ai:sendPrompt" or "ai:translate" or "ai:promoteToStudio" or "ai:cancelRequest" or "ai:captureSnip" or
                 "ai:listSessions" or "ai:getSession" or "ai:deleteSession" or "ai:renameSession" or "ai:exportDocument" or
@@ -1408,6 +1414,69 @@ public sealed class HostCommandDispatcher
 
                 AppUpdateLaunchResult updateResult = await _systemWindowActions.RunUpdateAsync(cancellationToken).ConfigureAwait(false);
                 return BridgeResponse.Success(envelope.Id, envelope.Type, updateResult);
+            }
+
+            case "app:getUpdateState":
+            {
+                if (_appUpdateService is null)
+                {
+                    return ServiceUnavailable(envelope, nameof(IAppUpdateService));
+                }
+
+                AppUpdateStateSnapshot state = await _appUpdateService.GetStateAsync(cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, state);
+            }
+
+            case "app:checkUpdate":
+            {
+                if (_appUpdateService is null)
+                {
+                    return ServiceUnavailable(envelope, nameof(IAppUpdateService));
+                }
+
+                bool manual = true;
+                if (envelope.Payload.TryGetProperty("manual", out JsonElement manualEl) &&
+                    manualEl.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                {
+                    manual = manualEl.GetBoolean();
+                }
+
+                AppUpdateStateSnapshot state = await _appUpdateService.CheckForUpdatesAsync(manual, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, state);
+            }
+
+            case "app:installUpdate":
+            {
+                if (_appUpdateService is null)
+                {
+                    return ServiceUnavailable(envelope, nameof(IAppUpdateService));
+                }
+
+                AppUpdateStateSnapshot state = await _appUpdateService.DownloadAndInstallAsync(cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, state);
+            }
+
+            case "app:deferUpdate":
+            {
+                if (_appUpdateService is null)
+                {
+                    return ServiceUnavailable(envelope, nameof(IAppUpdateService));
+                }
+
+                if (!TryGetOptionalStringStrict(envelope.Payload, "version", out string? version))
+                {
+                    return InvalidPayload(envelope, "app:deferUpdate 'version' must be a string when provided.");
+                }
+
+                int deferHours = 24;
+                if (envelope.Payload.TryGetProperty("deferHours", out JsonElement hoursEl) &&
+                    hoursEl.TryGetInt32(out int parsedHours))
+                {
+                    deferHours = Math.Clamp(parsedHours, 1, 168);
+                }
+
+                AppUpdateStateSnapshot state = await _appUpdateService.DeferUpdateAsync(version, deferHours, cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, state);
             }
 
             default:

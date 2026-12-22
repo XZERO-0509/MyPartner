@@ -5,6 +5,7 @@ import {
   Bluetooth,
   CalendarClock,
   Camera,
+  Download,
   Mic,
   Music2,
   Pause,
@@ -53,6 +54,7 @@ export function LiveTab() {
   const language = useIslandStore((s) => s.settings.language);
   const liveCaptionsRunning = useIslandStore((s) => s.liveCaptionsRunning);
   const liveCaptionsDetectedLang = useIslandStore((s) => s.liveCaptionsDetectedLang);
+  const appUpdate = useIslandStore((s) => s.appUpdate);
   const setActiveTab = useIslandStore((s) => s.setActiveTab);
 
   const [showLyrics, setShowLyrics] = useState(false);
@@ -106,6 +108,74 @@ export function LiveTab() {
 
   return (
     <div className="space-y-3">
+      {appUpdate &&
+        (appUpdate.status === 'available' ||
+          appUpdate.status === 'downloading' ||
+          appUpdate.status === 'installing') && (
+          <div
+            data-testid="island-update-banner"
+            className="rounded-2xl border border-sky-400/35 bg-sky-500/12 p-2.5 space-y-2"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-sky-100">
+                  <Download className="h-3.5 w-3.5 text-[#64D2FF] shrink-0" />
+                  <span>
+                    {tr('update.availableTitle')}
+                    {appUpdate.latestVersion ? ` · v${appUpdate.latestVersion}` : ''}
+                  </span>
+                </div>
+                {appUpdate.status === 'downloading' ? (
+                  <p className="text-[10.5px] text-sky-200/80 mt-0.5 tabular-nums">
+                    {tr('update.downloading')} {Math.round((appUpdate.downloadProgress ?? 0) * 100)}%
+                  </p>
+                ) : appUpdate.status === 'installing' ? (
+                  <p className="text-[10.5px] text-emerald-200 mt-0.5">{tr('update.installing')}</p>
+                ) : (
+                  appUpdate.releaseNotes && (
+                    <p className="text-[10.5px] text-white/70 truncate mt-0.5">{appUpdate.releaseNotes}</p>
+                  )
+                )}
+              </div>
+            </div>
+
+            {appUpdate.status === 'downloading' && (
+              <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#64D2FF] transition-all"
+                  style={{ width: `${Math.round((appUpdate.downloadProgress ?? 0) * 100)}%` }}
+                />
+              </div>
+            )}
+
+            {appUpdate.status === 'available' && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void hostBridge.send('app:installUpdate', {}).catch(() => {})}
+                  className="cursor-pointer rounded-lg bg-[#0A84FF] hover:bg-[#0A84FF]/90 px-2.5 py-1 text-[10.5px] font-semibold text-white transition-colors"
+                >
+                  {tr('update.updateNow')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void hostBridge
+                      .send('app:deferUpdate', {
+                        version: appUpdate.latestVersion ?? null,
+                        deferHours: 24,
+                      })
+                      .catch(() => {})
+                  }
+                  className="cursor-pointer rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1 text-[10.5px] font-medium text-white/85 transition-colors"
+                >
+                  {tr('update.askLater')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
       {/* Glanceable Daily Briefing */}
       <MorningBriefingCard />
 

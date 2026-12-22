@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using Windows.ApplicationModel;
 
 namespace MyPartner.Host.Services;
@@ -44,7 +45,8 @@ internal interface IStartupTaskBackend
 
 /// <summary>
 /// Wraps WinRT <see cref="StartupTask"/> for MSIX/Sparse Package auto-start registration,
-/// degrading cleanly with actionable feedback when running unpackaged in development.
+/// automatically falling back to <c>HKCU\Software\Microsoft\Windows\CurrentVersion\Run</c>
+/// when running as an unpackaged standalone <c>.exe</c> installer build.
 /// </summary>
 internal sealed class StartupTaskService
 {
@@ -54,7 +56,7 @@ internal sealed class StartupTaskService
     private readonly IStartupTaskBackend _backend;
 
     public StartupTaskService(string taskId = DefaultStartupTaskId)
-        : this(new WinRtStartupTaskBackend(), taskId)
+        : this(new WinRtStartupTaskBackend(new RegistryStartupTaskBackend()), taskId)
     {
     }
 
@@ -72,10 +74,85 @@ internal sealed class StartupTaskService
     public Task<StartupToggleResult> SetEnabledAsync(bool enabled, CancellationToken cancellationToken = default) =>
         _backend.SetEnabledAsync(_taskId, enabled, cancellationToken);
 
+    internal sealed class RegistryStartupTaskBackend : IStartupTaskBackend
+    {
+        internal const string DefaultRunSubKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        internal const string DefaultValueName = "MyPartner";
+
+        private readonly string _subKeyPath;
+        private readonly string _valueName;
+        private readonly Func<string?> _exePathProvider;
+
+        public RegistryStartupTaskBackend(
+            string subKeyPath = DefaultRunSubKey,
+            string valueName = DefaultValueName,
+            Func<string?>? exePathProvider = null)
+        {
+            _subKeyPath = string.IsNullOrWhiteSpace(subKeyPath) ? DefaultRunSubKey : subKeyPath;
+            _valueName = string.IsNullOrWhiteSpace(valueName) ? DefaultValueName : valueName;
+            _exePathProvider = exePathProvider ?? (() => Environment.ProcessPath);
+        }
+
+        public Task<StartupTaskStatus> GetStatusAsync(string taskId, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                using RegistryKey? key = Registry.CurrentUser.OpenSubKey(_subKeyPath, writable: false);
+                string? value = key?.GetValue(_valueName) as string;
+                bool enabled = !string.IsNullOrWhiteSpace(value);
+                return Task.FromResult(new StartupTaskStatus(
+                    IsAvailable: true,
+                    IsEnabled: enabled,
+                    Outcome: enabled ? StartupTaskOutcome.Enabled : StartupTaskOutcome.Disabled,
+                    Message: null));
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+            {
+                return Task.FromResult(new StartupTaskStatus(false, false, StartupTaskOutcome.DeniedBySystem, ex.Message));
+            }
+        }
+
+        public Task<StartupToggleResult> SetEnabledAsync(string taskId, bool enabled, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                using RegistryKey key = Registry.CurrentUser.CreateSubKey(_subKeyPath, writable: true);
+                if (enabled)
+                {
+                    string? exePath = _exePathProvider();
+                    if (string.IsNullOrWhiteSpace(exePath))
+                    {
+                        return Task.FromResult(new StartupToggleResult(
+                            false,
+                            false,
+                            StartupTaskOutcome.UnpackagedOrUnavailable,
+                            "Unable to resolve MyPartner executable path for Windows Startup."));
+                    }
+
+                    key.SetValue(_valueName, $"\"{exePath}\"", RegistryValueKind.String);
+                    return Task.FromResult(new StartupToggleResult(true, true, StartupTaskOutcome.Enabled, null));
+                }
+
+                key.DeleteValue(_valueName, throwOnMissingValue: false);
+                return Task.FromResult(new StartupToggleResult(true, false, StartupTaskOutcome.Disabled, null));
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+            {
+                return Task.FromResult(new StartupToggleResult(false, false, StartupTaskOutcome.DeniedBySystem, ex.Message));
+            }
+        }
+    }
+
     private sealed class WinRtStartupTaskBackend : IStartupTaskBackend
     {
-        private const string UnpackagedHint =
-            "Windows Startup requires Sparse Package identity. Run packaging/Register-SparsePackage.ps1 first, or toggle once packaged.";
+        private readonly IStartupTaskBackend _fallback;
+
+        public WinRtStartupTaskBackend(IStartupTaskBackend fallback)
+        {
+            _fallback = fallback;
+        }
 
         public async Task<StartupTaskStatus> GetStatusAsync(string taskId, CancellationToken cancellationToken)
         {
@@ -93,7 +170,7 @@ internal sealed class StartupTaskService
             }
             catch (Exception ex) when (IsUnpackagedOrUnavailableException(ex))
             {
-                return new StartupTaskStatus(false, false, StartupTaskOutcome.UnpackagedOrUnavailable, UnpackagedHint);
+                return await _fallback.GetStatusAsync(taskId, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -166,7 +243,7 @@ internal sealed class StartupTaskService
             }
             catch (Exception ex) when (IsUnpackagedOrUnavailableException(ex))
             {
-                return new StartupToggleResult(false, false, StartupTaskOutcome.UnpackagedOrUnavailable, UnpackagedHint);
+                return await _fallback.SetEnabledAsync(taskId, enabled, cancellationToken).ConfigureAwait(false);
             }
         }
 

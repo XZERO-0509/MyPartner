@@ -4,6 +4,7 @@ using MyPartner.Core.Captions;
 using MyPartner.Core.Island;
 using MyPartner.Core.Repositories;
 using MyPartner.Core.Security;
+using MyPartner.Core.Updates;
 using MyPartner.Core.Weather;
 
 namespace MyPartner.Core.Bridge;
@@ -346,4 +347,15 @@ public interface ILiveCaptionService
     Task<CaptionStatusSnapshot> SaveApiKeyAsync(string provider, string apiKey, CancellationToken cancellationToken = default);
     Task<CaptionStatusSnapshot> ClearHistoryAsync(CancellationToken cancellationToken = default);
     Task<CaptionLineEntry> SendTestCaptionAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// GitHub Releases auto-update check, download, SHA-256 verification, deferral, and install contract.
+/// </summary>
+public interface IAppUpdateService
+{
+    Task<AppUpdateStateSnapshot> GetStateAsync(CancellationToken cancellationToken = default);
+    Task<AppUpdateStateSnapshot> CheckForUpdatesAsync(bool manual = false, CancellationToken cancellationToken = default);
+    Task<AppUpdateStateSnapshot> DownloadAndInstallAsync(CancellationToken cancellationToken = default);
+    Task<AppUpdateStateSnapshot> DeferUpdateAsync(string? version, int deferHours = 24, CancellationToken cancellationToken = default);
 }

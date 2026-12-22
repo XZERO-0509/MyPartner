@@ -97,6 +97,7 @@ internal sealed record HostSettingsSnapshot
     public double? WeatherCustomLat { get; init; }
     public double? WeatherCustomLon { get; init; }
     public string WeatherCustomTimezone { get; init; } = "auto";
+    public string UpdateMode { get; init; } = "ask";
 
     public static HostSettingsSnapshot Default { get; } = new();
 
@@ -199,6 +200,7 @@ internal sealed record HostSettingsSnapshot
             WeatherCustomLat = ReadOptionalDouble(raw, "weatherCustomLat"),
             WeatherCustomLon = ReadOptionalDouble(raw, "weatherCustomLon"),
             WeatherCustomTimezone = ReadString(raw, "weatherCustomTimezone", d.WeatherCustomTimezone),
+            UpdateMode = ReadEnumString(raw, "updateMode", d.UpdateMode, "ask", "auto"),
         };
     }
 

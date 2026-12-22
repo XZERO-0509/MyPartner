@@ -2357,4 +2357,38 @@ describe('Dynamic Island UI Components', () => {
     expect(idlePill.textContent).toContain('68%');
     shellView.unmount();
   });
+
+  it('shows Update Now and Ask Me Later banner in LiveTab when a newer release is available', async () => {
+    const sendSpy = vi.spyOn(hostBridge, 'send').mockResolvedValue({
+      id: 'upd',
+      type: 'app:deferUpdate',
+      ok: true,
+      data: { currentVersion: '2.6.0', status: 'idle', updateMode: 'ask' },
+    });
+
+    act(() => {
+      islandStore.setState({
+        appUpdate: {
+          currentVersion: '2.6.0',
+          status: 'available',
+          latestVersion: '2.7.0',
+          releaseNotes: 'Better update flow',
+          updateMode: 'ask',
+        },
+      });
+    });
+
+    render(<LiveTab />);
+    expect(screen.getByTestId('island-update-banner')).toBeTruthy();
+    expect(screen.getByText(/v2\.7\.0/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Update Now' }));
+    expect(sendSpy).toHaveBeenCalledWith('app:installUpdate', {});
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Me Later' }));
+    expect(sendSpy).toHaveBeenCalledWith('app:deferUpdate', {
+      version: '2.7.0',
+      deferHours: 24,
+    });
+  });
 });

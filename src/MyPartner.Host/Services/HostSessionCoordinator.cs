@@ -185,6 +185,10 @@ internal sealed class HostSessionCoordinator
                 "app:openSettingsWindow" or
                 "app:openAiStudio" or
                 "app:openExternalLink" or
+                "app:getUpdateState" or
+                "app:checkUpdate" or
+                "app:installUpdate" or
+                "app:deferUpdate" or
                 "ai:sendPrompt" or
                 "ai:translate" or
                 "ai:promoteToStudio" or
@@ -206,6 +210,10 @@ internal sealed class HostSessionCoordinator
                 "app:importBackup" or
                 "app:openAppLocation" or
                 "app:runUpdate" or
+                "app:getUpdateState" or
+                "app:checkUpdate" or
+                "app:installUpdate" or
+                "app:deferUpdate" or
                 "app:openAiStudio" or
                 "calendar:importIcs" or
                 "clipboard:clearUnpinned" or

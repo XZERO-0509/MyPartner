@@ -1,16 +1,33 @@
 import { useState } from 'react';
 import { CalendarPlus, Download, FolderOpen, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { hostBridge } from '../../bridge/hostBridge';
-import type { AppLanguage, FileShelfItem } from '../../bridge/types';
+import type {
+  AppLanguage,
+  AppUpdateStateSnapshot,
+  FileShelfItem,
+  SettingsSnapshot,
+  UpdateMode,
+} from '../../bridge/types';
 import { t } from '../../i18n/translations';
 import { SectionHeader, SettingCard } from '../components/SettingControls';
 
 export interface DataBackupSectionProps {
   language?: AppLanguage;
+  settings?: SettingsSnapshot;
+  appUpdate?: AppUpdateStateSnapshot | null;
+  onUpdateSetting?: <K extends keyof SettingsSnapshot>(key: K, value: SettingsSnapshot[K]) => void;
+  onAppUpdateState?: (next: AppUpdateStateSnapshot) => void;
   onSettingsReload: () => Promise<void>;
 }
 
-export function DataBackupSection({ language = 'en', onSettingsReload }: DataBackupSectionProps) {
+export function DataBackupSection({
+  language = 'en',
+  settings,
+  appUpdate,
+  onUpdateSetting,
+  onAppUpdateState,
+  onSettingsReload,
+}: DataBackupSectionProps) {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [statusTone, setStatusTone] = useState<'info' | 'error'>('info');
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -199,6 +216,67 @@ export function DataBackupSection({ language = 'en', onSettingsReload }: DataBac
     }
   };
 
+  const handleCheckForUpdate = async () => {
+    setBusyAction('checkUpdate');
+    try {
+      const res = await hostBridge.send('app:checkUpdate', { manual: true });
+      if (!res.ok || !res.data) {
+        reportError(res.errorMessage ?? 'Failed to check for updates.');
+        return;
+      }
+      onAppUpdateState?.(res.data);
+      if (res.data.status === 'available' && res.data.latestVersion) {
+        reportInfo(`${t(language, 'update.availableTitle')} · v${res.data.latestVersion}`);
+      } else if (res.data.status === 'upToDate') {
+        reportInfo(t(language, 'update.upToDate'));
+      } else if (res.data.status === 'error') {
+        reportError(res.data.errorMessage ?? 'Unable to check for updates.');
+      }
+    } catch (err) {
+      reportError(err instanceof Error ? err.message : 'Failed to check for updates.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    setBusyAction('installUpdate');
+    try {
+      const res = await hostBridge.send('app:installUpdate', {});
+      if (res.ok && res.data) {
+        onAppUpdateState?.(res.data);
+        if (res.data.status === 'error') {
+          reportError(res.data.errorMessage ?? 'Failed to install update.');
+        }
+      } else if (!res.ok) {
+        reportError(res.errorMessage ?? 'Failed to start update install.');
+      }
+    } catch (err) {
+      reportError(err instanceof Error ? err.message : 'Failed to install update.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDeferUpdate = async () => {
+    setBusyAction('deferUpdate');
+    try {
+      const res = await hostBridge.send('app:deferUpdate', {
+        version: appUpdate?.latestVersion ?? null,
+        deferHours: 24,
+      });
+      if (res.ok && res.data) {
+        onAppUpdateState?.(res.data);
+      }
+    } catch {
+      // Ignore bridge error.
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const activeUpdateMode: UpdateMode = settings?.updateMode ?? appUpdate?.updateMode ?? 'ask';
+
   return (
     <div className="space-y-4">
       <SectionHeader
@@ -324,6 +402,108 @@ export function DataBackupSection({ language = 'en', onSettingsReload }: DataBac
               {t(language, 'data.clearShelf')}
             </button>
           )}
+        </div>
+      </SettingCard>
+
+      <SettingCard
+        title={t(language, 'update.cardTitle')}
+        description={t(language, 'update.cardDesc')}
+      >
+        <div data-testid="settings-update-card" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-zinc-300">
+              {t(language, 'update.currentVersion')}:{' '}
+              <span className="font-semibold text-white tabular-nums">
+                v{appUpdate?.currentVersion ?? '2.6.0'}
+              </span>
+            </span>
+            {appUpdate?.status === 'checking' && (
+              <span className="text-sky-300">{t(language, 'update.checking')}</span>
+            )}
+            {appUpdate?.status === 'upToDate' && (
+              <span className="text-emerald-300">{t(language, 'update.upToDate')}</span>
+            )}
+            {appUpdate?.status === 'available' && appUpdate.latestVersion && (
+              <span className="rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-sky-200">
+                {t(language, 'update.availableTitle')} · v{appUpdate.latestVersion}
+              </span>
+            )}
+            {appUpdate?.status === 'downloading' && (
+              <span className="text-sky-300 tabular-nums">
+                {t(language, 'update.downloading')} {Math.round((appUpdate.downloadProgress ?? 0) * 100)}%
+              </span>
+            )}
+            {appUpdate?.status === 'installing' && (
+              <span className="text-emerald-300">{t(language, 'update.installing')}</span>
+            )}
+          </div>
+
+          {appUpdate?.status === 'downloading' && (
+            <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-sky-400 transition-all"
+                style={{ width: `${Math.round((appUpdate.downloadProgress ?? 0) * 100)}%` }}
+              />
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <span className="text-xs text-zinc-400">{t(language, 'update.modeLabel')}</span>
+            <div className="inline-flex rounded-xl border border-white/10 bg-zinc-950/60 p-0.5">
+              {(['ask', 'auto'] as const).map((mode) => {
+                const selected = activeUpdateMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => onUpdateSetting?.('updateMode', mode)}
+                    className={`rounded-lg px-3 py-1 text-[11px] font-medium transition-colors ${
+                      selected
+                        ? 'bg-sky-500/25 text-sky-100'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {t(language, mode === 'auto' ? 'update.modeAuto' : 'update.modeAsk')}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busyAction !== null || appUpdate?.status === 'downloading' || appUpdate?.status === 'installing'}
+              onClick={() => void handleCheckForUpdate()}
+              className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/10 px-3.5 py-2 text-xs font-medium text-white hover:bg-white/15 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 text-sky-400 ${appUpdate?.status === 'checking' ? 'animate-spin' : ''}`} />
+              {t(language, 'update.checkBtn')}
+            </button>
+
+            {appUpdate?.status === 'available' && (
+              <>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleInstallUpdate()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-50"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {t(language, 'update.updateNow')}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleDeferUpdate()}
+                  className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-zinc-300 hover:bg-white/10 disabled:opacity-50"
+                >
+                  {t(language, 'update.askLater')}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </SettingCard>
 
