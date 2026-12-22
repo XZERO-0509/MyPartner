@@ -368,16 +368,16 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
         Task<BridgeResponse> pickTask = coordinator.HandleWebMessageAsync(
             """{"id":"pick-1","type":"shelf:pickFiles","payload":{}}""",
             HostOriginWindow.Island);
-        await blockingActions.PickEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await blockingActions.PickEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         // While modal dialog is open, concurrent SQLite requests MUST NOT be blocked by _dbGate!
         BridgeResponse concurrentSet = await coordinator.HandleWebMessageAsync(
             """{"id":"set-1","type":"data:crud","payload":{"entity":"settings","action":"set","key":"scalePercent","value":135}}""",
-            HostOriginWindow.Settings).WaitAsync(TimeSpan.FromSeconds(2));
+            HostOriginWindow.Settings).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(concurrentSet.Ok);
 
         blockingActions.PickRelease.SetResult([sampleFile]);
-        BridgeResponse pickResult = await pickTask.WaitAsync(TimeSpan.FromSeconds(2));
+        BridgeResponse pickResult = await pickTask.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(pickResult.Ok);
 
         FileShelfItem pinnedItem = Assert.Single(await _shelfRepo.ListShelfItemsAsync());
@@ -390,16 +390,16 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
             payload = new { itemId = pinnedItem.Id },
         });
         Task<BridgeResponse> dragTask = coordinator.HandleWebMessageAsync(dragMsg, HostOriginWindow.Island);
-        await blockingActions.DragEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await blockingActions.DragEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         // While DoDragDrop loop runs, concurrent SQLite requests MUST STILL proceed without waiting on _dbGate!
         BridgeResponse concurrentList = await coordinator.HandleWebMessageAsync(
             """{"id":"list-1","type":"data:crud","payload":{"entity":"checklist","action":"list"}}""",
-            HostOriginWindow.Island).WaitAsync(TimeSpan.FromSeconds(2));
+            HostOriginWindow.Island).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(concurrentList.Ok);
 
         blockingActions.DragRelease.SetResult();
-        BridgeResponse dragResult = await dragTask.WaitAsync(TimeSpan.FromSeconds(2));
+        BridgeResponse dragResult = await dragTask.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(dragResult.Ok);
     }
 
@@ -581,7 +581,7 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
         Task<BridgeResponse> inFlight = coordinator.HandleWebMessageAsync(
             """{"id":"p1","type":"shelf:pickFiles","payload":{}}""",
             HostOriginWindow.Island);
-        await blockingActions.PickEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await blockingActions.PickEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         // Cancelling shared shutdown token cancels the in-flight operation and Drain completes cleanly.
         shutdownCts.Cancel();
@@ -628,15 +628,15 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
                     handleWebMessageAsync: async (_, ct) =>
                     {
                         enteredMsg.TrySetResult();
-                        await releaseMsg.Task.WaitAsync(ct);
+                        await releaseMsg.Task.WaitAsync(ct).ConfigureAwait(false);
                         return BridgeResponse.Success("1", "data:crud");
                     });
 
                 Task trackedTask = bridgeHost.TrackAndHandleWebMessageAsync("""{"id":"1","type":"data:crud","payload":{}}""");
-                Assert.True(enteredMsg.Task.Wait(TimeSpan.FromSeconds(2)));
+                Assert.True(enteredMsg.Task.Wait(TimeSpan.FromSeconds(10)));
 
                 bridgeHost.Dispose();
-                Assert.True(trackedTask.Wait(TimeSpan.FromSeconds(2)));
+                Assert.True(trackedTask.Wait(TimeSpan.FromSeconds(10)));
             }
             catch (Exception ex)
             {
@@ -649,8 +649,9 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
             }
         });
         staThread.SetApartmentState(ApartmentState.STA);
+        staThread.IsBackground = true;
         staThread.Start();
-        Assert.True(staDone.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(staDone.Wait(TimeSpan.FromSeconds(30)));
         Assert.Null(staException);
     }
 

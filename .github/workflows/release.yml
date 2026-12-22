@@ -44,9 +44,19 @@ jobs:
       - name: Run .NET tests
         run: dotnet test MyPartner.sln -c Release -p:TreatWarningsAsErrors=true
 
-      - name: Install Inno Setup 6
+      - name: Ensure Inno Setup 6
         shell: pwsh
-        run: choco install innosetup -y --no-progress
+        run: |
+          $found = @(
+            (Get-Command 'iscc' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+          if (-not $found) {
+            choco install innosetup -y --no-progress
+          } else {
+            Write-Host "Inno Setup already installed at $found"
+          }
 
       - name: Build MyPartner-Setup-x64.exe & SHA256SUMS.txt
         shell: pwsh
@@ -95,13 +105,23 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
           if ($env:TAG_NAME -notmatch '^v\d+\.\d+\.\d+$') {
             throw "Invalid release tag '$env:TAG_NAME'."
           }
+          $assets = @(
+            'dist/MyPartner-Setup-x64.exe',
+            'dist/MyPartner-Portable-x64.zip',
+            'dist/SHA256SUMS.txt'
+          )
+          foreach ($asset in $assets) {
+            if (-not (Test-Path -LiteralPath $asset)) {
+              throw "Expected release asset '$asset' was not found."
+            }
+          }
           gh release create $env:TAG_NAME `
-            dist/MyPartner-Setup-x64.exe `
-            dist/MyPartner-Portable-x64.zip `
-            dist/SHA256SUMS.txt `
+            --repo $env:REPO `
+            @assets `
             --title "MyPartner $env:TAG_NAME" `
             --generate-notes
