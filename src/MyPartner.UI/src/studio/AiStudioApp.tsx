@@ -275,6 +275,13 @@ export function AiStudioApp() {
     ? Math.max(0.14, Math.min(0.58, 0.16 + opacityFactor * 0.36))
     : Math.max(0.08, Math.min(0.24, 0.08 + opacityFactor * 0.14));
   const textOpacity = Math.max(0.15, Math.min(1, effectiveTextOpacityPercent / 100));
+  const chromeAlpha = settings.aiStudioStealthMode
+    ? Math.max(isLight ? 0.62 : 0.60, bgAlpha)
+    : Math.max(isLight ? 0.80 : 0.74, bgAlpha);
+  const chromeOpacity = settings.aiStudioStealthMode
+    ? Math.max(0.88, textOpacity)
+    : Math.max(0.94, textOpacity);
+  const isLowAlpha = bgAlpha < 0.38;
 
   const navItems: ReadonlyArray<{
     id: WorkspaceTabId;
@@ -294,11 +301,14 @@ export function AiStudioApp() {
       data-testid="ai-studio-root"
       data-studio-theme={settings.aiStudioTheme}
       data-studio-backdrop={settings.aiStudioBackdrop}
+      data-studio-low-alpha={isLowAlpha ? 'true' : 'false'}
       className="studio-shell relative h-screen w-screen flex flex-col gap-3 p-3.5 select-none overflow-hidden"
       style={
         {
           '--studio-outer-alpha': '0',
           '--studio-bg-alpha': bgAlpha.toFixed(2),
+          '--studio-chrome-alpha': chromeAlpha.toFixed(2),
+          '--studio-chrome-opacity': chromeOpacity.toFixed(2),
           '--studio-card-alpha': cardAlpha.toFixed(2),
           '--studio-border-alpha': borderAlpha.toFixed(2),
           '--studio-text-opacity': textOpacity.toFixed(2),
@@ -312,7 +322,7 @@ export function AiStudioApp() {
             void hostBridge.send('studio:windowControl', { action: 'dragMove' }).catch(() => {});
           }
         }}
-        className="studio-content-layer studio-pill h-[52px] shrink-0 rounded-full px-3.5 flex items-center justify-between gap-3"
+        className="studio-chrome-layer studio-pill h-[52px] shrink-0 rounded-full px-3.5 flex items-center justify-between gap-3"
       >
         {/* Brand + Live Weather Summary Chip */}
         <div className="flex items-center gap-2.5 min-w-0">
@@ -403,7 +413,7 @@ export function AiStudioApp() {
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
                 isLight
                   ? 'studio-active-pill'
-                  : 'text-zinc-300 hover:text-white'
+                  : 'text-zinc-100 hover:text-white'
               }`}
             >
               <Sun className="h-3 w-3" />
@@ -417,7 +427,7 @@ export function AiStudioApp() {
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
                 !isLight
                   ? 'studio-active-pill'
-                  : 'text-zinc-700 hover:text-zinc-950'
+                  : 'text-zinc-900 hover:text-black'
               }`}
             >
               <Moon className="h-3 w-3" />
@@ -432,12 +442,14 @@ export function AiStudioApp() {
             aria-pressed={settings.aiStudioStealthMode}
             title={wt(settings.language, 'ws.stealthTooltip')}
             onClick={handleToggleStealthMode}
-            className={`rounded-full p-1.5 transition-colors ${
+            className={`cursor-pointer rounded-full p-1.5 transition-colors ${
               settings.aiStudioStealthMode
-                ? 'bg-sky-500/25 text-sky-500'
+                ? isLight
+                  ? 'bg-sky-500/20 text-sky-700'
+                  : 'bg-sky-500/25 text-sky-300'
                 : isLight
-                  ? 'text-zinc-700 hover:bg-black/10'
-                  : 'text-zinc-300 hover:bg-white/10'
+                  ? 'text-zinc-900 bg-black/[0.045] hover:bg-black/[0.12]'
+                  : 'text-zinc-100 bg-white/[0.06] hover:bg-white/[0.16]'
             }`}
           >
             {settings.aiStudioStealthMode ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -450,12 +462,14 @@ export function AiStudioApp() {
             aria-expanded={glassPopoverOpen}
             title={wt(settings.language, 'ws.glassTooltip')}
             onClick={() => setGlassPopoverOpen((v) => !v)}
-            className={`rounded-full p-1.5 transition-colors ${
+            className={`cursor-pointer rounded-full p-1.5 transition-colors ${
               glassPopoverOpen
-                ? 'bg-sky-500/25 text-sky-500'
+                ? isLight
+                  ? 'bg-sky-500/20 text-sky-700'
+                  : 'bg-sky-500/25 text-sky-300'
                 : isLight
-                  ? 'text-zinc-700 hover:bg-black/10'
-                  : 'text-zinc-300 hover:bg-white/10'
+                  ? 'text-zinc-900 bg-black/[0.045] hover:bg-black/[0.12]'
+                  : 'text-zinc-100 bg-white/[0.06] hover:bg-white/[0.16]'
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -463,15 +477,17 @@ export function AiStudioApp() {
 
           <div
             className={`flex items-center gap-0.5 pl-1 border-l ${
-              isLight ? 'border-black/10' : 'border-white/12'
+              isLight ? 'border-black/20' : 'border-white/20'
             }`}
           >
             <button
               type="button"
               aria-label={wt(settings.language, 'ws.minimize')}
               onClick={() => void hostBridge.send('studio:windowControl', { action: 'minimize' }).catch(() => {})}
-              className={`rounded-full p-1.5 transition-colors ${
-                isLight ? 'text-zinc-700 hover:bg-black/10' : 'text-zinc-300 hover:bg-white/10'
+              className={`cursor-pointer rounded-full p-1.5 transition-colors ${
+                isLight
+                  ? 'text-zinc-900 bg-black/[0.045] hover:bg-black/[0.12]'
+                  : 'text-zinc-100 bg-white/[0.06] hover:bg-white/[0.16]'
               }`}
             >
               <Minus className="h-3.5 w-3.5" />
@@ -480,8 +496,10 @@ export function AiStudioApp() {
               type="button"
               aria-label={wt(settings.language, 'ws.maximize')}
               onClick={() => void hostBridge.send('studio:windowControl', { action: 'toggleMaximize' }).catch(() => {})}
-              className={`rounded-full p-1.5 transition-colors ${
-                isLight ? 'text-zinc-700 hover:bg-black/10' : 'text-zinc-300 hover:bg-white/10'
+              className={`cursor-pointer rounded-full p-1.5 transition-colors ${
+                isLight
+                  ? 'text-zinc-900 bg-black/[0.045] hover:bg-black/[0.12]'
+                  : 'text-zinc-100 bg-white/[0.06] hover:bg-white/[0.16]'
               }`}
             >
               <Square className="h-3 w-3" />
@@ -490,10 +508,10 @@ export function AiStudioApp() {
               type="button"
               aria-label={wt(settings.language, 'ws.close')}
               onClick={() => void hostBridge.send('studio:windowControl', { action: 'close' }).catch(() => {})}
-              className={`rounded-full p-1.5 transition-colors ${
+              className={`cursor-pointer rounded-full p-1.5 transition-colors ${
                 isLight
-                  ? 'text-zinc-700 hover:bg-rose-500/20 hover:text-rose-700'
-                  : 'text-zinc-300 hover:bg-rose-500/25 hover:text-rose-200'
+                  ? 'text-zinc-900 bg-black/[0.045] hover:bg-rose-500/20 hover:text-rose-700'
+                  : 'text-zinc-100 bg-white/[0.06] hover:bg-rose-500/25 hover:text-rose-200'
               }`}
             >
               <X className="h-3.5 w-3.5" />
@@ -521,10 +539,10 @@ export function AiStudioApp() {
       )}
 
       {/* Spatial Middle Row: Floating Left Vertical Capsule Rail + Central Frosted Canvas */}
-      <div className="studio-content-layer flex-1 min-h-0 flex gap-3 items-stretch">
+      <div className="flex-1 min-h-0 flex gap-3 items-stretch">
         <aside
           aria-label="Workspace quick rail"
-          className="studio-pill w-12 shrink-0 rounded-full py-2.5 flex flex-col items-center justify-between gap-2"
+          className="studio-chrome-layer studio-pill w-12 shrink-0 rounded-full py-2.5 flex flex-col items-center justify-between gap-2"
         >
           <div className="flex flex-col items-center gap-1.5">
             {navItems.map(({ id, label, Icon }, idx) => {
@@ -541,8 +559,8 @@ export function AiStudioApp() {
                     active
                       ? 'studio-active-pill'
                       : isLight
-                        ? 'text-zinc-700 hover:bg-black/10 hover:text-zinc-950'
-                        : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+                        ? 'text-zinc-900 bg-black/[0.045] hover:bg-black/[0.12] hover:text-black'
+                        : 'text-zinc-100 bg-white/[0.06] hover:bg-white/[0.16] hover:text-white'
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -559,10 +577,12 @@ export function AiStudioApp() {
               onClick={handleToggleTopmost}
               className={`cursor-pointer h-8 w-8 rounded-full flex items-center justify-center transition-all duration-150 active:scale-95 ${
                 topmost
-                  ? 'bg-sky-500/25 text-sky-500'
+                  ? isLight
+                    ? 'bg-sky-500/20 text-sky-700'
+                    : 'bg-sky-500/25 text-sky-300'
                   : isLight
-                    ? 'text-zinc-700 hover:bg-black/10'
-                    : 'text-zinc-300 hover:bg-white/10'
+                    ? 'text-zinc-900 bg-black/[0.045] hover:bg-black/[0.12]'
+                    : 'text-zinc-100 bg-white/[0.06] hover:bg-white/[0.16]'
               }`}
             >
               {topmost ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
@@ -574,7 +594,9 @@ export function AiStudioApp() {
               title={wt(settings.language, 'ws.settingsTitle')}
               onClick={() => void hostBridge.send('app:openSettingsWindow', {}).catch(() => {})}
               className={`cursor-pointer h-8 w-8 rounded-full flex items-center justify-center transition-all duration-150 active:scale-95 ${
-                isLight ? 'text-zinc-700 hover:bg-black/10' : 'text-zinc-300 hover:bg-white/10'
+                isLight
+                  ? 'text-zinc-900 bg-black/[0.045] hover:bg-black/[0.12]'
+                  : 'text-zinc-100 bg-white/[0.06] hover:bg-white/[0.16]'
               }`}
             >
               <Settings className="h-3.5 w-3.5" />
@@ -583,7 +605,7 @@ export function AiStudioApp() {
         </aside>
 
         {/* Central Frosted Glass Canvas */}
-        <main className="studio-canvas flex-1 min-w-0 rounded-[28px] p-3.5 flex flex-col min-h-0 overflow-hidden">
+        <main className="studio-content-layer studio-canvas flex-1 min-w-0 rounded-[28px] p-3.5 flex flex-col min-h-0 overflow-hidden">
           <div key={activeView} className="studio-view-enter h-full min-h-0 flex flex-col">
             {activeView === 'weather' && (
               <WeatherWorkspaceView
@@ -645,7 +667,7 @@ export function AiStudioApp() {
       </div>
 
       {/* Floating Bottom Segmented Pill Switcher */}
-      <footer className="studio-content-layer shrink-0 flex items-center justify-center">
+      <footer className="studio-chrome-layer shrink-0 flex items-center justify-center">
         <nav
           aria-label="MP Workspace views"
           className="studio-pill inline-flex items-center gap-1 rounded-full p-1"
@@ -662,8 +684,8 @@ export function AiStudioApp() {
                   active
                     ? 'studio-active-pill'
                     : isLight
-                      ? 'text-zinc-700 hover:bg-black/[0.06] hover:text-zinc-950'
-                      : 'text-zinc-300 hover:bg-white/[0.08] hover:text-white'
+                      ? 'text-zinc-900 hover:bg-black/[0.08] hover:text-black'
+                      : 'text-zinc-100 hover:bg-white/[0.12] hover:text-white'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />

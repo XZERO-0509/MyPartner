@@ -1798,7 +1798,7 @@ describe('Dynamic Island UI Components', () => {
     render(<IslandShell />);
 
     const trigger = screen.getByTestId('hidden-calculator-trigger');
-    expect(trigger.className).toContain('opacity-40');
+    expect(trigger.className).toContain('opacity-75');
     fireEvent.click(trigger);
 
     expect(screen.getByTestId('calculator-panel')).toBeTruthy();

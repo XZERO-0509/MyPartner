@@ -2,6 +2,16 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.6.2.0] - 2026-12-22
+### Fixed (HUD Contrast & Visibility)
+- **MP Workspace HUD Chrome Backing Floor (`studio.css`, `AiStudioApp.tsx`):**
+  - Separated `.studio-pill` and `.studio-chrome-layer` (top header window controls, left vertical rail, and bottom switcher pill) from the ultra-transparent main canvas alpha/opacity sliders, enforcing a readable frosted backing floor (`--studio-chrome-alpha` ≥ `0.80` Light / `0.74` Dark; `0.62`/`0.60` in Stealth Mode) and crisp icon contrast (`text-zinc-900` Light / `text-zinc-100` Dark with subtle surface chips).
+  - Added subtle adaptive text-shadow legibility guards when the central canvas is in ultra-low-alpha mode (`data-studio-low-alpha="true"`).
+- **Light-Mode Transcript Feed Button Contrast (`LiveCaptionsWorkspaceView.tsx`):**
+  - Replaced dark-only button classes on Copy All, Export SRT, To Document, and Clear buttons with theme-aware Light/Dark styling.
+- **Dynamic Island Corner Triggers (`ExpandedCard.tsx`):**
+  - Raised Translate & Calculator corner trigger visibility from `opacity-40` to `opacity-75` with subtle translucent button backing so they stay discreet yet always clearly visible.
+
 ## [2.6.1.0] - 2026-12-22
 ### Improved & Fixed
 - **Dynamic Live Weather Deduplication (`LiveTab.tsx`, `MorningBriefingCard.tsx`):**

@@ -1309,7 +1309,7 @@ export function LiveCaptionsWorkspaceView({
 
         {/* Right: Live Transcript Feed */}
         <div className="studio-card rounded-2xl p-3.5 lg:col-span-5 flex flex-col min-h-[260px] max-h-[380px]">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+          <div className={`flex items-center justify-between gap-2 pb-2 border-b ${isLight ? 'border-black/10' : 'border-white/10'}`}>
             <span className={`text-[12px] font-semibold ${cardText}`}>
               {wt(language, 'ws.captions.feedTitle')} ({lines.length})
             </span>
@@ -1318,7 +1318,11 @@ export function LiveCaptionsWorkspaceView({
                 type="button"
                 disabled={lines.length === 0}
                 onClick={() => void handleCopyAllTranscript()}
-                className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-medium bg-white/10 hover:bg-white/15 disabled:opacity-40"
+                className={`cursor-pointer rounded-lg px-2 py-1 text-[10px] font-medium disabled:opacity-40 ${
+                  isLight
+                    ? 'bg-black/[0.07] text-zinc-900 hover:bg-black/[0.13]'
+                    : 'bg-white/10 text-zinc-100 hover:bg-white/15'
+                }`}
               >
                 {copiedFeed ? wt(language, 'ws.tr.copied') : wt(language, 'ws.captions.copyAll')}
               </button>
@@ -1326,7 +1330,11 @@ export function LiveCaptionsWorkspaceView({
                 type="button"
                 disabled={lines.length === 0}
                 onClick={handleExportSrt}
-                className="cursor-pointer rounded-lg px-2 py-1 text-[10px] font-medium bg-sky-500/20 text-sky-300 hover:bg-sky-500/30 disabled:opacity-40"
+                className={`cursor-pointer rounded-lg px-2 py-1 text-[10px] font-medium disabled:opacity-40 ${
+                  isLight
+                    ? 'bg-sky-500/15 text-sky-700 hover:bg-sky-500/25'
+                    : 'bg-sky-500/20 text-sky-300 hover:bg-sky-500/30'
+                }`}
               >
                 {wt(language, 'ws.captions.exportSrt')}
               </button>
@@ -1335,7 +1343,11 @@ export function LiveCaptionsWorkspaceView({
                   type="button"
                   disabled={lines.length === 0}
                   onClick={handleSendFeedToDocument}
-                  className="cursor-pointer inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-medium bg-white/10 hover:bg-white/15 disabled:opacity-40"
+                  className={`cursor-pointer inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-medium disabled:opacity-40 ${
+                    isLight
+                      ? 'bg-black/[0.07] text-zinc-900 hover:bg-black/[0.13]'
+                      : 'bg-white/10 text-zinc-100 hover:bg-white/15'
+                  }`}
                 >
                   <FileText className="h-3 w-3" />
                   <span>{wt(language, 'ws.captions.toDocument')}</span>
@@ -1351,7 +1363,9 @@ export function LiveCaptionsWorkspaceView({
                     }
                   })
                 }
-                className="cursor-pointer rounded-lg p-1 text-rose-400 hover:bg-rose-500/15 disabled:opacity-40"
+                className={`cursor-pointer rounded-lg p-1 hover:bg-rose-500/15 disabled:opacity-40 ${
+                  isLight ? 'text-rose-600' : 'text-rose-400'
+                }`}
                 aria-label={wt(language, 'ws.captions.clear')}
               >
                 <Trash2 className="h-3.5 w-3.5" />

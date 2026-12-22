@@ -386,4 +386,43 @@ describe('MP Workspace, Animated Weather, Keyless Translator & Topic Notebooks U
     });
     expect(screen.getByTestId('idle-weather-pill').textContent).toContain('81°F');
   });
+
+  it('keeps MP Workspace HUD chrome readable in Light Clear (0%) and Stealth Mode', async () => {
+    render(<AiStudioApp />);
+    const root = screen.getByTestId('ai-studio-root');
+
+    act(() => {
+      for (const sub of subscribers) {
+        sub({
+          type: 'app:bootstrap',
+          payload: {
+            settings: {
+              aiStudioTheme: 'light',
+              aiStudioBackdrop: 'clear',
+              aiStudioOpacityPercent: 0,
+              aiStudioTextOpacityPercent: 20,
+              aiStudioStealthMode: false,
+            },
+          },
+        });
+      }
+    });
+
+    await waitFor(() => {
+      expect(root.getAttribute('data-studio-low-alpha')).toBe('true');
+    });
+
+    expect(Number(root.style.getPropertyValue('--studio-chrome-alpha'))).toBeGreaterThanOrEqual(0.8);
+    expect(Number(root.style.getPropertyValue('--studio-chrome-opacity'))).toBeGreaterThanOrEqual(0.94);
+
+    const minimizeBtn = screen.getByRole('button', { name: 'Minimize' });
+    expect(minimizeBtn.className).toContain('text-zinc-900');
+
+    // Toggle Stealth Mode -> chrome stays visible (>= 0.60 alpha, >= 0.88 opacity)
+    fireEvent.click(screen.getByTestId('stealth-mode-toggle'));
+    await waitFor(() => {
+      expect(Number(root.style.getPropertyValue('--studio-chrome-alpha'))).toBeGreaterThanOrEqual(0.6);
+      expect(Number(root.style.getPropertyValue('--studio-chrome-opacity'))).toBeGreaterThanOrEqual(0.88);
+    });
+  });
 });

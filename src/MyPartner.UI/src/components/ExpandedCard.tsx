@@ -310,7 +310,7 @@ export function ExpandedCard() {
               aria-label={tr('ai.quickTitle')}
               title={`${tr('ai.quickTitle')} (${settings.hotkeyAiQuickOverlay})`}
               onClick={() => openAiOverlay()}
-              className="cursor-pointer p-1.5 rounded-full text-sky-300/85 opacity-40 hover:opacity-100 focus-visible:opacity-100 hover:bg-white/10 transition-all active:scale-95"
+              className="cursor-pointer p-1.5 rounded-full text-sky-300 bg-white/[0.07] border border-white/15 opacity-75 hover:opacity-100 focus-visible:opacity-100 hover:bg-white/15 transition-all active:scale-95"
             >
               <Languages className="h-3.5 w-3.5" />
             </button>
@@ -322,7 +322,7 @@ export function ExpandedCard() {
               aria-label={tr('calc.title')}
               title={`${tr('calc.title')} (${settings.hotkeyCalculator})`}
               onClick={() => openCalculator()}
-              className="cursor-pointer p-1.5 rounded-full text-white/80 opacity-40 hover:opacity-100 focus-visible:opacity-100 hover:bg-white/10 transition-all active:scale-95"
+              className="cursor-pointer p-1.5 rounded-full text-white/90 bg-white/[0.07] border border-white/15 opacity-75 hover:opacity-100 focus-visible:opacity-100 hover:bg-white/15 transition-all active:scale-95"
             >
               <Calculator className="h-3.5 w-3.5" />
             </button>
