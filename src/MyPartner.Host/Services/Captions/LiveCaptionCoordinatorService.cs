@@ -199,7 +199,7 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
                         sessionCts.Token).ConfigureAwait(false);
                 }
 
-                var channel = Channel.CreateBounded<CaptionAudioChunk>(new BoundedChannelOptions(2)
+                var channel = Channel.CreateBounded<CaptionAudioChunk>(new BoundedChannelOptions(8)
                 {
                     FullMode = BoundedChannelFullMode.DropOldest,
                     SingleReader = true,
@@ -535,7 +535,8 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
             bool workerBusy = Volatile.Read(ref _isTranscribing) == 1;
             foreach (CaptionAudioChunk chunk in chunks)
             {
-                if (chunk.IsInterim && workerBusy)
+                // Never drop quick-flush or final chunks — only skip redundant periodic interims while busy.
+                if (chunk.IsInterim && !chunk.IsQuickFlush && workerBusy)
                 {
                     continue;
                 }
@@ -616,7 +617,8 @@ internal sealed class LiveCaptionCoordinatorService : ILiveCaptionService, IDisp
                             chunk.Samples,
                             cfg.LanguageMode,
                             cfg.CustomVocabularyPrompt,
-                            ct).ConfigureAwait(false);
+                            ct,
+                            isFinal: !chunk.IsInterim).ConfigureAwait(false);
 
                     string cleaned = CaptionTextCleaner.SanitizeTranscript(raw.Text, chunk.AverageRms);
                     if (string.IsNullOrWhiteSpace(cleaned))

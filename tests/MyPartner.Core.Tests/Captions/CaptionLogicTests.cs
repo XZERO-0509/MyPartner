@@ -205,22 +205,32 @@ public sealed class CaptionLogicTests : IDisposable
     }
 
     [Fact]
-    public void SpeechUtteranceChunker_EmitsFastFirstInterimAndQuickFlushThenZeroCostFinalize()
+    public void SpeechUtteranceChunker_EmitsFirstInterimQuickFlushAndLosslessFinalChunk()
     {
         var chunker = new SpeechUtteranceChunker(silenceThresholdDb: -35, chunkPauseMs: 4000, maxSegmentSeconds: 8.0, fastInterimMode: true);
 
-        // 0.8 s voice (> 750ms first-interim threshold) emits fast first interim immediately
+        // 0.8 s voice is below the 1.2 s context threshold, so no premature interim fires yet
         float[] voice0_8s = new float[12800];
         for (int i = 0; i < voice0_8s.Length; i++)
         {
             voice0_8s[i] = 0.25f * MathF.Sin(2f * MathF.PI * 300f * i / 16000f);
         }
 
-        var firstBatch = chunker.AppendSamples(voice0_8s, emitInterims: true);
+        Assert.Empty(chunker.AppendSamples(voice0_8s, emitInterims: true));
+
+        // Crossing 1.2 s emits the first interim with solid phonetic/language context
+        float[] voice0_5s = new float[8000];
+        for (int i = 0; i < voice0_5s.Length; i++)
+        {
+            voice0_5s[i] = 0.25f * MathF.Sin(2f * MathF.PI * 300f * i / 16000f);
+        }
+
+        var firstBatch = chunker.AppendSamples(voice0_5s, emitInterims: true);
         Assert.Single(firstBatch);
         Assert.True(firstBatch[0].IsInterim);
+        Assert.False(firstBatch[0].IsQuickFlush);
 
-        // Add another 0.4 s of speech so new speech awaits flush
+        // Add another 0.4 s of speech so new speech awaits quick-flush
         float[] voice0_4s = new float[6400];
         for (int i = 0; i < voice0_4s.Length; i++)
         {
@@ -228,23 +238,87 @@ public sealed class CaptionLogicTests : IDisposable
         }
         _ = chunker.AppendSamples(voice0_4s, emitInterims: true);
 
-        // 2.5 s of silence emits exactly ONE quick-flush interim at ~280ms and NO further interims
+        // 2.5 s of silence emits exactly ONE quick-flush interim (IsQuickFlush = true) at ~280ms and NO further interims
         float[] silence2_5s = new float[40000];
         var duringSilence = chunker.AppendSamples(silence2_5s, emitInterims: true);
         Assert.Single(duringSilence);
         Assert.True(duringSilence[0].IsInterim);
+        Assert.True(duringSilence[0].IsQuickFlush);
         Assert.False(duringSilence[0].IsFinalizeOnly);
 
         // Additional 1.0 s still inside 4.0s pause emits ZERO interims
         var midPause = chunker.AppendSamples(new float[16000], emitInterims: true);
         Assert.Empty(midPause);
 
-        // Crossing 4.0s pause emits zero-cost IsFinalizeOnly promotion without re-decoding audio
+        // Crossing 4.0s pause ALWAYS emits the complete lossless final audio chunk for Beam Search decoding
         var finalized = chunker.AppendSamples(new float[16000], emitInterims: true);
         Assert.Single(finalized);
         Assert.False(finalized[0].IsInterim);
-        Assert.True(finalized[0].IsFinalizeOnly);
-        Assert.Empty(finalized[0].Samples);
+        Assert.False(finalized[0].IsFinalizeOnly);
+        Assert.True(finalized[0].Samples.Length >= 25000);
+    }
+
+    [Fact]
+    public void StreamingResampler16k_Resamples44_1kHzAcrossSmallPacketsWithoutGlitchesAndSupportsPcm24()
+    {
+        const int srcRate = 44100;
+        const int packetFrames = 441; // 10 ms @ 44.1 kHz
+        const int totalPackets = 10;
+        var resampler = new StreamingResampler16k(srcRate);
+        List<float> allOut = [];
+        int globalFrame = 0;
+
+        for (int p = 0; p < totalPackets; p++)
+        {
+            byte[] raw = new byte[packetFrames * 2 * 4]; // stereo float32
+            for (int f = 0; f < packetFrames; f++)
+            {
+                float s = 0.5f * MathF.Sin(2f * MathF.PI * 440f * globalFrame / srcRate);
+                int bits = BitConverter.SingleToInt32Bits(s);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(raw.AsSpan((f * 8), 4), bits);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(raw.AsSpan((f * 8) + 4, 4), bits);
+                globalFrame++;
+            }
+
+            allOut.AddRange(resampler.ProcessRawBytes(raw, channels: 2, bitsPerSample: 32, isIeeeFloat: true, blockAlign: 8));
+        }
+
+        // Expect ~1600 output samples for 100 ms @ 16 kHz, smooth continuity across packet boundaries
+        Assert.InRange(allOut.Count, 1595, 1605);
+        double maxStep = 0;
+        for (int i = 20; i < allOut.Count; i++)
+        {
+            double step = Math.Abs(allOut[i] - allOut[i - 1]);
+            if (step > maxStep) maxStep = step;
+        }
+        // 440 Hz @ 16 kHz peak slope is ~0.5 * 2*pi*440/16000 ~= 0.086 per sample
+        Assert.InRange(maxStep, 0.01, 0.14);
+
+        // Verify 24-bit signed PCM decoding
+        var pcm24Resampler = new StreamingResampler16k(16000);
+        byte[] pcm24 = new byte[6]; // 2 mono 24-bit samples: +0.5 and -0.5
+        int pos = 4194304;
+        int neg = -4194304;
+        pcm24[0] = (byte)(pos & 0xFF);
+        pcm24[1] = (byte)((pos >> 8) & 0xFF);
+        pcm24[2] = (byte)((pos >> 16) & 0xFF);
+        pcm24[3] = (byte)(neg & 0xFF);
+        pcm24[4] = (byte)((neg >> 8) & 0xFF);
+        pcm24[5] = (byte)((neg >> 16) & 0xFF);
+        float[] decoded24 = pcm24Resampler.ProcessRawBytes(pcm24, channels: 1, bitsPerSample: 24, isIeeeFloat: false, blockAlign: 3);
+        Assert.Equal(2, decoded24.Length);
+        Assert.Equal(0.5f, decoded24[0], precision: 2);
+        Assert.Equal(-0.5f, decoded24[1], precision: 2);
+
+        // Verify NormalizeForSpeech strips DC offset
+        float[] withDc = new float[1600];
+        for (int i = 0; i < withDc.Length; i++)
+        {
+            withDc[i] = 0.25f + (0.04f * MathF.Sin(2f * MathF.PI * 300f * i / 16000f));
+        }
+        float[] cleaned = CaptionAudioDsp.NormalizeForSpeech(withDc);
+        double avgTail = cleaned.Skip(800).Average();
+        Assert.InRange(Math.Abs(avgTail), 0.0, 0.015);
     }
 
     [Fact]
@@ -276,7 +350,7 @@ public sealed class CaptionLogicTests : IDisposable
         Assert.Equal("both", norm.AudioSource);
         Assert.Equal(-65.0, norm.SilenceThresholdDb);
         Assert.Equal(300, norm.ChunkPauseMs);
-        Assert.Equal(14.0, norm.MaxSegmentSeconds);
+        Assert.Equal(20.0, norm.MaxSegmentSeconds);
         Assert.Equal(18765, norm.OverlayPort);
         Assert.Equal("spotify", norm.Style!.Theme);
         Assert.Equal(64, norm.Style.FontSizePx);

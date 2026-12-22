@@ -7,7 +7,214 @@ public readonly record struct CaptionAudioChunk(
     float[] Samples,
     double AverageRms,
     bool IsInterim,
-    bool IsFinalizeOnly = false);
+    bool IsFinalizeOnly = false,
+    bool IsQuickFlush = false);
+
+/// <summary>
+/// Stateful streaming audio resampler converting interleaved Float32/PCM16/PCM24/PCM32 streams
+/// to continuous 16 kHz mono float with a 2nd-order Butterworth anti-aliasing low-pass filter
+/// (7.2 kHz cutoff) and fractional phase continuity across arbitrary WASAPI packet boundaries.
+/// </summary>
+public sealed class StreamingResampler16k
+{
+    private readonly int _sourceSampleRate;
+    private readonly double _ratio;
+    private readonly bool _useAntiAliasFilter;
+    private readonly double _b0;
+    private readonly double _b1;
+    private readonly double _b2;
+    private readonly double _a1;
+    private readonly double _a2;
+
+    private double _z1;
+    private double _z2;
+    private double _phase;
+    private float _prevSample;
+    private bool _hasPrevSample;
+
+    public StreamingResampler16k(int sourceSampleRate)
+    {
+        _sourceSampleRate = Math.Max(8000, sourceSampleRate);
+        _ratio = (double)_sourceSampleRate / CaptionAudioDsp.TargetSampleRate;
+        _useAntiAliasFilter = _sourceSampleRate > CaptionAudioDsp.TargetSampleRate;
+
+        if (_useAntiAliasFilter)
+        {
+            const double cutoffHz = 7200.0;
+            const double q = 0.7071067811865476;
+            double omega = 2.0 * Math.PI * cutoffHz / _sourceSampleRate;
+            double sinW = Math.Sin(omega);
+            double cosW = Math.Cos(omega);
+            double alpha = sinW / (2.0 * q);
+            double a0 = 1.0 + alpha;
+            _b0 = ((1.0 - cosW) * 0.5) / a0;
+            _b1 = (1.0 - cosW) / a0;
+            _b2 = _b0;
+            _a1 = (-2.0 * cosW) / a0;
+            _a2 = (1.0 - alpha) / a0;
+        }
+    }
+
+    public void Reset()
+    {
+        _z1 = 0;
+        _z2 = 0;
+        _phase = 0;
+        _prevSample = 0;
+        _hasPrevSample = false;
+    }
+
+    public float[] ProcessRawBytes(
+        ReadOnlySpan<byte> rawBytes,
+        int channels,
+        int bitsPerSample,
+        bool isIeeeFloat,
+        int blockAlign)
+    {
+        if (rawBytes.IsEmpty || channels <= 0 || blockAlign <= 0)
+        {
+            return [];
+        }
+
+        int frameCount = rawBytes.Length / blockAlign;
+        if (frameCount <= 0)
+        {
+            return [];
+        }
+
+        int bytesPerSample = bitsPerSample / 8;
+        if (bytesPerSample <= 0)
+        {
+            return [];
+        }
+
+        int estimatedOut = Math.Max(1, (int)Math.Ceiling(frameCount / _ratio) + 2);
+        var output = _sourceSampleRate == CaptionAudioDsp.TargetSampleRate
+            ? new List<float>(frameCount)
+            : new List<float>(estimatedOut);
+
+        for (int f = 0; f < frameCount; f++)
+        {
+            int frameOffset = f * blockAlign;
+            double sum = 0;
+
+            if (isIeeeFloat && bytesPerSample == 4)
+            {
+                for (int c = 0; c < channels; c++)
+                {
+                    int off = frameOffset + (c * 4);
+                    if (off + 4 <= rawBytes.Length)
+                    {
+                        float s = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(rawBytes.Slice(off, 4)));
+                        if (float.IsFinite(s))
+                        {
+                            sum += s;
+                        }
+                    }
+                }
+            }
+            else if (bytesPerSample == 2)
+            {
+                const double inv16 = 1.0 / 32768.0;
+                for (int c = 0; c < channels; c++)
+                {
+                    int off = frameOffset + (c * 2);
+                    if (off + 2 <= rawBytes.Length)
+                    {
+                        sum += BinaryPrimitives.ReadInt16LittleEndian(rawBytes.Slice(off, 2)) * inv16;
+                    }
+                }
+            }
+            else if (bytesPerSample == 3)
+            {
+                const double inv24 = 1.0 / 8388608.0;
+                for (int c = 0; c < channels; c++)
+                {
+                    int off = frameOffset + (c * 3);
+                    if (off + 3 <= rawBytes.Length)
+                    {
+                        int raw24 = rawBytes[off] | (rawBytes[off + 1] << 8) | ((sbyte)rawBytes[off + 2] << 16);
+                        sum += raw24 * inv24;
+                    }
+                }
+            }
+            else if (bytesPerSample == 4)
+            {
+                const double inv32 = 1.0 / 2147483648.0;
+                for (int c = 0; c < channels; c++)
+                {
+                    int off = frameOffset + (c * 4);
+                    if (off + 4 <= rawBytes.Length)
+                    {
+                        sum += BinaryPrimitives.ReadInt32LittleEndian(rawBytes.Slice(off, 4)) * inv32;
+                    }
+                }
+            }
+            else
+            {
+                return [];
+            }
+
+            float mono = Math.Clamp((float)(sum / channels), -1f, 1f);
+            PushMonoSample(mono, output);
+        }
+
+        return [.. output];
+    }
+
+    public float[] PushSilenceFrames(int sourceFrames)
+    {
+        if (sourceFrames <= 0)
+        {
+            return [];
+        }
+
+        if (_sourceSampleRate == CaptionAudioDsp.TargetSampleRate)
+        {
+            return new float[sourceFrames];
+        }
+
+        int estimatedOut = Math.Max(0, (int)Math.Ceiling(sourceFrames / _ratio) + 2);
+        var output = new List<float>(estimatedOut);
+        for (int f = 0; f < sourceFrames; f++)
+        {
+            PushMonoSample(0f, output);
+        }
+
+        return output.Count > 0 ? [.. output] : [];
+    }
+
+    private void PushMonoSample(float rawMono, List<float> output)
+    {
+        float filtered = rawMono;
+        if (_useAntiAliasFilter)
+        {
+            double y = (_b0 * rawMono) + _z1;
+            _z1 = (_b1 * rawMono) - (_a1 * y) + _z2;
+            _z2 = (_b2 * rawMono) - (_a2 * y);
+            filtered = Math.Clamp((float)y, -1f, 1f);
+        }
+
+        if (_sourceSampleRate == CaptionAudioDsp.TargetSampleRate)
+        {
+            output.Add(filtered);
+            return;
+        }
+
+        while (_phase < 1.0)
+        {
+            float interp = _hasPrevSample
+                ? _prevSample + ((float)_phase * (filtered - _prevSample))
+                : filtered;
+            output.Add(interp);
+            _phase += _ratio;
+        }
+
+        _phase -= 1.0;
+        _prevSample = filtered;
+        _hasPrevSample = true;
+    }
+}
 
 /// <summary>
 /// Pure PCM/IEEE-float conversion, 16 kHz mono resampling, soft-clip stream mixing, WAV encoding,
@@ -29,93 +236,9 @@ public static class CaptionAudioDsp
             return [];
         }
 
-        int frameCount = rawBytes.Length / blockAlign;
-        if (frameCount <= 0)
-        {
-            return [];
-        }
-
-        float[] monoSource = frameCount <= 4096 ? new float[frameCount] : new float[frameCount];
-        if (isIeeeFloat)
-        {
-            ReadOnlySpan<float> floatSamples = MemoryMarshal.Cast<byte, float>(rawBytes[..(frameCount * blockAlign)]);
-            for (int f = 0; f < frameCount; f++)
-            {
-                int baseIdx = f * channels;
-                double sum = 0;
-                for (int c = 0; c < channels && (baseIdx + c) < floatSamples.Length; c++)
-                {
-                    float s = floatSamples[baseIdx + c];
-                    if (float.IsFinite(s))
-                    {
-                        sum += s;
-                    }
-                }
-
-                monoSource[f] = Math.Clamp((float)(sum / channels), -1f, 1f);
-            }
-        }
-        else
-        {
-            ReadOnlySpan<short> pcm16Samples = MemoryMarshal.Cast<byte, short>(rawBytes[..(frameCount * blockAlign)]);
-            const float invScale = 1f / 32768f;
-            for (int f = 0; f < frameCount; f++)
-            {
-                int baseIdx = f * channels;
-                double sum = 0;
-                for (int c = 0; c < channels && (baseIdx + c) < pcm16Samples.Length; c++)
-                {
-                    sum += pcm16Samples[baseIdx + c] * invScale;
-                }
-
-                monoSource[f] = Math.Clamp((float)(sum / channels), -1f, 1f);
-            }
-        }
-
-        if (sampleRate == TargetSampleRate)
-        {
-            return monoSource;
-        }
-
-        int targetFrames = Math.Max(1, (int)Math.Round(frameCount * ((double)TargetSampleRate / sampleRate)));
-        float[] resampled = new float[targetFrames];
-
-        if (sampleRate > TargetSampleRate)
-        {
-            // Boxcar average across each output bin prevents aliasing when downsampling 44.1/48/96 kHz -> 16 kHz.
-            double ratio = (double)sampleRate / TargetSampleRate;
-            for (int i = 0; i < targetFrames; i++)
-            {
-                double startPos = i * ratio;
-                double endPos = (i + 1) * ratio;
-                int startIdx = Math.Clamp((int)Math.Floor(startPos), 0, frameCount - 1);
-                int endIdx = Math.Clamp((int)Math.Ceiling(endPos), startIdx + 1, frameCount);
-
-                double sum = 0;
-                int count = 0;
-                for (int k = startIdx; k < endIdx; k++)
-                {
-                    sum += monoSource[k];
-                    count++;
-                }
-
-                resampled[i] = count > 0 ? (float)(sum / count) : monoSource[startIdx];
-            }
-        }
-        else
-        {
-            double step = (double)(frameCount - 1) / Math.Max(1, targetFrames - 1);
-            for (int i = 0; i < targetFrames; i++)
-            {
-                double pos = i * step;
-                int idx0 = Math.Clamp((int)pos, 0, frameCount - 1);
-                int idx1 = Math.Min(idx0 + 1, frameCount - 1);
-                float frac = (float)(pos - idx0);
-                resampled[i] = monoSource[idx0] + ((monoSource[idx1] - monoSource[idx0]) * frac);
-            }
-        }
-
-        return resampled;
+        var resampler = new StreamingResampler16k(sampleRate);
+        int bitsPerSample = isIeeeFloat ? 32 : 16;
+        return resampler.ProcessRawBytes(rawBytes, channels, bitsPerSample, isIeeeFloat, blockAlign);
     }
 
     public static (double Rms, double Dbfs, double MeterLevel) ComputeRmsAndDbfs(ReadOnlySpan<float> samples)
@@ -218,21 +341,30 @@ public static class CaptionAudioDsp
             return [];
         }
 
+        // Remove DC offset and sub-80 Hz microphone rumble/pops before measuring RMS or boosting speech.
+        const float hpAlpha = 0.969f;
+        float[] output = new float[samples16k.Length];
+        float prevX = 0f;
+        float prevY = 0f;
         double sumSq = 0;
         float peak = 0;
+
         for (int i = 0; i < samples16k.Length; i++)
         {
-            float s = samples16k[i];
-            sumSq += s * s;
-            float abs = MathF.Abs(s);
+            float x = float.IsFinite(samples16k[i]) ? samples16k[i] : 0f;
+            float y = hpAlpha * (prevY + x - prevX);
+            prevX = x;
+            prevY = y;
+            output[i] = y;
+            sumSq += y * y;
+            float abs = MathF.Abs(y);
             if (abs > peak)
             {
                 peak = abs;
             }
         }
 
-        double rms = Math.Sqrt(sumSq / samples16k.Length);
-        float[] output = samples16k.ToArray();
+        double rms = Math.Sqrt(sumSq / output.Length);
         if (rms < 0.0025 || rms >= 0.14)
         {
             return output;
@@ -264,11 +396,11 @@ public sealed class SpeechUtteranceChunker
 {
     private const int PreRollCapacity = 4800; // 300 ms @ 16 kHz
     private const int MinSpeechSamples = 4000; // 250 ms
-    private const int FirstInterimMinSamples = 12000; // 750 ms fast first-word interim
+    private const int FirstInterimMinSamples = 19200; // 1.2 s so first interim has solid phonetic/language context
     private const int QuickFlushSilenceSamples = 4480; // 280 ms pause quick-flush
     private const int MaxInterimSilenceSamples = 1600; // Do not emit periodic interims during >100 ms silence
     private const int MaxInterimWindowSamples = 96000; // Cap periodic interim Whisper window to 6 s for low CPU
-    private const int MaxHardSegmentSamples = 14 * CaptionAudioDsp.TargetSampleRate; // Matches audio_ctx=768 (~15.36s)
+    private const int MaxHardSegmentSamples = 20 * CaptionAudioDsp.TargetSampleRate;
 
     private readonly float[] _preRoll = new float[PreRollCapacity];
     private int _preRollWriteIdx;
@@ -307,7 +439,7 @@ public sealed class SpeechUtteranceChunker
     {
         _silenceThresholdDb = Math.Clamp(silenceThresholdDb, -65.0, -15.0);
         _chunkPauseMs = Math.Clamp(chunkPauseMs, 300, 5000);
-        _maxSegmentSeconds = Math.Clamp(maxSegmentSeconds, 3.0, 14.0);
+        _maxSegmentSeconds = Math.Clamp(maxSegmentSeconds, 3.0, 20.0);
         _interimEmitIntervalSamples = fastInterimMode ? 13600 : 17600;
     }
 
@@ -412,20 +544,10 @@ public sealed class SpeechUtteranceChunker
         {
             if (_utterance.Count - _silenceSamples >= MinSpeechSamples)
             {
-                if (emitInterims &&
-                    _hasEmittedInterim &&
-                    _interimCoveredFullUtterance &&
-                    !_hasNewSpeechSinceLastEmit)
-                {
-                    // Speech already flushed cleanly during the pause interim; finalize without re-running ASR.
-                    Reset();
-                    emitted.Add(new CaptionAudioChunk([], 0, IsInterim: false, IsFinalizeOnly: true));
-                }
-                else
-                {
-                    int trimSilence = Math.Max(0, _silenceSamples - 2400);
-                    emitted.Add(BuildFinalChunkAndReset(trimSilence));
-                }
+                // Always emit the complete trimmed utterance so the final pass runs high-accuracy
+                // Beam Search even if an earlier interim/quick-flush was greedy or dropped.
+                int trimSilence = Math.Max(0, _silenceSamples - 2400);
+                emitted.Add(BuildFinalChunkAndReset(trimSilence));
             }
             else
             {
@@ -461,7 +583,7 @@ public sealed class SpeechUtteranceChunker
             _hasNewSpeechSinceLastEmit = false;
             _interimCoveredFullUtterance = true;
             _samplesSinceLastInterim = 0;
-            emitted.Add(new CaptionAudioChunk(quickSamples, quickRms, IsInterim: true));
+            emitted.Add(new CaptionAudioChunk(quickSamples, quickRms, IsInterim: true, IsFinalizeOnly: false, IsQuickFlush: true));
             return;
         }
 

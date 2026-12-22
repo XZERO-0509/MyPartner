@@ -163,7 +163,7 @@ public sealed record CaptionConfig(
             CustomVocabularyPrompt: prompt,
             SilenceThresholdDb: Math.Clamp(double.IsFinite(SilenceThresholdDb) ? SilenceThresholdDb : -42.0, -65.0, -15.0),
             ChunkPauseMs: Math.Clamp(ChunkPauseMs, 300, 5000),
-            MaxSegmentSeconds: Math.Clamp(double.IsFinite(MaxSegmentSeconds) ? MaxSegmentSeconds : 8.0, 3.0, 14.0),
+            MaxSegmentSeconds: Math.Clamp(double.IsFinite(MaxSegmentSeconds) ? MaxSegmentSeconds : 8.0, 3.0, 20.0),
             OverlayPort: port,
             Style: (Style ?? CaptionOverlayStyle.Default).Normalize());
     }

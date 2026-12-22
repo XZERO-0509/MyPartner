@@ -911,6 +911,8 @@ internal sealed class CoreAudioEndpointClient : IDisposable
         Unsupported = 0,
         Float32 = 1,
         Pcm16 = 2,
+        Pcm24 = 3,
+        Pcm32 = 4,
     }
 
     internal static WasapiSampleEncoding DetectWasapiEncoding(nint pWaveFormat, out int channels, out int sampleRate, out int blockAlign)
@@ -942,6 +944,16 @@ internal sealed class CoreAudioEndpointClient : IDisposable
             return WasapiSampleEncoding.Pcm16;
         }
 
+        if (fmt.wFormatTag == WaveFormatPcm && fmt.wBitsPerSample == 24)
+        {
+            return WasapiSampleEncoding.Pcm24;
+        }
+
+        if (fmt.wFormatTag == WaveFormatPcm && fmt.wBitsPerSample == 32)
+        {
+            return WasapiSampleEncoding.Pcm32;
+        }
+
         if (fmt.wFormatTag == WaveFormatExtensible && fmt.cbSize >= 22)
         {
             // WAVEFORMATEXTENSIBLE puts SubFormat Guid at byte offset 24 (after 18-byte WAVEFORMATEX + 2-byte Samples + 4-byte dwChannelMask).
@@ -954,6 +966,16 @@ internal sealed class CoreAudioEndpointClient : IDisposable
             if (subFormat == KsDataFormatSubtypePcm && fmt.wBitsPerSample == 16)
             {
                 return WasapiSampleEncoding.Pcm16;
+            }
+
+            if (subFormat == KsDataFormatSubtypePcm && fmt.wBitsPerSample == 24)
+            {
+                return WasapiSampleEncoding.Pcm24;
+            }
+
+            if (subFormat == KsDataFormatSubtypePcm && fmt.wBitsPerSample == 32)
+            {
+                return WasapiSampleEncoding.Pcm32;
             }
         }
 

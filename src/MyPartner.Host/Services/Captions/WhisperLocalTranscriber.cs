@@ -14,25 +14,35 @@ internal readonly record struct TranscribeSegmentResult(
 
 /// <summary>
 /// Manages local GGML Whisper models (download with progress, install status, deletion)
-/// and executes Vulkan GPU (with CPU fallback) speech-to-text with auto-language detection.
+/// and executes Vulkan GPU (with Flash Attention disabled for shader stability + CPU fallback)
+/// speech-to-text with dual-tier Beam Search (final) / Greedy (interim) decoding.
 /// </summary>
 internal sealed class WhisperLocalTranscriber : IDisposable
 {
     private readonly string _modelsDir;
+    private readonly int? _gpuDeviceOverride;
+    private readonly bool _forceCpu;
     private readonly SemaphoreSlim _factoryGate = new(1, 1);
 
     private WhisperFactory? _factory;
-    private WhisperProcessor? _cachedProcessor;
+    private WhisperProcessor? _cachedFinalProcessor;
+    private WhisperProcessor? _cachedInterimProcessor;
     private string? _cachedProcessorKey;
     private string? _loadedModelId;
     private string? _lastConfidentLanguage;
     private string _activeBackend = "Auto (Vulkan / CPU)";
+    private int? _selectedGpuDevice;
     private bool _disposed;
 
-    public WhisperLocalTranscriber(string modelsDirectory)
+    public WhisperLocalTranscriber(
+        string modelsDirectory,
+        int? gpuDeviceOverride = null,
+        bool forceCpu = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelsDirectory);
         _modelsDir = Path.GetFullPath(modelsDirectory);
+        _gpuDeviceOverride = gpuDeviceOverride;
+        _forceCpu = forceCpu;
         Directory.CreateDirectory(_modelsDir);
     }
 
@@ -189,8 +199,10 @@ internal sealed class WhisperLocalTranscriber : IDisposable
         {
             if (string.Equals(_loadedModelId, desc.Id, StringComparison.OrdinalIgnoreCase))
             {
-                _cachedProcessor?.Dispose();
-                _cachedProcessor = null;
+                _cachedFinalProcessor?.Dispose();
+                _cachedFinalProcessor = null;
+                _cachedInterimProcessor?.Dispose();
+                _cachedInterimProcessor = null;
                 _cachedProcessorKey = null;
                 _factory?.Dispose();
                 _factory = null;
@@ -240,7 +252,8 @@ internal sealed class WhisperLocalTranscriber : IDisposable
         float[] samples16k,
         string languageMode,
         string customPrompt,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool isFinal = true)
     {
         if (samples16k.Length == 0 || _disposed)
         {
@@ -257,18 +270,27 @@ internal sealed class WhisperLocalTranscriber : IDisposable
                 : throw new FileNotFoundException($"Whisper model '{modelId}' is not downloaded yet.");
 
             (string normalizedLang, bool isAutoLang) = EnsureInitializedLocked(resolvedModelId, languageMode, customPrompt);
-            if (_cachedProcessor is null)
+            WhisperProcessor? processor = isFinal ? _cachedFinalProcessor : _cachedInterimProcessor;
+            if (processor is null)
             {
                 return new TranscribeSegmentResult(string.Empty, string.Empty, 0);
             }
 
             float[] normalizedSamples = CaptionAudioDsp.NormalizeForSpeech(samples16k);
+            if (normalizedSamples.Length < CaptionAudioDsp.TargetSampleRate)
+            {
+                // Pad short utterances with 250 ms trailing silence so the decoder finishes final syllables cleanly.
+                float[] padded = new float[normalizedSamples.Length + 4000];
+                Array.Copy(normalizedSamples, padded, normalizedSamples.Length);
+                normalizedSamples = padded;
+            }
+
             var sb = new StringBuilder();
             string rawSegmentLang = isAutoLang ? string.Empty : normalizedLang;
             double probSum = 0;
             int probCount = 0;
 
-            await foreach (SegmentData segment in _cachedProcessor.ProcessAsync(normalizedSamples, cancellationToken).ConfigureAwait(false))
+            await foreach (SegmentData segment in processor.ProcessAsync(normalizedSamples, cancellationToken).ConfigureAwait(false))
             {
                 if (!string.IsNullOrWhiteSpace(segment.Text))
                 {
@@ -299,7 +321,7 @@ internal sealed class WhisperLocalTranscriber : IDisposable
             {
                 try
                 {
-                    (string? langFromProb, float langProb) = _cachedProcessor.DetectLanguageWithProbability(normalizedSamples);
+                    (string? langFromProb, float langProb) = processor.DetectLanguageWithProbability(normalizedSamples);
                     if (!string.IsNullOrWhiteSpace(langFromProb) && langProb >= 0.35f)
                     {
                         rawSegmentLang = CaptionTextCleaner.NormalizeLanguageCode(langFromProb);
@@ -337,8 +359,10 @@ internal sealed class WhisperLocalTranscriber : IDisposable
         await _factoryGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            _cachedProcessor?.Dispose();
-            _cachedProcessor = null;
+            _cachedFinalProcessor?.Dispose();
+            _cachedFinalProcessor = null;
+            _cachedInterimProcessor?.Dispose();
+            _cachedInterimProcessor = null;
             _cachedProcessorKey = null;
             _factory?.Dispose();
             _factory = null;
@@ -359,8 +383,10 @@ internal sealed class WhisperLocalTranscriber : IDisposable
         }
 
         _disposed = true;
-        _cachedProcessor?.Dispose();
-        _cachedProcessor = null;
+        _cachedFinalProcessor?.Dispose();
+        _cachedFinalProcessor = null;
+        _cachedInterimProcessor?.Dispose();
+        _cachedInterimProcessor = null;
         _cachedProcessorKey = null;
         _factory?.Dispose();
         _factory = null;
@@ -374,33 +400,76 @@ internal sealed class WhisperLocalTranscriber : IDisposable
     {
         if (_factory is null || !string.Equals(_loadedModelId, resolvedModelId, StringComparison.OrdinalIgnoreCase))
         {
-            _cachedProcessor?.Dispose();
-            _cachedProcessor = null;
+            _cachedFinalProcessor?.Dispose();
+            _cachedFinalProcessor = null;
+            _cachedInterimProcessor?.Dispose();
+            _cachedInterimProcessor = null;
             _cachedProcessorKey = null;
             _factory?.Dispose();
             _factory = null;
             _loadedModelId = null;
 
             string modelPath = GetModelPath(resolvedModelId);
-            try
+            if (_forceCpu)
             {
-                _factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions
-                {
-                    UseGpu = true,
-                    UseFlashAttention = true,
-                });
-            }
-            catch
-            {
+                _selectedGpuDevice = null;
                 _factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions
                 {
                     UseGpu = false,
                     UseFlashAttention = false,
                 });
             }
+            else
+            {
+                // Vulkan orders discrete GPUs first (index 0); avoid WMI index mismatch against integrated GPUs.
+                int preferredGpu = _gpuDeviceOverride ?? 0;
+                bool loadedGpu = false;
+                try
+                {
+                    _factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions
+                    {
+                        UseGpu = true,
+                        GpuDevice = preferredGpu,
+                        UseFlashAttention = false,
+                    });
+                    _selectedGpuDevice = preferredGpu;
+                    loadedGpu = true;
+                }
+                catch
+                {
+                    if (preferredGpu != 0)
+                    {
+                        try
+                        {
+                            _factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions
+                            {
+                                UseGpu = true,
+                                GpuDevice = 0,
+                                UseFlashAttention = false,
+                            });
+                            _selectedGpuDevice = 0;
+                            loadedGpu = true;
+                        }
+                        catch
+                        {
+                            // Fall through to CPU below.
+                        }
+                    }
+                }
+
+                if (!loadedGpu)
+                {
+                    _selectedGpuDevice = null;
+                    _factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions
+                    {
+                        UseGpu = false,
+                        UseFlashAttention = false,
+                    });
+                }
+            }
 
             _loadedModelId = resolvedModelId;
-            _activeBackend = DetectLoadedBackendLabel();
+            _activeBackend = DetectLoadedBackendLabel(_selectedGpuDevice);
         }
 
         string normalizedLang = CaptionTextCleaner.NormalizeLanguageCode(languageMode);
@@ -410,37 +479,65 @@ internal sealed class WhisperLocalTranscriber : IDisposable
         string promptKey = string.IsNullOrWhiteSpace(customPrompt) ? string.Empty : customPrompt.Trim();
         string processorKey = $"{resolvedModelId}|{langKey}|{promptKey}";
 
-        if (_cachedProcessor is null || !string.Equals(_cachedProcessorKey, processorKey, StringComparison.Ordinal))
+        if (_factory is not null &&
+            (_cachedFinalProcessor is null ||
+             _cachedInterimProcessor is null ||
+             !string.Equals(_cachedProcessorKey, processorKey, StringComparison.Ordinal)))
         {
-            _cachedProcessor?.Dispose();
-            _cachedProcessor = null;
+            _cachedFinalProcessor?.Dispose();
+            _cachedFinalProcessor = null;
+            _cachedInterimProcessor?.Dispose();
+            _cachedInterimProcessor = null;
             _cachedProcessorKey = null;
 
-            int threads = Math.Clamp(Environment.ProcessorCount / 2, 2, 4);
-            WhisperProcessorBuilder builder = _factory.CreateBuilder()
-                .WithThreads(threads)
-                .WithAudioContextSize(768)
-                .WithProbabilities()
-                .WithNoContext()
-                .WithTemperature(0.0f)
-                .WithTemperatureInc(0.2f)
-                .WithNoSpeechThreshold(0.55f);
-            builder = builder.WithGreedySamplingStrategy(static g => g.WithBestOf(1));
-
-            builder = isAutoLang
-                ? builder.WithLanguage("auto").WithLanguageDetection()
-                : builder.WithLanguage(langKey);
-
-            if (!string.IsNullOrEmpty(promptKey))
-            {
-                builder = builder.WithPrompt(promptKey);
-            }
-
-            _cachedProcessor = builder.Build();
+            int threads = Math.Clamp(Environment.ProcessorCount / 2, 2, 6);
+            _cachedFinalProcessor = BuildProcessor(_factory, threads, isAutoLang, langKey, promptKey, isFinal: true);
+            _cachedInterimProcessor = BuildProcessor(_factory, threads, isAutoLang, langKey, promptKey, isFinal: false);
             _cachedProcessorKey = processorKey;
         }
 
         return (normalizedLang, isAutoLang);
+    }
+
+    private static WhisperProcessor BuildProcessor(
+        WhisperFactory factory,
+        int threads,
+        bool isAutoLang,
+        string langKey,
+        string promptKey,
+        bool isFinal)
+    {
+        WhisperProcessorBuilder builder = factory.CreateBuilder()
+            .WithThreads(threads)
+            .WithProbabilities()
+            .WithNoContext()
+            .WithTemperature(0.0f)
+            .WithNoSpeechThreshold(0.6f);
+
+        if (isFinal)
+        {
+            // Full native 30s audio_ctx + Beam Search gives markedly higher accuracy on large-v3-turbo.
+            builder = builder
+                .WithTemperatureInc(0.2f)
+                .WithEntropyThreshold(2.4f)
+                .WithLogProbThreshold(-1.0f)
+                .WithBeamSearchSamplingStrategy(static b => b.WithBeamSize(2));
+        }
+        else
+        {
+            builder = builder.WithGreedySamplingStrategy(static g => g.WithBestOf(1));
+        }
+
+        builder = isAutoLang
+            ? builder.WithLanguage("auto").WithLanguageDetection()
+            : builder.WithLanguage(langKey);
+
+        if (!string.IsNullOrEmpty(promptKey))
+        {
+            builder = builder.WithPrompt(promptKey);
+        }
+
+        return builder.Build();
     }
 
     private static (GgmlType Type, QuantizationType Quantization) MapGgmlModel(string modelId) =>
@@ -454,14 +551,16 @@ internal sealed class WhisperLocalTranscriber : IDisposable
             _ => (GgmlType.LargeV3Turbo, QuantizationType.Q5_0),
         };
 
-    private static string DetectLoadedBackendLabel() =>
-        RuntimeOptions.LoadedLibrary switch
-        {
-            RuntimeLibrary.Vulkan => "Vulkan GPU",
-            RuntimeLibrary.Cuda or RuntimeLibrary.Cuda12 => "CUDA GPU",
-            RuntimeLibrary.CoreML => "CoreML",
-            RuntimeLibrary.OpenVino => "OpenVINO",
-            RuntimeLibrary.Cpu or RuntimeLibrary.CpuNoAvx => "CPU",
-            _ => "Whisper Local",
-        };
+    private static string DetectLoadedBackendLabel(int? gpuDevice) =>
+        !gpuDevice.HasValue
+            ? "CPU"
+            : RuntimeOptions.LoadedLibrary switch
+            {
+                RuntimeLibrary.Vulkan => $"Vulkan GPU #{gpuDevice.Value}",
+                RuntimeLibrary.Cuda or RuntimeLibrary.Cuda12 => "CUDA GPU",
+                RuntimeLibrary.CoreML => "CoreML",
+                RuntimeLibrary.OpenVino => "OpenVINO",
+                RuntimeLibrary.Cpu or RuntimeLibrary.CpuNoAvx => "CPU",
+                _ => "Whisper Local",
+            };
 }

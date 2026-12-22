@@ -337,6 +337,14 @@ internal sealed class WasapiCaptionCaptureService : IDisposable
 
                 started = true;
                 consecutiveFailures = 0;
+                var resampler = new StreamingResampler16k(sampleRate);
+                (int bitsPerSample, bool isIeeeFloat) = encoding switch
+                {
+                    CoreAudioEndpointClient.WasapiSampleEncoding.Float32 => (32, true),
+                    CoreAudioEndpointClient.WasapiSampleEncoding.Pcm24 => (24, false),
+                    CoreAudioEndpointClient.WasapiSampleEncoding.Pcm32 => (32, false),
+                    _ => (16, false),
+                };
                 long lastAudioTickMs = Environment.TickCount64;
 
                 while (!token.IsCancellationRequested)
@@ -381,8 +389,11 @@ internal sealed class WasapiCaptionCaptureService : IDisposable
                                 bool isSilent = (flags & CoreAudioEndpointClient.AudioClientBufferFlagsSilent) != 0;
                                 if (isSilent || pData == 0)
                                 {
-                                    int silentOutFrames = Math.Max(1, (int)Math.Round(numFrames * ((double)CaptionAudioDsp.TargetSampleRate / sampleRate)));
-                                    onSamples(new float[silentOutFrames]);
+                                    float[] silentOut = resampler.PushSilenceFrames((int)numFrames);
+                                    if (silentOut.Length > 0)
+                                    {
+                                        onSamples(silentOut);
+                                    }
                                 }
                                 else
                                 {
@@ -393,11 +404,11 @@ internal sealed class WasapiCaptionCaptureService : IDisposable
                                     }
 
                                     Marshal.Copy(pData, scratch, 0, byteCount);
-                                    float[] resampled = CaptionAudioDsp.ConvertToMono16kFloat(
+                                    float[] resampled = resampler.ProcessRawBytes(
                                         scratch.AsSpan(0, byteCount),
                                         channels,
-                                        sampleRate,
-                                        isIeeeFloat: encoding == CoreAudioEndpointClient.WasapiSampleEncoding.Float32,
+                                        bitsPerSample,
+                                        isIeeeFloat,
                                         blockAlign);
                                     if (resampled.Length > 0)
                                     {
