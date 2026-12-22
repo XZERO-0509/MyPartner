@@ -25,7 +25,15 @@ function readDismissedToday(todayKey: string): boolean {
   }
 }
 
-export function MorningBriefingCard() {
+export function isBriefingDismissedToday(date = new Date()): boolean {
+  return readDismissedToday(formatLocalDateKey(date));
+}
+
+export interface MorningBriefingCardProps {
+  onVisibilityChange?: (visible: boolean) => void;
+}
+
+export function MorningBriefingCard({ onVisibilityChange }: MorningBriefingCardProps = {}) {
   const tr = useI18n();
   const weather = useIslandStore((s) => s.weather);
   const weatherUnit = useIslandStore((s) => s.settings.weatherUnit);
@@ -38,6 +46,10 @@ export function MorningBriefingCard() {
   const [dismissed, setDismissed] = useState(() => readDismissedToday(todayKey));
   const [todayEvents, setTodayEvents] = useState<CalendarOccurrence[]>([]);
   const [tasks, setTasks] = useState<ChecklistItem[]>([]);
+
+  useEffect(() => {
+    onVisibilityChange?.(!dismissed);
+  }, [dismissed, onVisibilityChange]);
 
   useEffect(() => {
     if (dismissed) {
@@ -183,7 +195,14 @@ export function MorningBriefingCard() {
       className="rounded-2xl border border-sky-400/20 bg-gradient-to-br from-sky-500/[0.10] via-white/[0.04] to-indigo-500/[0.08] p-2.5 space-y-2"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+        <button
+          type="button"
+          data-testid="briefing-weather-btn"
+          onClick={() =>
+            void hostBridge.send('app:openAiStudio', { initialView: 'weather' }).catch(() => {})
+          }
+          className="cursor-pointer flex items-center gap-2 min-w-0 text-left hover:opacity-90 transition-opacity"
+        >
           <WeatherConditionIcon
             kind={weather?.conditionKind ?? 'partlyCloudy'}
             isDay={weather?.isDay ?? true}
@@ -200,7 +219,7 @@ export function MorningBriefingCard() {
                 : tr('briefing.title')}
             </div>
           </div>
-        </div>
+        </button>
 
         <div className="flex items-center gap-1.5 shrink-0">
           {rainLikely && (
@@ -259,7 +278,7 @@ export function MorningBriefingCard() {
               <span>
                 {pendingTasks.length > 0
                   ? `${pendingTasks.length} ${tr('briefing.tasksLeft')}`
-                  : tr('briefing.allDone')}
+                  : tr('briefing.tasksTitle')}
               </span>
             </button>
           </div>

@@ -2276,6 +2276,11 @@ describe('Dynamic Island UI Components', () => {
     render(<LiveTab />);
     expect(screen.getByTestId('morning-briefing-card')).toBeTruthy();
     expect(screen.getByTestId('briefing-rain-alert')).toBeTruthy();
+    // No duplicate weather bar while Morning Briefing is visible.
+    expect(screen.queryByTestId('live-weather-summary')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('briefing-weather-btn'));
+    expect(sendSpy).toHaveBeenCalledWith('app:openAiStudio', { initialView: 'weather' });
 
     await waitFor(() => {
       expect(screen.getByText('Morning Standup')).toBeTruthy();
@@ -2294,10 +2299,18 @@ describe('Dynamic Island UI Components', () => {
       });
     });
 
+    // When all tasks are completed, header shows "Tasks" and "All tasks done" appears only once.
+    expect(screen.getByText('Tasks')).toBeTruthy();
+    expect(screen.getAllByText('All tasks done')).toHaveLength(1);
+
+    // Dismissing briefing restores the bottom weather summary so weather is always shown exactly once.
     fireEvent.click(screen.getByRole('button', { name: 'Hide briefing' }));
     expect(screen.queryByTestId('morning-briefing-card')).toBeNull();
+    expect(screen.getByTestId('live-weather-summary')).toBeTruthy();
+
     fireEvent.click(screen.getByTestId('briefing-reopen-btn'));
     expect(screen.getByTestId('morning-briefing-card')).toBeTruthy();
+    expect(screen.queryByTestId('live-weather-summary')).toBeNull();
   });
 
   it('supports layering Lo-Fi, Jazz, Relaxation, and Rain simultaneously with per-channel mixer sliders', () => {

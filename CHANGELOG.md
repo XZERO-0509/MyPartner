@@ -2,6 +2,16 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.6.1.0] - 2026-12-22
+### Improved & Fixed
+- **Dynamic Live Weather Deduplication (`LiveTab.tsx`, `MorningBriefingCard.tsx`):**
+  - Hid the redundant bottom weather summary row whenever **Morning Briefing** is expanded (rendering a clean, full-width 2-column `Live Captions` + `MP Workspace ↗` quick action bar instead), and automatically restored it when Morning Briefing is dismissed so weather is always shown exactly once.
+  - Made the Morning Briefing greeting + weather header clickable to open **MP Workspace → Weather** directly.
+- **Morning Briefing Duplicate `"All tasks done"` Fix (`MorningBriefingCard.tsx`, `translations.ts`):**
+  - Added localized `'briefing.tasksTitle'` across all 9 UI languages so the right summary card header displays **`TASKS`** (matching **`AGENDA`**) instead of repeating `"All tasks done"` twice.
+- **Expanded Card Bottom-Right Corner Clearance (`ExpandedCard.tsx`):**
+  - Added bottom scroll padding (`pb-7`) when the corner Translate & Calculator micro-triggers are visible so scrolled buttons like `MP Workspace ↗` no longer overlap them.
+
 ## [2.6.0.0] - 2026-12-22
 ### Added & Hardened
 - **Self-Contained `.exe` Installer & Uninstaller (`packaging/MyPartner.iss`, `packaging/Build-Installer.ps1`, `build-installer.cmd`, `packaging/Register-HybridIdentity.ps1`):**

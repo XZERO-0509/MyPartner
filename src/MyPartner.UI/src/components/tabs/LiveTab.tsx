@@ -29,7 +29,7 @@ import {
   useResolvedMediaAccent,
 } from '../shared/IslandPrimitives';
 import { SyncedLyricsView } from './SyncedLyricsView';
-import { MorningBriefingCard } from '../MorningBriefingCard';
+import { isBriefingDismissedToday, MorningBriefingCard } from '../MorningBriefingCard';
 
 function parseAlarmIdFromActivity(activityId: string): number | null {
   const match = /^(?:host-)?alarm-(\d+)$/.exec(activityId);
@@ -58,6 +58,7 @@ export function LiveTab() {
   const setActiveTab = useIslandStore((s) => s.setActiveTab);
 
   const [showLyrics, setShowLyrics] = useState(false);
+  const [briefingVisible, setBriefingVisible] = useState(() => !isBriefingDismissedToday());
   const [livePositionSec, setLivePositionSec] = useState(() => Math.max(0, media?.positionSec ?? 0));
 
   const accent = useResolvedMediaAccent(media);
@@ -177,7 +178,7 @@ export function LiveTab() {
         )}
 
       {/* Glanceable Daily Briefing */}
-      <MorningBriefingCard />
+      <MorningBriefingCard onVisibilityChange={setBriefingVisible} />
 
       {/* Now Playing Card */}
       <div
@@ -399,48 +400,24 @@ export function LiveTab() {
         </div>
       )}
 
-      {/* Compact Live Weather + MP Workspace Shortcut */}
-      <div className="rounded-xl border border-white/10 bg-white/[0.04] hover:border-white/20 hover:bg-white/[0.065] transition-colors px-3 py-2 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() =>
-            void hostBridge.send('app:openAiStudio', { initialView: 'weather' }).catch(() => {})
-          }
-          className="cursor-pointer flex items-center gap-2.5 min-w-0 text-left hover:opacity-95"
-        >
-          <WeatherConditionIcon
-            kind={weather?.conditionKind ?? 'partlyCloudy'}
-            isDay={weather?.isDay ?? true}
-            className="h-4 w-4 shrink-0"
-          />
-          <div className="min-w-0">
-            <div className="text-[12px] font-semibold text-white truncate tabular-nums">
-              {weather
-                ? `${Math.round(weatherUnit === 'F' ? weather.temperatureC * 1.8 + 32 : weather.temperatureC)}°${weatherUnit} · ${translateWeatherCondition(language, weather.conditionKind, weather.isDay, weather.conditionLabel)}`
-                : wt(language, 'ws.weather.liveChip')}
-            </div>
-            <div className="text-[10px] text-white/55 truncate">
-              {weather?.location.city ?? wt(language, 'ws.weather.openDashboardHint')}
-            </div>
-          </div>
-        </button>
-
-        <div className="flex items-center gap-1.5 shrink-0">
+      {/* Compact Live Weather (shown when Morning Briefing is hidden) + MP Workspace Shortcuts */}
+      {briefingVisible ? (
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             data-testid="live-captions-shortcut"
             onClick={() =>
               void hostBridge.send('app:openAiStudio', { initialView: 'captions' }).catch(() => {})
             }
-            className={`cursor-pointer inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-medium transition-colors ${
+            className={`cursor-pointer inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-[11px] font-medium transition-colors ${
               liveCaptionsRunning
                 ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30'
-                : 'bg-white/[0.06] border-white/15 text-white/85 hover:bg-white/12'
+                : 'bg-white/[0.04] border-white/10 text-white/85 hover:border-white/20 hover:bg-white/[0.08]'
             }`}
           >
             {liveCaptionsRunning && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />}
-            <Subtitles className="h-3 w-3" />
-            <span>
+            <Subtitles className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
               {tr('live.captions')}
               {liveCaptionsRunning && liveCaptionsDetectedLang !== 'auto'
                 ? ` · ${liveCaptionsDetectedLang.toUpperCase()}`
@@ -453,13 +430,75 @@ export function LiveTab() {
             onClick={() =>
               void hostBridge.send('app:openAiStudio', { initialView: 'notebooks' }).catch(() => {})
             }
-            className="inline-flex items-center gap-1 rounded-lg bg-[#0A84FF]/20 border border-[#0A84FF]/35 px-2 py-1 text-[10.5px] font-medium text-[#64D2FF] hover:bg-[#0A84FF]/30 shrink-0"
+            className="cursor-pointer inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0A84FF]/20 border border-[#0A84FF]/35 px-3 py-2 text-[11px] font-medium text-[#64D2FF] hover:bg-[#0A84FF]/30 transition-colors"
           >
-            <span>MP Workspace</span>
-            <ArrowUpRight className="h-3 w-3" />
+            <span className="truncate">MP Workspace</span>
+            <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
           </button>
         </div>
-      </div>
+      ) : (
+        <div className="rounded-xl border border-white/10 bg-white/[0.04] hover:border-white/20 hover:bg-white/[0.065] transition-colors px-3 py-2 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            data-testid="live-weather-summary"
+            onClick={() =>
+              void hostBridge.send('app:openAiStudio', { initialView: 'weather' }).catch(() => {})
+            }
+            className="cursor-pointer flex items-center gap-2.5 min-w-0 text-left hover:opacity-95"
+          >
+            <WeatherConditionIcon
+              kind={weather?.conditionKind ?? 'partlyCloudy'}
+              isDay={weather?.isDay ?? true}
+              className="h-4 w-4 shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="text-[12px] font-semibold text-white truncate tabular-nums">
+                {weather
+                  ? `${Math.round(weatherUnit === 'F' ? weather.temperatureC * 1.8 + 32 : weather.temperatureC)}°${weatherUnit} · ${translateWeatherCondition(language, weather.conditionKind, weather.isDay, weather.conditionLabel)}`
+                  : wt(language, 'ws.weather.liveChip')}
+              </div>
+              <div className="text-[10px] text-white/55 truncate">
+                {weather?.location.city ?? wt(language, 'ws.weather.openDashboardHint')}
+              </div>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="live-captions-shortcut"
+              onClick={() =>
+                void hostBridge.send('app:openAiStudio', { initialView: 'captions' }).catch(() => {})
+              }
+              className={`cursor-pointer inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-medium transition-colors ${
+                liveCaptionsRunning
+                  ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30'
+                  : 'bg-white/[0.06] border-white/15 text-white/85 hover:bg-white/12'
+              }`}
+            >
+              {liveCaptionsRunning && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />}
+              <Subtitles className="h-3 w-3" />
+              <span>
+                {tr('live.captions')}
+                {liveCaptionsRunning && liveCaptionsDetectedLang !== 'auto'
+                  ? ` · ${liveCaptionsDetectedLang.toUpperCase()}`
+                  : ''}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                void hostBridge.send('app:openAiStudio', { initialView: 'notebooks' }).catch(() => {})
+              }
+              className="inline-flex items-center gap-1 rounded-lg bg-[#0A84FF]/20 border border-[#0A84FF]/35 px-2 py-1 text-[10.5px] font-medium text-[#64D2FF] hover:bg-[#0A84FF]/30 shrink-0"
+            >
+              <span>MP Workspace</span>
+              <ArrowUpRight className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Privacy Sensor Summary */}
       <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 flex items-center justify-between gap-2 text-[11.5px]">

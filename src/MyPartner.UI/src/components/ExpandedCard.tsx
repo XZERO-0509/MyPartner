@@ -249,7 +249,16 @@ export function ExpandedCard() {
       </div>
 
       {/* Tab Content or Quick Overlays (AI / Calculator / Command Palette) */}
-      <div className="pt-2.5 max-h-[345px] overflow-y-auto island-scroll pr-0.5">
+      <div
+        className={`pt-2.5 max-h-[355px] overflow-y-auto island-scroll pr-0.5 ${
+          !isCalculatorOpen &&
+          !isAiOverlayOpen &&
+          !isCommandPaletteOpen &&
+          (settings.moduleAiEnabled || settings.moduleCalculatorEnabled)
+            ? 'pb-7'
+            : ''
+        }`}
+      >
         {isCommandPaletteOpen ? (
           <motion.div
             key="command-palette"
