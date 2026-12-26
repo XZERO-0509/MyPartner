@@ -147,10 +147,10 @@ export function ExpandedCard() {
   return (
     <div
       onFocusCapture={(e) => handleEditableFocusCapture(e.target)}
-      className="relative w-[456px] p-3 text-white select-none"
+      className="relative w-[476px] p-3 text-white select-none"
     >
       {/* Top Pill-Tab Bar + Utilities */}
-      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+      <div className="flex items-center justify-between gap-1.5 pb-2.5 border-b border-white/10">
         <div
           role="tablist"
           aria-label="Dynamic Island sections"
@@ -165,7 +165,7 @@ export function ExpandedCard() {
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setActiveTab(tab.id)}
-                className={`cursor-pointer relative whitespace-nowrap rounded-full px-2.5 py-1 text-[10.5px] font-medium transition-colors ${
+                className={`cursor-pointer relative whitespace-nowrap rounded-full px-2 py-1 text-[10.5px] font-medium transition-colors ${
                   selected
                     ? 'text-black'
                     : 'text-white/70 hover:text-white'
@@ -185,7 +185,7 @@ export function ExpandedCard() {
           })}
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
           <PrivacyDots privacy={privacy} size="sm" />
           <button
             type="button"
@@ -193,7 +193,7 @@ export function ExpandedCard() {
             aria-label={tr('palette.title')}
             title={`${tr('palette.title')} (Ctrl+K)`}
             onClick={() => (isCommandPaletteOpen ? closeCommandPalette() : openCommandPalette())}
-            className={`cursor-pointer p-1.5 rounded-full transition-all active:scale-95 ${
+            className={`cursor-pointer p-1 rounded-full transition-all active:scale-95 ${
               isCommandPaletteOpen
                 ? 'bg-sky-500/25 text-[#64D2FF]'
                 : 'text-white/55 hover:text-white hover:bg-white/10'
@@ -206,7 +206,7 @@ export function ExpandedCard() {
             aria-label={privacyMode ? 'Disable privacy mode' : 'Enable privacy mode'}
             title={`${tr('summary.privacyMode')}: ${privacyMode ? tr('summary.on') : tr('summary.off')}`}
             onClick={handleTogglePrivacyMode}
-            className={`cursor-pointer p-1.5 rounded-full transition-all active:scale-95 ${
+            className={`cursor-pointer p-1 rounded-full transition-all active:scale-95 ${
               privacyMode
                 ? 'bg-amber-500/20 text-amber-300'
                 : 'text-white/55 hover:text-white hover:bg-white/10'
@@ -219,7 +219,7 @@ export function ExpandedCard() {
             aria-label={isPinned ? 'Unpin island' : 'Pin island open'}
             title={isPinned ? tr('island.unpin') : tr('island.pinOpen')}
             onClick={() => setPinned(!isPinned)}
-            className={`cursor-pointer p-1.5 rounded-full transition-all active:scale-95 ${
+            className={`cursor-pointer p-1 rounded-full transition-all active:scale-95 ${
               isPinned
                 ? 'bg-[#0A84FF]/25 text-[#64D2FF]'
                 : 'text-white/55 hover:text-white hover:bg-white/10'
@@ -232,7 +232,7 @@ export function ExpandedCard() {
             aria-label="Open Settings"
             title={tr('island.settings')}
             onClick={() => void hostBridge.send('app:openSettingsWindow', {}).catch(() => {})}
-            className="cursor-pointer p-1.5 rounded-full text-white/65 hover:text-white hover:bg-white/10 transition-all active:scale-95"
+            className="cursor-pointer p-1 rounded-full text-white/65 hover:text-white hover:bg-white/10 transition-all active:scale-95"
           >
             <Settings className="h-3.5 w-3.5" />
           </button>
@@ -241,7 +241,7 @@ export function ExpandedCard() {
             aria-label="Collapse island"
             title={tr('island.collapse')}
             onClick={() => collapse()}
-            className="cursor-pointer p-1.5 rounded-full text-white/55 hover:text-white hover:bg-white/10 transition-all active:scale-95"
+            className="cursor-pointer p-1 rounded-full text-white/55 hover:text-white hover:bg-white/10 transition-all active:scale-95"
           >
             <ChevronUp className="h-3.5 w-3.5" />
           </button>
@@ -302,7 +302,7 @@ export function ExpandedCard() {
       </div>
 
       {!isCalculatorOpen && !isAiOverlayOpen && !isCommandPaletteOpen && (settings.moduleAiEnabled || settings.moduleCalculatorEnabled) && (
-        <div className="absolute bottom-2 right-2 flex items-center gap-1">
+        <div className="absolute bottom-2.5 right-3 flex items-center gap-1">
           {settings.moduleAiEnabled && (
             <button
               type="button"

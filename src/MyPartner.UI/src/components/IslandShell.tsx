@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Bluetooth } from 'lucide-react';
-import { AnimatePresence, motion, type MotionStyle } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { hostBridge } from '../bridge/hostBridge';
 import type { AnimationFeel } from '../bridge/types';
 import { focusEngineStore } from '../state/focusEngine';
@@ -489,10 +489,8 @@ export function IslandShell() {
           onMouseLeavePill();
         }}
       >
-        <motion.div
+        <div
           ref={primaryShellRef}
-          layout
-          transition={{ layout: spring }}
           data-island-hit="primary"
           data-island-style={settings.style}
           data-island-mode={mode}
@@ -521,7 +519,7 @@ export function IslandShell() {
               opacity: targetOpacity,
               '--beat-c1': accent,
               '--beat-c2': secondaryAccent,
-            } as MotionStyle
+            } as CSSProperties
           }
         >
           {isNotch && notchPaths && (
@@ -637,7 +635,11 @@ export function IslandShell() {
               />
             </div>
           )}
-          <div
+          <motion.div
+            key={mode}
+            initial={{ opacity: 0.85, scale: 0.97, y: -3 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={spring}
             className="relative z-10"
             style={
               isNotch
@@ -646,8 +648,8 @@ export function IslandShell() {
             }
           >
             {renderPrimaryBody()}
-          </div>
-        </motion.div>
+          </motion.div>
+        </div>
 
         <AnimatePresence>
           {mode === 'split' && secondaryActivity && (

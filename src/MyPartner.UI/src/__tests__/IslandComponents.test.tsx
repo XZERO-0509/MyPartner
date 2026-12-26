@@ -2404,4 +2404,28 @@ describe('Dynamic Island UI Components', () => {
       deferHours: 24,
     });
   });
+
+  it('keeps exact 28px border-radius in expanded Floating Pill mode and renders all header controls', () => {
+    act(() => {
+      islandStore.setState({
+        mode: 'expanded',
+        activeTab: 'live',
+      });
+      islandStore.getState().updateSettings({ style: 'pill' });
+    });
+
+    const { container } = render(<IslandShell />);
+    const shell = container.querySelector('[data-island-hit="primary"]') as HTMLElement | null;
+    expect(shell).not.toBeNull();
+    expect(shell!.getAttribute('data-island-radius')).toBe('28');
+    expect(shell!.style.borderRadius).toBe('28px');
+    expect(shell!.style.borderRadius).not.toContain('%');
+
+    expect(screen.getAllByRole('tab')).toHaveLength(6);
+    expect(screen.getByTestId('command-palette-trigger')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /privacy mode/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /pin island open/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open Settings' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Collapse island' })).toBeTruthy();
+  });
 });

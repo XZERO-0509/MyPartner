@@ -2,6 +2,13 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.6.4.0] - 2026-12-26
+### Fixed
+- **Expanded Dynamic Island Corner Clipping (`IslandShell.tsx`):**
+  - Removed Framer Motion `layout` projection from the primary outer shell so transitions between compact pill and expanded card no longer distort `border-radius` into giant elliptical/oval corners; replaced with a smooth non-layout spring entrance on the inner content wrapper (`scale`, `y`, `opacity`) honoring the configured `AnimationFeel`.
+- **ExpandedCard Header & Corner Utility Fit (`ExpandedCard.tsx`):**
+  - Widened `ExpandedCard` from `w-[456px]` to `w-[476px]`, tightened tab/utility padding so all 6 tabs and all 5 utility buttons (`Command Palette`, `Privacy Mode`, `Pin`, `Settings`, `Collapse`) fit without clipping, and inset the bottom-right `Translate` & `Calculator` buttons (`bottom-2.5 right-3`) cleanly inside the `28px` rounded corner.
+
 ## [2.6.3.0] - 2026-12-26
 ### Fixed (Maintenance Audit)
 - **Live Captions `.srt` Export in WebView2 (`HostCommandDispatcher.cs`, `DocumentExportService.cs`, `types.ts`, `LiveCaptionsWorkspaceView.tsx`):**
