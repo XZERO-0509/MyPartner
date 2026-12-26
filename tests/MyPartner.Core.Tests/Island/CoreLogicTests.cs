@@ -929,6 +929,52 @@ public sealed class CoreLogicTests : IDisposable
             dbGate,
             alarmActions);
 
+    [Fact]
+    public async Task Dispatcher_AcceptsSrtFormatForExportDocument()
+    {
+        (SqliteConnection conn, AppStoragePaths paths) = await CreateInitializedDbAsync();
+        await using (conn)
+        {
+            HostCommandDispatcher dispatcher = CreateDispatcher(conn, paths);
+            var fakeAi = new FakeAiExportHostService();
+            dispatcher.BindAiHostService(fakeAi);
+
+            BridgeResponse resp = await dispatcher.DispatchAsync(
+                Envelope("exp-srt-1", "ai:exportDocument", """{"format":"srt","title":"subtitles","content":"1\r\n00:00:00,000 --> 00:00:02,000\r\nHalo"}"""),
+                CommandSource.WebViewUi);
+
+            Assert.True(resp.Ok);
+            Assert.NotNull(fakeAi.LastExport);
+            Assert.Equal("srt", fakeAi.LastExport!.Format);
+            Assert.Equal("subtitles", fakeAi.LastExport.Title);
+        }
+    }
+
+    private sealed class FakeAiExportHostService : IAiHostService
+    {
+        public MyPartner.Core.Ai.AiExportDocumentRequest? LastExport { get; private set; }
+
+        public Task<object> StartPromptAsync(AiPromptDispatchRequest request, CommandSource source, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<string?> PromoteToStudioAsync(AiPromoteRequest request, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task CancelRequestAsync(string requestId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<MyPartner.Core.Ai.AiSnipCaptureResult> CaptureSnipAsync(string callerWindow, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<IReadOnlyList<MyPartner.Core.Ai.AiSessionSummary>> ListSessionsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<MyPartner.Core.Ai.AiSessionSummary>>([]);
+        public Task<MyPartner.Core.Ai.AiSessionDetail?> GetSessionAsync(string sessionId, CancellationToken cancellationToken = default) => Task.FromResult<MyPartner.Core.Ai.AiSessionDetail?>(null);
+        public Task<bool> DeleteSessionAsync(string sessionId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<MyPartner.Core.Ai.AiSessionSummary?> RenameSessionAsync(string sessionId, string? title, bool? pinned, CancellationToken cancellationToken = default) => Task.FromResult<MyPartner.Core.Ai.AiSessionSummary?>(null);
+        public Task<MyPartner.Core.Ai.AiExportResult> ExportDocumentAsync(MyPartner.Core.Ai.AiExportDocumentRequest request, CancellationToken cancellationToken = default)
+        {
+            LastExport = request;
+            return Task.FromResult(new MyPartner.Core.Ai.AiExportResult(Cancelled: false, Success: true, SavedPath: @"C:\Temp\subtitles.srt", Format: request.Format));
+        }
+        public Task<MyPartner.Core.Ai.AiProviderStatusSnapshot> GetProviderStatusAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<IReadOnlyList<string>> ListOllamaModelsAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<IReadOnlyList<string>> ListProviderModelsAsync(string providerId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<MyPartner.Core.Ai.AiProviderSecretInfo> SaveProviderSecretAsync(string providerId, string apiKey, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<bool> DeleteProviderSecretAsync(string providerId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<object> TestProviderConnectionAsync(string providerId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    }
+
     private sealed class FakeAlarmActions : IAlarmActions
     {
         public List<(long AlarmId, int Minutes)> Snoozed { get; } = [];

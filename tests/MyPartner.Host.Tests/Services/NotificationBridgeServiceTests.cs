@@ -124,6 +124,33 @@ public sealed class NotificationBridgeServiceTests
         Assert.True(backend.Stopped);
     }
 
+    [Fact]
+    public async Task DisabledNotificationBridge_PerformsZeroBackendPollsUntilReEnabled()
+    {
+        var backend = new FakeNotificationBridgeBackend();
+        using var service = new NotificationBridgeService(
+            (_, _) => { },
+            backend,
+            pollInterval: TimeSpan.FromMilliseconds(20));
+
+        service.UpdateSettings(HostSettingsSnapshot.Default with { NotificationsBridgeEnabled = false });
+        service.Start();
+
+        await Task.Delay(120);
+        Assert.Equal(0, service.PollCount);
+
+        service.UpdateSettings(HostSettingsSnapshot.Default with { NotificationsBridgeEnabled = true });
+
+        DateTime deadline = DateTime.UtcNow.AddSeconds(3);
+        while (service.PollCount == 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.True(service.PollCount >= 1, $"Expected >= 1 poll after re-enabling, got {service.PollCount}.");
+        service.Dispose();
+    }
+
     private sealed class FakeNotificationBridgeBackend : INotificationBridgeBackend
     {
         private int _calls;

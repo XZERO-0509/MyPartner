@@ -74,14 +74,15 @@ export function LiveTab() {
     }
 
     const startedAt = Date.now();
+    const tickMs = showLyrics && showLyricsFeature ? 200 : 1000;
     const timer = setInterval(() => {
       const elapsedSec = (Date.now() - startedAt) / 1000;
       const next = basePositionSec + elapsedSec;
       setLivePositionSec(durationSec > 0 ? Math.min(durationSec, next) : next);
-    }, 100);
+    }, tickMs);
 
     return () => clearInterval(timer);
-  }, [basePositionSec, durationSec, isPlaying, media?.title, media?.artist]);
+  }, [basePositionSec, durationSec, isPlaying, media?.title, media?.artist, showLyrics, showLyricsFeature]);
 
   const positionSec = isPlaying ? livePositionSec : basePositionSec;
 

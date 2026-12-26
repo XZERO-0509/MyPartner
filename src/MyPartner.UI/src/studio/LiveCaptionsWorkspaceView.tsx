@@ -126,6 +126,7 @@ export function LiveCaptionsWorkspaceView({
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedFeed, setCopiedFeed] = useState(false);
+  const [exportedSrt, setExportedSrt] = useState(false);
   const [groqKeyDraft, setGroqKeyDraft] = useState('');
   const [deepgramKeyDraft, setDeepgramKeyDraft] = useState('');
   const [vocabDraft, setVocabDraft] = useState('');
@@ -327,12 +328,37 @@ export function LiveCaptionsWorkspaceView({
     }
   };
 
-  const handleExportSrt = () => {
+  const handleExportSrt = async () => {
     const srt = formatCaptionsToSrt(lines);
     if (!srt) {
       return;
     }
-    downloadTextFile(`mypartner-subtitles-${new Date().toISOString().slice(0, 10)}.srt`, srt);
+    const baseName = `mypartner-subtitles-${new Date().toISOString().slice(0, 10)}`;
+    try {
+      const res = await hostBridge.send('ai:exportDocument', {
+        format: 'srt',
+        title: baseName,
+        content: srt,
+      });
+      if (res.ok) {
+        if (!res.data?.cancelled) {
+          setExportedSrt(true);
+          setTimeout(() => setExportedSrt(false), 2000);
+        }
+        return;
+      }
+      if (typeof window !== 'undefined' && !window.chrome?.webview) {
+        downloadTextFile(`${baseName}.srt`, srt);
+        return;
+      }
+      setErrorBanner(res.errorMessage ?? 'Unable to export SRT subtitle file.');
+    } catch (err) {
+      if (typeof window !== 'undefined' && !window.chrome?.webview) {
+        downloadTextFile(`${baseName}.srt`, srt);
+        return;
+      }
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const handleSendFeedToDocument = () => {
@@ -492,7 +518,7 @@ export function LiveCaptionsWorkspaceView({
               {Math.round(snapshot.modelDownloadProgress * 100)}%
             </span>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+          <div className={`h-1.5 w-full rounded-full overflow-hidden ${isLight ? 'bg-black/10' : 'bg-white/10'}`}>
             <div
               className="h-full bg-sky-400 transition-all duration-150"
               style={{ width: `${Math.round(snapshot.modelDownloadProgress * 100)}%` }}
@@ -678,7 +704,7 @@ export function LiveCaptionsWorkspaceView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
         {/* Left: Configuration Studio */}
         <div className="studio-card rounded-2xl p-3.5 lg:col-span-7 space-y-3">
-          <div className="flex items-center gap-1 border-b border-white/10 pb-2">
+          <div className={`flex items-center gap-1 border-b pb-2 ${isLight ? 'border-black/10' : 'border-white/10'}`}>
             {(
               [
                 { id: 'engine', label: wt(language, 'ws.captions.tabEngine'), Icon: Sparkles },
@@ -963,7 +989,7 @@ export function LiveCaptionsWorkspaceView({
                 </div>
               </div>
 
-              <label className="flex items-center justify-between rounded-xl border border-white/10 px-3 py-2 cursor-pointer">
+              <label className={`flex items-center justify-between rounded-xl border px-3 py-2 cursor-pointer ${isLight ? 'border-black/10' : 'border-white/10'}`}>
                 <span className={`text-[11.5px] font-medium inline-flex items-center gap-1.5 ${cardText}`}>
                   <Languages className="h-3.5 w-3.5 text-sky-400" />
                   {wt(language, 'ws.captions.bilingualLabel')}
@@ -977,7 +1003,7 @@ export function LiveCaptionsWorkspaceView({
               </label>
 
               {/* Reveal Cadence: Per Sentence vs Per N Words */}
-              <div className="space-y-2 rounded-xl border border-white/10 p-2.5">
+              <div className={`space-y-2 rounded-xl border p-2.5 ${isLight ? 'border-black/10' : 'border-white/10'}`}>
                 <div className={`text-[11px] font-semibold ${cardText}`}>
                   {wt(language, 'ws.captions.displayModeLabel')}
                 </div>
@@ -988,7 +1014,9 @@ export function LiveCaptionsWorkspaceView({
                     onClick={() => updateStyle({ displayMode: 'sentence' })}
                     className={`cursor-pointer rounded-xl border px-2.5 py-2 text-left transition-colors ${
                       config.style.displayMode !== 'words'
-                        ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                        ? isLight
+                          ? 'border-sky-500 bg-sky-500/15 text-sky-900'
+                          : 'border-sky-400 bg-sky-500/20 text-sky-200'
                         : isLight
                           ? 'border-black/10 bg-white/60 text-zinc-800'
                           : 'border-white/10 bg-white/[0.04] text-zinc-300'
@@ -1003,7 +1031,9 @@ export function LiveCaptionsWorkspaceView({
                     onClick={() => updateStyle({ displayMode: 'words' })}
                     className={`cursor-pointer rounded-xl border px-2.5 py-2 text-left transition-colors ${
                       config.style.displayMode === 'words'
-                        ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                        ? isLight
+                          ? 'border-sky-500 bg-sky-500/15 text-sky-900'
+                          : 'border-sky-400 bg-sky-500/20 text-sky-200'
                         : isLight
                           ? 'border-black/10 bg-white/60 text-zinc-800'
                           : 'border-white/10 bg-white/[0.04] text-zinc-300'
@@ -1209,7 +1239,7 @@ export function LiveCaptionsWorkspaceView({
                     { key: 'translationColor', label: wt(language, 'ws.captions.translationColor'), value: config.style.translationColor },
                   ] as const
                 ).map((c) => (
-                  <div key={c.key} className="rounded-xl border border-white/10 p-2 space-y-1.5">
+                  <div key={c.key} className={`rounded-xl border p-2 space-y-1.5 ${isLight ? 'border-black/10' : 'border-white/10'}`}>
                     <div className={`text-[10.5px] font-medium ${cardText}`}>{c.label}</div>
                     <div className="flex items-center gap-1 flex-wrap">
                       {COLOR_PRESETS.map((hex) => (
@@ -1284,7 +1314,7 @@ export function LiveCaptionsWorkspaceView({
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <label className="flex items-center justify-between rounded-xl border border-white/10 px-2.5 py-1.5 cursor-pointer">
+                <label className={`flex items-center justify-between rounded-xl border px-2.5 py-1.5 cursor-pointer ${isLight ? 'border-black/10' : 'border-white/10'}`}>
                   <span className={`text-[11px] ${cardText}`}>{wt(language, 'ws.captions.showLangBadge')}</span>
                   <input
                     type="checkbox"
@@ -1293,7 +1323,7 @@ export function LiveCaptionsWorkspaceView({
                     className="accent-sky-500"
                   />
                 </label>
-                <label className="flex items-center justify-between rounded-xl border border-white/10 px-2.5 py-1.5 cursor-pointer">
+                <label className={`flex items-center justify-between rounded-xl border px-2.5 py-1.5 cursor-pointer ${isLight ? 'border-black/10' : 'border-white/10'}`}>
                   <span className={`text-[11px] ${cardText}`}>{wt(language, 'ws.captions.showTranslationOverlay')}</span>
                   <input
                     type="checkbox"
@@ -1328,15 +1358,17 @@ export function LiveCaptionsWorkspaceView({
               </button>
               <button
                 type="button"
+                data-testid="captions-export-srt-btn"
                 disabled={lines.length === 0}
-                onClick={handleExportSrt}
-                className={`cursor-pointer rounded-lg px-2 py-1 text-[10px] font-medium disabled:opacity-40 ${
+                onClick={() => void handleExportSrt()}
+                className={`cursor-pointer inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-medium disabled:opacity-40 ${
                   isLight
                     ? 'bg-sky-500/15 text-sky-700 hover:bg-sky-500/25'
                     : 'bg-sky-500/20 text-sky-300 hover:bg-sky-500/30'
                 }`}
               >
-                {wt(language, 'ws.captions.exportSrt')}
+                {exportedSrt && <Check className="h-3 w-3" />}
+                <span>{wt(language, 'ws.captions.exportSrt')}</span>
               </button>
               {onSendToDocument && (
                 <button

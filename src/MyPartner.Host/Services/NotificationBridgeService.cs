@@ -258,7 +258,15 @@ internal sealed class NotificationBridgeService : IDisposable
 
             while (!cancellationToken.IsCancellationRequested && !_disposed)
             {
-                bool signaled = await _refreshSignal.WaitAsync(_pollInterval, cancellationToken).ConfigureAwait(false);
+                bool bridgeEnabled;
+                lock (_stateLock)
+                {
+                    bridgeEnabled = _settings.NotificationsBridgeEnabled;
+                }
+
+                bool signaled = bridgeEnabled
+                    ? await _refreshSignal.WaitAsync(_pollInterval, cancellationToken).ConfigureAwait(false)
+                    : await WaitIndefinitelyAsync(cancellationToken).ConfigureAwait(false);
                 if (signaled)
                 {
                     while (_refreshSignal.Wait(0))
@@ -296,7 +304,12 @@ internal sealed class NotificationBridgeService : IDisposable
             }
 
             snapshot = _settings;
-            if (snapshot.NotificationsBridgeEnabled && !_accessRequested)
+            if (!snapshot.NotificationsBridgeEnabled)
+            {
+                return;
+            }
+
+            if (!_accessRequested)
             {
                 _accessRequested = true;
                 allowRequestAccess = true;
@@ -339,6 +352,12 @@ internal sealed class NotificationBridgeService : IDisposable
         {
             SignalRefresh();
         }
+    }
+
+    private async Task<bool> WaitIndefinitelyAsync(CancellationToken cancellationToken)
+    {
+        await _refreshSignal.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     private void SignalRefresh()

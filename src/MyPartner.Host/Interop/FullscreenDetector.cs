@@ -61,6 +61,10 @@ internal sealed class FullscreenDetector : IDisposable
     private readonly int _ownProcessId = Environment.ProcessId;
     private readonly HashSet<nint> _excludedHwnds = [];
     private DisplayMonitorInfo? _targetMonitor;
+    private nint _cachedHwnd;
+    private uint _cachedPid;
+    private string _cachedClassName = string.Empty;
+    private string _cachedProcessName = string.Empty;
     private bool _disposed;
 
     public FullscreenDetector()
@@ -206,7 +210,7 @@ internal sealed class FullscreenDetector : IDisposable
         return !hasCaption || hasVisibleTaskbarBand;
     }
 
-    private static ForegroundWindowSnapshot? CaptureForegroundSnapshot()
+    private ForegroundWindowSnapshot? CaptureForegroundSnapshot()
     {
         nint hwnd = Win32Interop.GetForegroundWindow();
         if (hwnd == 0 || !Win32Interop.IsWindow(hwnd))
@@ -220,8 +224,23 @@ internal sealed class FullscreenDetector : IDisposable
         }
 
         _ = Win32Interop.GetWindowThreadProcessId(hwnd, out uint pid);
-        string className = Win32Interop.GetWindowClassName(hwnd);
-        string processName = Win32Interop.GetProcessName(pid);
+        string className;
+        string processName;
+        if (hwnd == _cachedHwnd && pid == _cachedPid)
+        {
+            className = _cachedClassName;
+            processName = _cachedProcessName;
+        }
+        else
+        {
+            className = Win32Interop.GetWindowClassName(hwnd);
+            processName = Win32Interop.GetProcessName(pid);
+            _cachedHwnd = hwnd;
+            _cachedPid = pid;
+            _cachedClassName = className;
+            _cachedProcessName = processName;
+        }
+
         uint style = Win32Interop.GetWindowStyle(hwnd);
         bool visible = Win32Interop.IsWindowVisible(hwnd) && !Win32Interop.IsWindowCloaked(hwnd);
         bool minimized = Win32Interop.IsIconic(hwnd);

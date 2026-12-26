@@ -2,6 +2,22 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.6.3.0] - 2026-12-26
+### Fixed (Maintenance Audit)
+- **Live Captions `.srt` Export in WebView2 (`HostCommandDispatcher.cs`, `DocumentExportService.cs`, `types.ts`, `LiveCaptionsWorkspaceView.tsx`):**
+  - Routed `.srt` subtitle export through the native Windows `SaveFileDialog` (`ai:exportDocument` with `format: "srt"`, UTF-8 without BOM) instead of `<a download>`, which WebView2 blocks — keeping browser fallback only outside WebView2.
+- **MP Workspace Light-Mode Contrast (`LiveCaptionsWorkspaceView.tsx`, `NotebooksWorkspaceView.tsx`):**
+  - Converted remaining hardcoded `border-white/10`, `bg-white/10`, and dark-only sky selection states outside the dark OBS preview stage into theme-aware Light/Dark classes.
+
+### Improved (Performance & Power Efficiency)
+- **Soundscape `AudioContext` Auto-Suspend (`soundscapeEngine.ts`):**
+  - Automatically suspends the WebView2 `AudioContext` 220 ms after stopping/emptying all channels so the OS audio thread is released when silent while keeping fade-out transitions click-free.
+- **Zero Idle Wakeups & Lower IPC Overhead (`NotificationBridgeService.cs`, `MediaSessionService.cs`, `FullscreenDetector.cs`, `LiveTab.tsx`):**
+  - `NotificationBridgeService` now sleeps indefinitely with zero periodic WinRT polls while disabled and wakes immediately when re-enabled.
+  - `MediaSessionService` waits on a playback signal with zero wakeups while idle/paused/stopped and syncs live playback position every 3 s (instead of 1 s), cutting IPC traffic by ~67%.
+  - `FullscreenDetector` caches foreground window `className` and `processName` per `(hwnd, pid)` to avoid repeated `OpenProcess` / process-image queries every second.
+  - `LiveTab` paces its local progress timer at 1000 ms when lyrics are collapsed (200 ms when expanded) instead of re-rendering at 10 Hz continuously.
+
 ## [2.6.2.0] - 2026-12-22
 ### Fixed (HUD Contrast & Visibility)
 - **MP Workspace HUD Chrome Backing Floor (`studio.css`, `AiStudioApp.tsx`):**

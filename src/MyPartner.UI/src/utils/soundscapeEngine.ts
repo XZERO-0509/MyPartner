@@ -188,6 +188,27 @@ class FocusSoundscapeEngine {
   private noiseCache = new Map<NoiseFlavor, AudioBuffer>();
   private channels = new Map<SoundscapeId, ChannelRuntime>();
   private masterVolumePercent = 55;
+  private suspendTimer: number | null = null;
+
+  private cancelPendingSuspend(): void {
+    if (this.suspendTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.suspendTimer);
+      this.suspendTimer = null;
+    }
+  }
+
+  private scheduleSuspendIfIdle(): void {
+    if (this.channels.size > 0 || !this.ctx || typeof window === 'undefined') {
+      return;
+    }
+    this.cancelPendingSuspend();
+    this.suspendTimer = window.setTimeout(() => {
+      this.suspendTimer = null;
+      if (this.channels.size === 0 && this.ctx && this.ctx.state === 'running') {
+        void this.ctx.suspend().catch(() => {});
+      }
+    }, 220);
+  }
 
   private ensureAudioGraph(): { ctx: AudioContext; masterBus: GainNode } | null {
     if (typeof window === 'undefined') {
@@ -200,6 +221,7 @@ class FocusSoundscapeEngine {
       return null;
     }
 
+    this.cancelPendingSuspend();
     if (!this.ctx) {
       this.ctx = new Ctor();
     }
@@ -1013,6 +1035,10 @@ class FocusSoundscapeEngine {
         this.startChannel(id, chVol);
       }
     }
+
+    if (this.channels.size === 0) {
+      this.scheduleSuspendIfIdle();
+    }
   }
 
   public setChannelVolume(id: SoundscapeId, volumePercent: number): void {
@@ -1048,9 +1074,11 @@ class FocusSoundscapeEngine {
       this.teardownChannel(runtime);
     }
     this.channels.clear();
+    this.scheduleSuspendIfIdle();
   }
 
   public dispose(): void {
+    this.cancelPendingSuspend();
     for (const runtime of this.channels.values()) {
       this.teardownChannel(runtime, true);
     }

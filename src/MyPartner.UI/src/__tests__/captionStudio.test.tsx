@@ -265,6 +265,17 @@ describe('Live Captions Studio & SRT Export', () => {
       );
     });
 
+    fireEvent.click(screen.getByTestId('captions-export-srt-btn'));
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith(
+        'ai:exportDocument',
+        expect.objectContaining({
+          format: 'srt',
+          content: expect.stringContaining('-->'),
+        }),
+      );
+    });
+
     fireEvent.click(screen.getByText('To Documents'));
     expect(onSendToDoc).toHaveBeenCalledTimes(1);
     expect(subscribers.length).toBeGreaterThan(0);

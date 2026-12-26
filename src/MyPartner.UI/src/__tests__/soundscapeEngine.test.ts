@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ALL_SOUNDSCAPE_IDS,
   DEFAULT_CHANNEL_VOLUMES,
@@ -50,5 +50,70 @@ describe('soundscapeEngine DSP & polyphonic mixer', () => {
     ).not.toThrow();
     expect(() => soundscapeEngine.setChannelVolume('lofi', 85)).not.toThrow();
     expect(() => soundscapeEngine.stop()).not.toThrow();
+  });
+
+  it('suspends AudioContext shortly after stop() to release audio thread when idle', () => {
+    vi.useFakeTimers();
+    const suspendSpy = vi.fn().mockResolvedValue(undefined);
+    const originalAudioContext = (window as Window & { AudioContext?: unknown }).AudioContext;
+    const makeNode = () => ({
+      gain: {
+        value: 1,
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+        exponentialRampToValueAtTime: vi.fn(),
+        setTargetAtTime: vi.fn(),
+        cancelScheduledValues: vi.fn(),
+      },
+      frequency: { value: 440, setValueAtTime: vi.fn() },
+      Q: { value: 1 },
+      threshold: { value: -12 },
+      knee: { value: 18 },
+      ratio: { value: 4 },
+      attack: { value: 0.01 },
+      release: { value: 0.2 },
+      delayTime: { value: 0.2 },
+      type: 'lowpass',
+      buffer: null,
+      loop: false,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+    });
+    class MockAudioContext {
+      public state = 'running';
+      public sampleRate = 48000;
+      public currentTime = 0;
+      public destination = {};
+      public resume = vi.fn().mockResolvedValue(undefined);
+      public suspend = suspendSpy;
+      public close = vi.fn().mockResolvedValue(undefined);
+      public createGain = makeNode;
+      public createDynamicsCompressor = makeNode;
+      public createBiquadFilter = makeNode;
+      public createBufferSource = makeNode;
+      public createDelay = makeNode;
+      public createOscillator = makeNode;
+      public createBuffer = (_ch: number, len: number, sr: number) => ({
+        sampleRate: sr,
+        length: len,
+        copyToChannel: vi.fn(),
+      });
+    }
+    (window as Window & { AudioContext?: unknown }).AudioContext = MockAudioContext;
+
+    try {
+      soundscapeEngine.syncMix(['brown'], { ...DEFAULT_CHANNEL_VOLUMES }, 50);
+      soundscapeEngine.stop();
+      expect(suspendSpy).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(300);
+      expect(suspendSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      soundscapeEngine.dispose();
+      (window as Window & { AudioContext?: unknown }).AudioContext = originalAudioContext;
+      vi.useRealTimers();
+    }
   });
 });

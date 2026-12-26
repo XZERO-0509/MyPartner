@@ -1068,7 +1068,7 @@ export interface BridgeCommandPayloadMap {
   'ai:deleteSession': { sessionId: string };
   'ai:renameSession': { sessionId: string; title?: string; pinned?: boolean };
   'ai:exportDocument': {
-    format: 'pdf' | 'docx' | 'xlsx';
+    format: 'pdf' | 'docx' | 'xlsx' | 'srt';
     title: string;
     content: string;
     citations?: AiCitation[];

@@ -70,7 +70,7 @@ internal sealed class AppUpdateService : IAppUpdateService, IDisposable
             {
                 Timeout = TimeSpan.FromMinutes(10),
             };
-            _httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("MyPartner", "2.6.2"));
+            _httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("MyPartner", "2.6.3"));
             _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
             _ownsHttpClient = true;
         }
@@ -641,7 +641,7 @@ internal sealed class AppUpdateService : IAppUpdateService, IDisposable
         Version? asmVer = Assembly.GetEntryAssembly()?.GetName().Version;
         if (asmVer is null || asmVer.Major <= 0 && asmVer.Minor <= 0 && asmVer.Build <= 0)
         {
-            return "2.6.2";
+            return "2.6.3";
         }
 
         return $"{asmVer.Major}.{asmVer.Minor}.{Math.Max(0, asmVer.Build)}";

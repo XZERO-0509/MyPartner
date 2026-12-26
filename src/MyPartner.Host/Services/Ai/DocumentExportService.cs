@@ -36,7 +36,7 @@ internal sealed class DocumentExportService
     {
         ArgumentNullException.ThrowIfNull(request);
         string format = request.Format.ToLowerInvariant();
-        if (format is not ("pdf" or "docx" or "xlsx"))
+        if (format is not ("pdf" or "docx" or "xlsx" or "srt"))
         {
             throw new ArgumentException($"Unsupported export format '{request.Format}'.", nameof(request));
         }
@@ -67,6 +67,15 @@ internal sealed class DocumentExportService
                 await RenderHtmlToPdfViaLockedWebViewAsync(printHtml, outputPath, cancellationToken).ConfigureAwait(false);
                 break;
             }
+            case "srt":
+            {
+                await File.WriteAllTextAsync(
+                    outputPath,
+                    request.Content ?? string.Empty,
+                    new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+                    cancellationToken).ConfigureAwait(false);
+                break;
+            }
         }
 
         return new AiExportResult(Cancelled: false, Success: true, SavedPath: outputPath, Format: format);
@@ -79,6 +88,7 @@ internal sealed class DocumentExportService
         {
             "pdf" => ("PDF Document (*.pdf)|*.pdf", ".pdf"),
             "docx" => ("Word Document (*.docx)|*.docx", ".docx"),
+            "srt" => ("SubRip Subtitle (*.srt)|*.srt", ".srt"),
             _ => ("Excel Workbook (*.xlsx)|*.xlsx", ".xlsx"),
         };
 

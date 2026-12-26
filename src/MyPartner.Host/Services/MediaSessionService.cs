@@ -35,6 +35,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
     private readonly Action<string, object> _pushToIsland;
     private readonly LyricsService? _lyricsService;
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private readonly SemaphoreSlim _playbackSignal = new(0, 1);
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationToken _lifeToken;
     private readonly object _stateLock = new();
@@ -569,9 +570,34 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
 
     private async Task RunProgressLoopAsync(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-        while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+        while (!cancellationToken.IsCancellationRequested)
         {
+            bool activelyPlaying;
+            lock (_stateLock)
+            {
+                if (_disposed)
+                {
+                    break;
+                }
+
+                activelyPlaying = _moduleEnabled &&
+                                  string.Equals(_latestState.Status, "playing", StringComparison.Ordinal) &&
+                                  _latestState.DurationSec > 0;
+            }
+
+            if (!activelyPlaying)
+            {
+                // Zero periodic wakeups while idle, paused, stopped, or module disabled.
+                await _playbackSignal.WaitAsync(cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
+            if (!await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                break;
+            }
+
             MediaStatePayload? tickPayload = null;
             lock (_stateLock)
             {
@@ -597,6 +623,26 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
             {
                 SafePushMediaState(tickPayload);
             }
+        }
+    }
+
+    private void SignalPlaybackActive()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_playbackSignal.CurrentCount == 0)
+            {
+                _ = _playbackSignal.Release();
+            }
+        }
+        catch (Exception ex) when (ex is SemaphoreFullException or ObjectDisposedException)
+        {
+            // Ignore benign concurrent signal or shutdown races.
         }
     }
 
@@ -842,6 +888,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
                 SecondaryAccentColor: secondaryAccentColor ?? SynthesizeHarmoniousSecondaryHex(accentColor ?? DefaultAccentColor));
 
             bool shouldEmit;
+            bool shouldSignalPlayback;
             lock (_stateLock)
             {
                 _latestStartTime = timeline.StartTime;
@@ -854,6 +901,15 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
                 {
                     _latestState = nextPayload;
                 }
+
+                shouldSignalPlayback = _moduleEnabled &&
+                                       string.Equals(nextPayload.Status, "playing", StringComparison.Ordinal) &&
+                                       nextPayload.DurationSec > 0;
+            }
+
+            if (shouldSignalPlayback)
+            {
+                SignalPlaybackActive();
             }
 
             if (shouldEmit)
@@ -1097,6 +1153,7 @@ internal sealed class MediaSessionService : IMediaControlService, IDisposable
         {
             _disposeCts.Dispose();
             _refreshGate.Dispose();
+            _playbackSignal.Dispose();
         }
     }
 

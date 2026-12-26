@@ -1907,11 +1907,11 @@ public sealed class HostCommandDispatcher
             case "ai:exportDocument":
             {
                 if (!TryGetRequiredString(envelope.Payload, "format", out string format) ||
-                    (format is not ("pdf" or "docx" or "xlsx")) ||
+                    (format is not ("pdf" or "docx" or "xlsx" or "srt")) ||
                     !TryGetOptionalStringStrict(envelope.Payload, "title", out string? title) ||
                     !TryGetOptionalStringStrict(envelope.Payload, "content", out string? content))
                 {
-                    return InvalidPayload(envelope, "ai:exportDocument requires 'format' ('pdf'|'docx'|'xlsx') and string 'title'/'content'.");
+                    return InvalidPayload(envelope, "ai:exportDocument requires 'format' ('pdf'|'docx'|'xlsx'|'srt') and string 'title'/'content'.");
                 }
 
                 List<AiCitation> citations = [];

@@ -600,7 +600,7 @@ export function NotebooksWorkspaceView({
                   </div>
                 </div>
                 {notePreviewMode ? (
-                  <div className="flex-1 min-h-0 overflow-y-auto studio-scroll rounded-xl border border-white/10 p-3">
+                  <div className={`flex-1 min-h-0 overflow-y-auto studio-scroll rounded-xl border p-3 ${isLight ? 'border-black/10' : 'border-white/10'}`}>
                     <SafeMarkdownView surfaceTheme={surfaceTheme} content={noteContentDraft} />
                   </div>
                 ) : (
@@ -618,7 +618,7 @@ export function NotebooksWorkspaceView({
               </>
             ) : (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-white/10">
+                <div className={`flex flex-wrap items-center justify-between gap-2 pb-1 border-b ${isLight ? 'border-black/10' : 'border-white/10'}`}>
                   <div className="min-w-0">
                     <div className="text-xs font-semibold truncate">{selectedSource.title}</div>
                     <div className="text-[10.5px] opacity-65 truncate">
