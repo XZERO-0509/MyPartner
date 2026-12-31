@@ -619,9 +619,8 @@ public partial class App : WpfApplication
             userDataFolder: storagePaths.WebView2DataDir,
             options: webViewOptions);
 
-        _islandAuraWindow = new IslandAuraWindow();
         _islandWindow = new IslandWindow();
-        _islandAuraWindow.Show();
+        _islandAuraWindow = new IslandAuraWindow();
         _islandWindow.Show();
 
         if (_targetMonitor is not null)
@@ -630,6 +629,9 @@ public partial class App : WpfApplication
             _islandWindow.ApplyMonitorPlacement(_targetMonitor, _currentSettings.ScalePercent);
             _islandAuraWindow.SyncMonitorBounds(initialBounds, _islandWindow.WindowHandle, _targetMonitor.DpiScale);
         }
+
+        // Show aura strictly after anchor bounds and Island HWND are known so it never flashes at a random spot.
+        _islandAuraWindow.Show();
 
         _islandWindow.MonitorPlacementUpdated += (bounds, dpiScale) =>
             _islandAuraWindow?.SyncMonitorBounds(bounds, _islandWindow?.WindowHandle ?? 0, dpiScale);

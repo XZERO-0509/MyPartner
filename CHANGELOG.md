@@ -2,6 +2,13 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.6.6.0] - 2026-12-31
+### Fixed
+- **Aura Window Random Position Bug (`IslandAuraWindow.cs`, `Win32Interop.cs`, `App.xaml.cs`):**
+  - Replaced WPF `Hide()`/`Show()` and DPI-divided `Left`/`Top`/`Width`/`Height` writes (which drifted across multi-monitor/PerMonitorV2 setups and restored stale positions on re-show) with atomic Win32 `SetWindowPos` (`SWP_SHOWWINDOW` / `SWP_HIDEWINDOW` / `SWP_NOACTIVATE`) anchored strictly to `IslandWindow`'s live `GetWindowRect` physical bounds.
+  - Set `WindowStartupLocation = Manual` (`-32000, -32000`), ordered startup so `IslandWindow` is placed before `IslandAuraWindow.Show()`, and added per-frame drift self-correction (`HasBoundsDrift`).
+  - Added unit tests for `TryResolveAnchorBoundsPx` and `HasBoundsDrift` in `MediaSessionServiceTests.cs`.
+
 ## [2.6.5.0] - 2026-12-31
 ### Fixed (Critical — Windows Restart & Shutdown Hang)
 - **Eliminated `Microsoft.Win32.SystemEvents` Deadlock during `WM_ENDSESSION` (`App.xaml.cs`, `SystemStatusService.cs`, `ClipboardWatcherService.cs`):**

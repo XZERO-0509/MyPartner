@@ -48,6 +48,7 @@ internal sealed class IslandAuraWindow : Window
     private nint _islandHwnd;
     private Win32Interop.RECT _lastBoundsPx;
     private double _lastDpiScale = 1.0;
+    private bool _isWin32Shown;
 
     private HitRectDip? _primaryRect;
     private bool _isHidden;
@@ -94,6 +95,9 @@ internal sealed class IslandAuraWindow : Window
     public IslandAuraWindow()
     {
         Title = "MyPartner Island Aura";
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = -32000;
+        Top = -32000;
         Width = IslandWindowLayout.BaseCanvasWidthDip;
         Height = IslandWindowLayout.BaseCanvasHeightDip;
         WindowStyle = WindowStyle.None;
@@ -192,10 +196,8 @@ internal sealed class IslandAuraWindow : Window
             | Win32Interop.WS_EX_TOPMOST;
         Win32Interop.SetWindowExStyle(_hwnd, exStyle);
 
-        if (_lastBoundsPx.Width > 0 && _lastBoundsPx.Height > 0)
-        {
-            ApplyBoundsAndZOrder();
-        }
+        _isWin32Shown = true;
+        SyncPositionAndZOrder(desiredVisible: IsEffectivelyVisible());
     }
 
     protected override void OnClosed(EventArgs e)
@@ -208,13 +210,17 @@ internal sealed class IslandAuraWindow : Window
     public void SyncMonitorBounds(Win32Interop.RECT boundsPx, nint islandHwnd, double dpiScale = 1.0)
     {
         _lastBoundsPx = boundsPx;
-        _islandHwnd = islandHwnd;
+        if (islandHwnd != 0)
+        {
+            _islandHwnd = islandHwnd;
+        }
+
         if (double.IsFinite(dpiScale) && dpiScale > 0)
         {
             _lastDpiScale = dpiScale;
         }
 
-        ApplyBoundsAndZOrder();
+        SyncPositionAndZOrder();
     }
 
     public void EnsureBehindIsland(nint islandHwnd)
@@ -224,19 +230,7 @@ internal sealed class IslandAuraWindow : Window
             _islandHwnd = islandHwnd;
         }
 
-        if (_hwnd == 0 || _islandHwnd == 0)
-        {
-            return;
-        }
-
-        _ = Win32Interop.SetWindowPos(
-            _hwnd,
-            _islandHwnd,
-            0,
-            0,
-            0,
-            0,
-            Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOACTIVATE);
+        SyncPositionAndZOrder();
     }
 
     public void SetPointerHovered(bool hovered)
@@ -281,8 +275,13 @@ internal sealed class IslandAuraWindow : Window
 
         if (_primaryRect is { } activeRect)
         {
-            double w = Math.Max(Width, IslandWindowLayout.BaseCanvasWidthDip);
-            double h = Math.Max(Height, IslandWindowLayout.BaseCanvasHeightDip);
+            double safeScale = double.IsFinite(_lastDpiScale) && _lastDpiScale > 0 ? _lastDpiScale : 1.0;
+            double w = _lastBoundsPx.Width > 0
+                ? Math.Max(IslandWindowLayout.BaseCanvasWidthDip, _lastBoundsPx.Width / safeScale)
+                : Math.Max(Width, IslandWindowLayout.BaseCanvasWidthDip);
+            double h = _lastBoundsPx.Height > 0
+                ? Math.Max(IslandWindowLayout.BaseCanvasHeightDip, _lastBoundsPx.Height / safeScale)
+                : Math.Max(Height, IslandWindowLayout.BaseCanvasHeightDip);
             EnsureOuterClip(w, h, activeRect, _isNotch);
         }
         else
@@ -503,6 +502,33 @@ internal sealed class IslandAuraWindow : Window
         return ShouldRenderRgbHalo(_rgbHaloMode, _isIdle, _musicAppDetected, _isExpanded, IsIdleFaded);
     }
 
+    internal static bool TryResolveAnchorBoundsPx(
+        Win32Interop.RECT? liveIslandRectPx,
+        Win32Interop.RECT fallbackBoundsPx,
+        out Win32Interop.RECT resolved)
+    {
+        if (liveIslandRectPx is { } live && live.Width > 0 && live.Height > 0)
+        {
+            resolved = live;
+            return true;
+        }
+
+        if (fallbackBoundsPx.Width > 0 && fallbackBoundsPx.Height > 0)
+        {
+            resolved = fallbackBoundsPx;
+            return true;
+        }
+
+        resolved = default;
+        return false;
+    }
+
+    internal static bool HasBoundsDrift(Win32Interop.RECT currentPx, Win32Interop.RECT targetPx) =>
+        currentPx.Left != targetPx.Left ||
+        currentPx.Top != targetPx.Top ||
+        currentPx.Right != targetPx.Right ||
+        currentPx.Bottom != targetPx.Bottom;
+
     private void RefreshAnimationLoopState()
     {
         if (!IsEffectivelyVisible())
@@ -511,10 +537,10 @@ internal sealed class IslandAuraWindow : Window
             _rootCanvas.Opacity = 0;
             _ambientHalo.Opacity = 0;
             _silhouetteGlow.Opacity = 0;
-            if (_hwnd != 0 && IsVisible)
+            if (_hwnd != 0 && _isWin32Shown)
             {
-                // Release the DWM layered surface while aura is suppressed/hidden.
-                Hide();
+                // Hide purely via Win32 SWP_HIDEWINDOW so WPF never restores stale Left/Top on re-show.
+                SyncPositionAndZOrder(desiredVisible: false);
             }
 
             return;
@@ -528,10 +554,10 @@ internal sealed class IslandAuraWindow : Window
             _renderTimer.Interval = desiredInterval;
         }
 
-        if (_hwnd != 0 && !IsVisible)
+        if (_hwnd != 0)
         {
-            Show();
-            EnsureBehindIsland(_islandHwnd);
+            // Atomically lock position + size + Z-order behind IslandWindow before showing.
+            SyncPositionAndZOrder(desiredVisible: true);
         }
 
         _lastTickMs = Environment.TickCount64;
@@ -557,6 +583,14 @@ internal sealed class IslandAuraWindow : Window
         {
             _rootCanvas.Opacity = 0;
             return;
+        }
+
+        if (_isWin32Shown && _hwnd != 0 && _islandHwnd != 0 &&
+            Win32Interop.GetWindowRect(_hwnd, out Win32Interop.RECT auraRect) &&
+            Win32Interop.GetWindowRect(_islandHwnd, out Win32Interop.RECT islandRect) &&
+            HasBoundsDrift(auraRect, islandRect))
+        {
+            SyncPositionAndZOrder();
         }
 
         long nowMs = Environment.TickCount64;
@@ -705,28 +739,57 @@ internal sealed class IslandAuraWindow : Window
         brush.GradientStops[3].Color = c3;
     }
 
-    private void ApplyBoundsAndZOrder()
+    private void SyncPositionAndZOrder(bool? desiredVisible = null)
     {
-        if (_hwnd == 0 || _lastBoundsPx.Width <= 0 || _lastBoundsPx.Height <= 0)
+        if (_hwnd == 0)
         {
             return;
         }
 
-        double safeScale = double.IsFinite(_lastDpiScale) && _lastDpiScale > 0 ? _lastDpiScale : 1.0;
-        Left = _lastBoundsPx.Left / safeScale;
-        Top = _lastBoundsPx.Top / safeScale;
-        Width = _lastBoundsPx.Width / safeScale;
-        Height = _lastBoundsPx.Height / safeScale;
+        if (desiredVisible == false)
+        {
+            _ = Win32Interop.SetWindowPos(
+                _hwnd,
+                0,
+                0,
+                0,
+                0,
+                0,
+                Win32Interop.SWP_NOMOVE |
+                Win32Interop.SWP_NOSIZE |
+                Win32Interop.SWP_NOZORDER |
+                Win32Interop.SWP_NOACTIVATE |
+                Win32Interop.SWP_HIDEWINDOW);
+            _isWin32Shown = false;
+            return;
+        }
+
+        Win32Interop.RECT? liveRect = _islandHwnd != 0 && Win32Interop.GetWindowRect(_islandHwnd, out Win32Interop.RECT r)
+            ? r
+            : null;
+        if (!TryResolveAnchorBoundsPx(liveRect, _lastBoundsPx, out Win32Interop.RECT bounds))
+        {
+            return;
+        }
+
+        _lastBoundsPx = bounds;
+
+        uint flags = Win32Interop.SWP_NOACTIVATE;
+        if (desiredVisible == true)
+        {
+            flags |= Win32Interop.SWP_SHOWWINDOW;
+            _isWin32Shown = true;
+        }
 
         nint insertAfter = _islandHwnd != 0 ? _islandHwnd : Win32Interop.HWND_TOPMOST;
         _ = Win32Interop.SetWindowPos(
             _hwnd,
             insertAfter,
-            _lastBoundsPx.Left,
-            _lastBoundsPx.Top,
-            _lastBoundsPx.Width,
-            _lastBoundsPx.Height,
-            Win32Interop.SWP_NOACTIVATE);
+            bounds.Left,
+            bounds.Top,
+            bounds.Width,
+            bounds.Height,
+            flags);
     }
 
     private static WpfColor ParseHexColor(string? hex, WpfColor fallback)

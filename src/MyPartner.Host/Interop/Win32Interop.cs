@@ -47,6 +47,7 @@ internal static class Win32Interop
     internal const uint SWP_NOACTIVATE = 0x0010;
     internal const uint SWP_FRAMECHANGED = 0x0020;
     internal const uint SWP_SHOWWINDOW = 0x0040;
+    internal const uint SWP_HIDEWINDOW = 0x0080;
 
     internal const int WM_HOTKEY = 0x0312;
     internal const int WM_CLIPBOARDUPDATE = 0x031D;

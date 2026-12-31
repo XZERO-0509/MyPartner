@@ -340,6 +340,30 @@ public sealed class MediaSessionServiceTests
     }
 
     [Fact]
+    public void IslandAuraWindow_AnchorBoundsHelpers_PreferLiveIslandRectAndDetectDrift()
+    {
+        var live = new Win32Interop.RECT(690, 0, 1230, 520);
+        var stale = new Win32Interop.RECT(0, 0, 540, 520);
+        var empty = new Win32Interop.RECT(0, 0, 0, 0);
+
+        Assert.True(IslandAuraWindow.TryResolveAnchorBoundsPx(live, stale, out Win32Interop.RECT resolvedLive));
+        Assert.Equal(live, resolvedLive);
+
+        Assert.True(IslandAuraWindow.TryResolveAnchorBoundsPx(null, stale, out Win32Interop.RECT resolvedFallback));
+        Assert.Equal(stale, resolvedFallback);
+
+        Assert.True(IslandAuraWindow.TryResolveAnchorBoundsPx(empty, stale, out Win32Interop.RECT resolvedEmptyLive));
+        Assert.Equal(stale, resolvedEmptyLive);
+
+        Assert.False(IslandAuraWindow.TryResolveAnchorBoundsPx(null, empty, out _));
+
+        Assert.False(IslandAuraWindow.HasBoundsDrift(live, live));
+        Assert.True(IslandAuraWindow.HasBoundsDrift(stale, live));
+        Assert.True(IslandAuraWindow.HasBoundsDrift(new Win32Interop.RECT(691, 0, 1230, 520), live));
+        Assert.True(IslandAuraWindow.HasBoundsDrift(new Win32Interop.RECT(690, 0, 1230, 521), live));
+    }
+
+    [Fact]
     public void UpdateSettings_DisablingMediaModuleEmitsStoppedState()
     {
         List<(string Type, object Payload)> pushes = [];
