@@ -42,6 +42,9 @@ internal partial class IslandWindow : Window
     private bool _isFullscreenHidden;
     private bool _isDraggingOverFiles;
     private bool _shelfModuleEnabled = true;
+    private bool _fastShutdown;
+
+    internal void PrepareFastShutdown() => _fastShutdown = true;
 
     private bool _wasMouseButtonDown;
     private bool _pointerDownStartedInside;
@@ -365,7 +368,7 @@ internal partial class IslandWindow : Window
             _hwndSource = null;
         }
 
-        _bridgeHost?.Dispose();
+        _bridgeHost?.Dispose(_fastShutdown);
         _bridgeHost = null;
         base.OnClosed(e);
     }

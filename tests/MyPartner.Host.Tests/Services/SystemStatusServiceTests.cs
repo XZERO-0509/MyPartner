@@ -246,4 +246,40 @@ public sealed class SystemStatusServiceTests
         Assert.Equal("Sony WH-1000XM5", list[1].Name);
         Assert.Equal(85, list[1].BatteryPercent);
     }
+
+    [Fact]
+    public void FastShutdownAndImmediateUnhook_CompleteQuicklyAndIdempotently()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        var systemStatus = new SystemStatusService((_, _) => { });
+        systemStatus.UnhookKeyboardHookImmediate();
+        systemStatus.UnhookKeyboardHookImmediate();
+        systemStatus.Dispose(skipSystemEventsUnsubscribe: true, fastShutdown: true);
+        systemStatus.Dispose(skipSystemEventsUnsubscribe: true, fastShutdown: true);
+
+        var privacy = new PrivacyIndicatorService((_, _) => { });
+        privacy.Dispose(fastShutdown: true);
+        privacy.Dispose(fastShutdown: true);
+
+        var audioBrightness = new AudioBrightnessService((_, _) => { }, new NoOpBrightnessBackend(), enableAudioHardware: false);
+        audioBrightness.Dispose(fastShutdown: true);
+        audioBrightness.Dispose(fastShutdown: true);
+
+        sw.Stop();
+        Assert.True(sw.ElapsedMilliseconds < 200, $"Expected fast shutdown < 200ms, took {sw.ElapsedMilliseconds}ms.");
+    }
+
+    private sealed class NoOpBrightnessBackend : AudioBrightnessService.IBrightnessBackend
+    {
+        public bool TryReadBrightness(nint preferredMonitorHandle, out double normalizedBrightness)
+        {
+            normalizedBrightness = 0;
+            return false;
+        }
+
+        public bool TrySetBrightness(nint preferredMonitorHandle, double normalizedBrightness) => false;
+
+        public IDisposable? SubscribeExternalChanges(Action<double> onExternalBrightnessChanged) => null;
+    }
 }

@@ -76,6 +76,8 @@ public partial class App : WpfApplication
     private HostSettingsSnapshot _currentSettings = HostSettingsSnapshot.Default;
     private bool _isManuallyHidden;
     private bool _isSummonedOverFullscreen;
+    private volatile bool _isWindowsSessionEnding;
+    private int _exitCleanupRan;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -150,82 +152,64 @@ public partial class App : WpfApplication
         }
     }
 
-    protected override void OnExit(ExitEventArgs e)
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
-        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
-        _shutdownCts.Cancel();
+        // Never block Windows restart/shutdown/logoff and release global hooks immediately.
+        e.Cancel = false;
+        _isWindowsSessionEnding = true;
+        PrepareImmediateRelease();
+        base.OnSessionEnding(e);
+        Shutdown(0);
+    }
+
+    private void PrepareImmediateRelease()
+    {
+        try
+        {
+            _shutdownCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already disposed.
+        }
+
+        _systemStatusService?.UnhookKeyboardHookImmediate();
 
         _hotkeyManager?.Dispose();
         _hotkeyManager = null;
 
-        _mediaSessionService?.Dispose();
-        _mediaSessionService = null;
-
-        _audioBeatAnalyzerService?.Dispose();
-        _audioBeatAnalyzerService = null;
-
-        _musicAppDetectorService?.Dispose();
-        _musicAppDetectorService = null;
-
-        _lyricsService?.Dispose();
-        _lyricsService = null;
-
-        if (_audioBrightnessService is not null)
-        {
-            _audioBrightnessService.StateUpdated -= OnAudioBrightnessStateUpdated;
-            _audioBrightnessService.Dispose();
-            _audioBrightnessService = null;
-        }
-
-        _systemStatusService?.Dispose();
-        _systemStatusService = null;
-
-        _privacyIndicatorService?.Dispose();
-        _privacyIndicatorService = null;
-
-        _schedulerService?.Dispose();
-        _schedulerService = null;
-
-        _notificationBridgeService?.Dispose();
-        _notificationBridgeService = null;
-
-        _clipboardWatcherService?.Dispose();
-        _clipboardWatcherService = null;
-
-        _fullscreenDetector?.Dispose();
-        _fullscreenDetector = null;
-
         _trayIconManager?.Dispose();
         _trayIconManager = null;
 
-        _aiOrchestratorService?.Dispose();
-        _aiOrchestratorService = null;
+        _fullscreenDetector?.Dispose();
+        _fullscreenDetector = null;
+    }
 
-        _weatherService?.Dispose();
-        _weatherService = null;
+    protected override void OnExit(ExitEventArgs e)
+    {
+        if (Interlocked.Exchange(ref _exitCleanupRan, 1) != 0)
+        {
+            base.OnExit(e);
+            return;
+        }
 
-        _translatorService?.Dispose();
-        _translatorService = null;
-        _notebookHostService = null;
+        bool fast = _isWindowsSessionEnding;
+        PrepareImmediateRelease();
 
-        _liveCaptionService?.Dispose();
-        _liveCaptionService = null;
+        // Unsubscribing Microsoft.Win32.SystemEvents inside WM_ENDSESSION can deadlock Windows shutdown.
+        if (!fast)
+        {
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        }
 
-        _appUpdateService?.Dispose();
-        _appUpdateService = null;
+        if (fast)
+        {
+            _aiStudioWindow?.PrepareFastShutdown();
+            _settingsWindow?.PrepareFastShutdown();
+            _islandWindow?.PrepareFastShutdown();
+        }
 
-        _aiProviderRouter?.Dispose();
-        _aiProviderRouter = null;
-
-        _geminiAiProvider?.Dispose();
-        _geminiAiProvider = null;
-
-        _openAiCompatibleProvider?.Dispose();
-        _openAiCompatibleProvider = null;
-
-        _ollamaLocalProvider?.Dispose();
-        _ollamaLocalProvider = null;
-
+        // Close all top-level HWNDs early so Windows sees every window dismissed promptly.
         _aiStudioWindow?.Close();
         _aiStudioWindow = null;
 
@@ -238,12 +222,132 @@ public partial class App : WpfApplication
         _islandAuraWindow?.Close();
         _islandAuraWindow = null;
 
-        bool drained = _coordinator?.Drain(TimeSpan.FromMilliseconds(1500)) ?? true;
+        // Grab and clear service references on the UI thread before disposing.
+        AudioBrightnessService? audioBrightness = _audioBrightnessService;
+        _audioBrightnessService = null;
+        if (audioBrightness is not null)
+        {
+            audioBrightness.StateUpdated -= OnAudioBrightnessStateUpdated;
+        }
 
-        _dbConnection?.Dispose();
-        _dbConnection = null;
+        SystemStatusService? systemStatus = _systemStatusService;
+        _systemStatusService = null;
 
-        if (drained)
+        ClipboardWatcherService? clipboardWatcher = _clipboardWatcherService;
+        _clipboardWatcherService = null;
+
+        PrivacyIndicatorService? privacyIndicator = _privacyIndicatorService;
+        _privacyIndicatorService = null;
+
+        IDisposable?[] backgroundDisposables =
+        [
+            _mediaSessionService,
+            _audioBeatAnalyzerService,
+            _musicAppDetectorService,
+            _lyricsService,
+            _schedulerService,
+            _notificationBridgeService,
+            _aiOrchestratorService,
+            _weatherService,
+            _translatorService,
+            _liveCaptionService,
+            _appUpdateService,
+            _aiProviderRouter,
+            _geminiAiProvider,
+            _openAiCompatibleProvider,
+            _ollamaLocalProvider,
+        ];
+        _mediaSessionService = null;
+        _audioBeatAnalyzerService = null;
+        _musicAppDetectorService = null;
+        _lyricsService = null;
+        _schedulerService = null;
+        _notificationBridgeService = null;
+        _aiOrchestratorService = null;
+        _weatherService = null;
+        _translatorService = null;
+        _liveCaptionService = null;
+        _appUpdateService = null;
+        _aiProviderRouter = null;
+        _geminiAiProvider = null;
+        _openAiCompatibleProvider = null;
+        _ollamaLocalProvider = null;
+        _notebookHostService = null;
+
+        static void SafeDispose(IDisposable? item)
+        {
+            if (item is null)
+            {
+                return;
+            }
+
+            try
+            {
+                item.Dispose();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Shutdown dispose error ({item.GetType().Name}): {ex.Message}");
+            }
+        }
+
+        if (fast)
+        {
+            // During Windows restart/shutdown, release system hooks & HWNDs cleanly without blocking UI thread.
+            systemStatus?.Dispose(skipSystemEventsUnsubscribe: true, fastShutdown: true);
+            clipboardWatcher?.Dispose(skipSystemEventsUnsubscribe: true, fastShutdown: true);
+            audioBrightness?.Dispose(fastShutdown: true);
+            privacyIndicator?.Dispose(fastShutdown: true);
+
+            _ = Task.Run(() =>
+            {
+                foreach (IDisposable? svc in backgroundDisposables)
+                {
+                    SafeDispose(svc);
+                }
+            });
+        }
+        else
+        {
+            clipboardWatcher?.Dispose(skipSystemEventsUnsubscribe: false, fastShutdown: false);
+            Task[] parallelTasks = new Task[backgroundDisposables.Length + 3];
+            parallelTasks[0] = Task.Run(() => systemStatus?.Dispose(skipSystemEventsUnsubscribe: false, fastShutdown: false));
+            parallelTasks[1] = Task.Run(() => audioBrightness?.Dispose(fastShutdown: false));
+            parallelTasks[2] = Task.Run(() => privacyIndicator?.Dispose(fastShutdown: false));
+            for (int i = 0; i < backgroundDisposables.Length; i++)
+            {
+                IDisposable? svc = backgroundDisposables[i];
+                parallelTasks[i + 3] = Task.Run(() => SafeDispose(svc));
+            }
+
+            try
+            {
+                _ = Task.WhenAll(parallelTasks).Wait(TimeSpan.FromMilliseconds(600));
+            }
+            catch (Exception ex) when (ex is AggregateException or OperationCanceledException)
+            {
+                // Bounded shutdown wait elapsed; continue cleanly.
+            }
+        }
+
+        bool drained = fast || (_coordinator?.Drain(TimeSpan.FromMilliseconds(500)) ?? true);
+
+        if (_dbConnection is not null)
+        {
+            try
+            {
+                SqliteConnection.ClearPool(_dbConnection);
+            }
+            catch
+            {
+                // Best-effort SQLite pool flush.
+            }
+
+            _dbConnection.Dispose();
+            _dbConnection = null;
+        }
+
+        if (!fast && drained)
         {
             _dbGate.Dispose();
             _shutdownCts.Dispose();

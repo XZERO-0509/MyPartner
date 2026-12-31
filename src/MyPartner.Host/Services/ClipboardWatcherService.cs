@@ -844,7 +844,9 @@ internal sealed class ClipboardWatcherService : IDisposable
         }
     }
 
-    public void Dispose()
+    public void Dispose() => Dispose(skipSystemEventsUnsubscribe: false, fastShutdown: false);
+
+    public void Dispose(bool skipSystemEventsUnsubscribe, bool fastShutdown = false)
     {
         HwndSource? hwndSource;
         bool unsubSession;
@@ -865,7 +867,8 @@ internal sealed class ClipboardWatcherService : IDisposable
 
         _disposeCts.Cancel();
 
-        if (unsubSession)
+        // Unsubscribing Microsoft.Win32.SystemEvents inside WM_ENDSESSION can deadlock Windows shutdown.
+        if (unsubSession && !skipSystemEventsUnsubscribe)
         {
             SystemEvents.SessionSwitch -= OnSessionSwitch;
         }
@@ -900,11 +903,14 @@ internal sealed class ClipboardWatcherService : IDisposable
             }
         }
 
-        bool drained = SpinWait.SpinUntil(() => Volatile.Read(ref _inFlightCaptures) == 0, TimeSpan.FromMilliseconds(500));
-        if (drained)
+        if (!fastShutdown)
         {
-            _disposeCts.Dispose();
-            _captureGate.Dispose();
+            bool drained = SpinWait.SpinUntil(() => Volatile.Read(ref _inFlightCaptures) == 0, TimeSpan.FromMilliseconds(500));
+            if (drained)
+            {
+                _disposeCts.Dispose();
+                _captureGate.Dispose();
+            }
         }
     }
 }

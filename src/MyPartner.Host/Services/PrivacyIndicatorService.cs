@@ -481,7 +481,9 @@ internal sealed class PrivacyIndicatorService : IDisposable
         }
     }
 
-    public void Dispose()
+    public void Dispose() => Dispose(fastShutdown: false);
+
+    public void Dispose(bool fastShutdown)
     {
         lock (_stateLock)
         {
@@ -494,8 +496,14 @@ internal sealed class PrivacyIndicatorService : IDisposable
         }
 
         _stopEvent.Set();
-        _ = _watcherThread?.Join(TimeSpan.FromMilliseconds(1500));
-        _stopEvent.Dispose();
+        if (!fastShutdown)
+        {
+            bool joined = _watcherThread?.Join(TimeSpan.FromMilliseconds(300)) ?? true;
+            if (joined)
+            {
+                _stopEvent.Dispose();
+            }
+        }
     }
 
     private sealed class RegistryWatchEntry(RegistryKey key, AutoResetEvent waitEvent) : IDisposable

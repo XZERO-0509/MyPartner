@@ -595,7 +595,9 @@ internal sealed class WebViewBridgeHost : IDisposable
         }
     }
 
-    public void Dispose()
+    public void Dispose() => Dispose(fastShutdown: false);
+
+    public void Dispose(bool fastShutdown)
     {
         if (_disposed)
         {
@@ -619,10 +621,13 @@ internal sealed class WebViewBridgeHost : IDisposable
             _core = null;
         }
 
-        bool drained = WaitForInFlightDrain(TimeSpan.FromMilliseconds(1500));
-        if (drained)
+        if (!fastShutdown)
         {
-            _disposeCts.Dispose();
+            bool drained = WaitForInFlightDrain(TimeSpan.FromMilliseconds(1500));
+            if (drained)
+            {
+                _disposeCts.Dispose();
+            }
         }
 
         (_webView as IDisposable)?.Dispose();

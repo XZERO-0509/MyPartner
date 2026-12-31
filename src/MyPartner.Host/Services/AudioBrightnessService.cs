@@ -828,7 +828,9 @@ internal sealed class AudioBrightnessService :
         }
     }
 
-    public void Dispose()
+    public void Dispose() => Dispose(fastShutdown: false);
+
+    public void Dispose(bool fastShutdown)
     {
         CoreAudioEndpointClient? client;
         IDisposable? brightnessWatch;
@@ -859,7 +861,19 @@ internal sealed class AudioBrightnessService :
             client.Dispose();
         }
 
-        brightnessWatch?.Dispose();
+        if (fastShutdown && brightnessWatch is WmiBrightnessInterop.WmiBrightnessEventSubscription wmiSub)
+        {
+            wmiSub.CancelWithoutJoin();
+        }
+        else
+        {
+            brightnessWatch?.Dispose();
+        }
+
+        if (fastShutdown)
+        {
+            return;
+        }
 
         bool probeCompleted = true;
         try
@@ -1199,7 +1213,7 @@ internal sealed class AudioBrightnessService :
             public WmiBrightnessEventSubscription(
                 Action<double> onChanged,
                 Action<CancellationToken, Action<double>>? loopOverride = null,
-                int joinTimeoutMs = 1500)
+                int joinTimeoutMs = 350)
             {
                 _onChanged = onChanged ?? throw new ArgumentNullException(nameof(onChanged));
                 _loopOverride = loopOverride;
@@ -1254,7 +1268,7 @@ internal sealed class AudioBrightnessService :
             private void RunNativeWmiLoop()
             {
                 var query = new EventQuery("SELECT * FROM WmiMonitorBrightnessEvent");
-                var options = new EventWatcherOptions(null, TimeSpan.FromSeconds(1), 1);
+                var options = new EventWatcherOptions(null, TimeSpan.FromMilliseconds(250), 1);
                 using var watcher = new ManagementEventWatcher(new ManagementScope(WmiNamespace), query, options);
 
                 while (!_token.IsCancellationRequested)
@@ -1274,6 +1288,16 @@ internal sealed class AudioBrightnessService :
                         // Periodic wakeup to inspect _token cleanly.
                     }
                 }
+            }
+
+            public void CancelWithoutJoin()
+            {
+                if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                {
+                    return;
+                }
+
+                _cts.Cancel();
             }
 
             public void Dispose()

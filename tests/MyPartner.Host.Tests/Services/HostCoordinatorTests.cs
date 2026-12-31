@@ -656,6 +656,64 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
     }
 
     [Fact]
+    public void WebViewBridgeAndClipboardFastShutdown_CompleteWithoutBlockingOnInFlightTasks()
+    {
+        var clipboard = new ClipboardWatcherService(_shelfRepo, Path.Combine(_tempDir, "clip-fast"), (_, _) => { });
+        var clipSw = System.Diagnostics.Stopwatch.StartNew();
+        clipboard.Dispose(skipSystemEventsUnsubscribe: true, fastShutdown: true);
+        clipSw.Stop();
+        Assert.True(clipSw.ElapsedMilliseconds < 200, $"Expected Clipboard fast shutdown < 200ms, took {clipSw.ElapsedMilliseconds}ms.");
+
+        var enteredMsg = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var neverCompletes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        long disposeElapsedMs = -1;
+        Exception? staException = null;
+        using var staDone = new ManualResetEventSlim(false);
+        var staThread = new Thread(() =>
+        {
+            try
+            {
+                using var wv = new WpfWebView2();
+                var bridgeHost = new WebViewBridgeHost(
+                    wv,
+                    _tempDir,
+                    "island.html",
+                    transparentBackground: true,
+                    handleWebMessageAsync: async (_, _) =>
+                    {
+                        enteredMsg.TrySetResult();
+                        await neverCompletes.Task.ConfigureAwait(false);
+                        return BridgeResponse.Success("1", "data:crud");
+                    });
+
+                _ = bridgeHost.TrackAndHandleWebMessageAsync("""{"id":"1","type":"data:crud","payload":{}}""");
+                Assert.True(enteredMsg.Task.Wait(TimeSpan.FromSeconds(10)));
+
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                bridgeHost.Dispose(fastShutdown: true);
+                sw.Stop();
+                disposeElapsedMs = sw.ElapsedMilliseconds;
+            }
+            catch (Exception ex)
+            {
+                staException = ex;
+            }
+            finally
+            {
+                neverCompletes.TrySetResult();
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+                staDone.Set();
+            }
+        });
+        staThread.SetApartmentState(ApartmentState.STA);
+        staThread.IsBackground = true;
+        staThread.Start();
+        Assert.True(staDone.Wait(TimeSpan.FromSeconds(30)));
+        Assert.Null(staException);
+        Assert.InRange(disposeElapsedMs, 0, 250);
+    }
+
+    [Fact]
     public async Task BuildSettingsBootstrapPayloadAsync_OmitsClipboardAndShelfData()
     {
         await _shelfRepo.AddClipboardTextAsync("secret-clipboard-token");

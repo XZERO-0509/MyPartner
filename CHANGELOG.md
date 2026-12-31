@@ -2,6 +2,17 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [2.6.5.0] - 2026-12-31
+### Fixed (Critical — Windows Restart & Shutdown Hang)
+- **Eliminated `Microsoft.Win32.SystemEvents` Deadlock during `WM_ENDSESSION` (`App.xaml.cs`, `SystemStatusService.cs`, `ClipboardWatcherService.cs`):**
+  - Overrode `Application.OnSessionEnding` (setting `e.Cancel = false`) and added a dedicated fast OS-shutdown path so MyPartner never blocks Windows restart/shutdown/logoff under `ShutdownMode="OnExplicitShutdown"`.
+  - Skipped synchronous `SystemEvents` unsubscription (`DisplaySettingsChanged`, `PowerModeChanged`, `SessionSwitch`) during `WM_ENDSESSION` to eliminate the classic .NET/WPF hidden-window lock deadlock.
+- **Immediate Hook Release & Non-Blocking Parallel Teardown (`App.xaml.cs`, `SystemStatusService.cs`, `AudioBrightnessService.cs`, `PrivacyIndicatorService.cs`, `WebViewBridgeHost.cs`, `IslandWindow.xaml.cs`, `SettingsWindow.xaml.cs`, `AiStudioWindow.xaml.cs`):**
+  - Added `UnhookKeyboardHookImmediate()` to release the global `WH_KEYBOARD_LL` hook in `< 1 ms` on session ending or exit.
+  - Added `Dispose(fastShutdown: true)` / `PrepareFastShutdown()` paths to skip multi-second WMI, watcher, and WebView2 drain waits during OS shutdown, and reduced normal Tray-Quit teardown from ~12–18 s sequential waits to a single bounded 600 ms parallel wait.
+  - Lowered `WmiBrightnessEventSubscription` polling timeout from `1000 ms` to `250 ms` (default join `350 ms`).
+  - Flushed SQLite connection pool (`SqliteConnection.ClearPool`) before closing `_dbConnection` and guarded `OnExit` for idempotency.
+
 ## [2.6.4.0] - 2026-12-26
 ### Fixed
 - **Expanded Dynamic Island Corner Clipping (`IslandShell.tsx`):**

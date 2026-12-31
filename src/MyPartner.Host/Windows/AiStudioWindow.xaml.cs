@@ -132,9 +132,13 @@ internal partial class AiStudioWindow : Window
         _bridgeHost?.SetLowMemoryMode(WindowState == WindowState.Minimized);
     }
 
+    private bool _fastShutdown;
+
+    public void PrepareFastShutdown() => _fastShutdown = true;
+
     protected override void OnClosed(EventArgs e)
     {
-        _bridgeHost?.Dispose();
+        _bridgeHost?.Dispose(_fastShutdown);
         _bridgeHost = null;
         base.OnClosed(e);
     }

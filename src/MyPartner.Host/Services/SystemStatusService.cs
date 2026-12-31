@@ -1360,11 +1360,21 @@ internal sealed class SystemStatusService : IDisposable
         }
     }
 
-    public void Dispose()
+    public void UnhookKeyboardHookImmediate()
+    {
+        nint hook = Interlocked.Exchange(ref _keyboardHookHandle, 0);
+        if (hook != 0)
+        {
+            _ = Win32Interop.UnhookWindowsHookEx(hook);
+        }
+    }
+
+    public void Dispose() => Dispose(skipSystemEventsUnsubscribe: false, fastShutdown: false);
+
+    public void Dispose(bool skipSystemEventsUnsubscribe, bool fastShutdown = false)
     {
         CoreAudioEndpointClient? captureClient;
         DeviceWatcher? watcher;
-        nint hook;
         bool unhookPowerEvents;
 
         lock (_stateLock)
@@ -1379,22 +1389,19 @@ internal sealed class SystemStatusService : IDisposable
             _captureAudioClient = null;
             watcher = _bluetoothWatcher;
             _bluetoothWatcher = null;
-            hook = Interlocked.Exchange(ref _keyboardHookHandle, 0);
             unhookPowerEvents = _powerEventsSubscribed;
             _powerEventsSubscribed = false;
         }
 
-        if (unhookPowerEvents)
+        UnhookKeyboardHookImmediate();
+
+        // Unsubscribing Microsoft.Win32.SystemEvents inside WM_ENDSESSION can deadlock Windows shutdown.
+        if (unhookPowerEvents && !skipSystemEventsUnsubscribe)
         {
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         }
 
         _disposeCts.Cancel();
-
-        if (hook != 0)
-        {
-            _ = Win32Interop.UnhookWindowsHookEx(hook);
-        }
 
         if (watcher is not null)
         {
@@ -1408,7 +1415,7 @@ internal sealed class SystemStatusService : IDisposable
             captureClient.Dispose();
         }
 
-        if (WaitTaskSafely(_pulseLoopTask))
+        if (!fastShutdown && WaitTaskSafely(_pulseLoopTask))
         {
             _pulseWakeup.Dispose();
             _disposeCts.Dispose();

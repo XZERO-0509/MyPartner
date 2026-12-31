@@ -42,6 +42,10 @@ internal partial class SettingsWindow : Window
         await _bridgeHost.InitializeAsync(environment);
     }
 
+    private bool _fastShutdown;
+
+    public void PrepareFastShutdown() => _fastShutdown = true;
+
     public void PostPushMessage(string type, object payload) =>
         _bridgeHost?.PostPushMessage(type, payload);
 
@@ -61,7 +65,7 @@ internal partial class SettingsWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
-        _bridgeHost?.Dispose();
+        _bridgeHost?.Dispose(_fastShutdown);
         _bridgeHost = null;
         base.OnClosed(e);
     }
