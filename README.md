@@ -45,6 +45,13 @@ Built with **.NET 9 (WPF + Win32 + WebView2)** and **React + TypeScript + Tailwi
   - Automatically checks GitHub Releases for updates with **SHA-256 checksum verification** (fail-closed) and HTTPS GitHub host allowlisting.
   - Offers an in-app **Update Now** / **Ask Me Later** banner plus a **Software Updates** toggle in Settings (`Ask me first` vs `Auto-Update`).
   - Dual-mode **Start with Windows** works in both standalone `.exe` installs (Registry `HKCU\...\Run`) and packaged MSIX installs (`StartupTask`).
+- **v3.0.0 Paket All-Rounder (Lightweight Native WPF & Local LAN Security)**
+  - **Per-App Volume Mixer:** Native Windows Core Audio (`IAudioSessionManager2`) per-app sliders & mute toggles inside the System tab.
+  - **Native WPF Desktop Widgets Layer:** Zero-WebView2 frosted-glass desktop widgets (`CornerRadius=22`) — **Greeting + Digital & Live Vector Analog Clock**, **Rounded-Square Art + Waveform Music**, and **Weather & Pill-Rounded System Monitor** — pinned at `HWND_BOTTOM`, click-through when locked, draggable in Edit Mode, auto-paused in fullscreen (**0 MB RAM when disabled**).
+  - **Full-Screen Kinetic Lyrics Stage (Drapeo Edition):** On-demand native WPF `60–144 fps` VSync lyrics stage with alternating *Hero Monument* & *Stacked Tower* poster layouts, dual parallax ghost watermarks, **4 Looks × 4 Animations**, hotkeys **`L` / `A`**, Settings → Appearance customization, and an interactive **40-bar waveform scrubber pill** (**0 MB RAM when closed**; hides Island & Widgets while open).
+  - **Drapeo Dynamic Island Media & Glass Polish:** Now Playing card upgraded with a **36-bar interactive vertical audio waveform scrubber**, obsidian liquid-glass rim sheen (zero CSS `backdrop-filter`), and smoother spring transitions.
+  - **Send to Phone (Offline QR Local Wi-Fi Drop):** Zero-cloud ephemeral RFC1918 `TcpListener` server with offline ISO/IEC 18004 QR SVG, 256-bit constant-time tokens, symlink rejection, strict security headers, 5-minute TTL, and max-3-download auto-stop.
+  - **1-Click Looks Presets & Clipboard Filters:** 5 coordinated visual presets (*Minimal Glass*, *Midnight Cyber*, *Cozy Lo-Fi*, *Pixel Retro*, *Clean Light*), `All / Text / Links / Images` clipboard filter tabs, and `5 / 10 / 25 / 45 min` quick timers.
 - **Security & Privacy**
   - Zero telemetry, zero cloud account required.
   - Sensitive notes, clipboard payloads, and notebook notes are encrypted at rest with **Windows DPAPI** (`DataProtectionScope.CurrentUser`).

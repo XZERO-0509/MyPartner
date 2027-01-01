@@ -29,9 +29,9 @@ export interface SpringTransitionConfig {
 }
 
 const SPRING_PRESETS: Record<AnimationFeel, SpringTransitionConfig> = {
-  snappy: { type: 'spring', stiffness: 520, damping: 34, mass: 0.75 },
-  balanced: { type: 'spring', stiffness: 380, damping: 28, mass: 0.9 },
-  soft: { type: 'spring', stiffness: 260, damping: 24, mass: 1.05 },
+  snappy: { type: 'spring', stiffness: 560, damping: 36, mass: 0.72 },
+  balanced: { type: 'spring', stiffness: 420, damping: 32, mass: 0.82 },
+  soft: { type: 'spring', stiffness: 280, damping: 26, mass: 0.98 },
 };
 
 /**

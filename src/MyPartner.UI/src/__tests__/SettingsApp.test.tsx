@@ -629,11 +629,11 @@ describe('SettingsApp & 5 Settings Sections', () => {
       value: 'id',
     });
     expect(screen.getByRole('button', { name: /perilaku & layar/i })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: /tampilan/i })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: /tampilan/i })).toBeTruthy();
 
     fireEvent.change(langSelect, { target: { value: 'ja' } });
     expect(screen.getByRole('button', { name: /動作とモニター/i })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: /外観/i })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: /外観/i })).toBeTruthy();
 
     fireEvent.change(langSelect, { target: { value: 'vi' } });
     expect(sendSpy).toHaveBeenCalledWith('data:crud', {
@@ -643,7 +643,7 @@ describe('SettingsApp & 5 Settings Sections', () => {
       value: 'vi',
     });
     expect(screen.getByRole('button', { name: /Hành vi & Màn hình/i })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: /Giao diện/i })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: /Giao diện/i })).toBeTruthy();
 
     // Navigate all remaining settings tabs in Vietnamese mode to confirm full translation coverage
     fireEvent.click(screen.getByRole('button', { name: /Hành vi & Màn hình/i }));

@@ -35,8 +35,11 @@ internal static class Win32Interop
     internal const int RGN_DIFF = 4;
 
     internal static readonly nint HWND_TOPMOST = new(-1);
+    internal static readonly nint HWND_BOTTOM = new(1);
     internal static readonly nint HWND_MESSAGE = new(-3);
     internal static readonly nint HWND_BROADCAST = new(0xFFFF);
+
+    internal const int WM_WINDOWPOSCHANGING = 0x0046;
 
     internal const uint WM_SETTINGCHANGE = 0x001A;
     internal const uint SMTO_ABORTIFHUNG = 0x0002;
@@ -194,6 +197,18 @@ internal static class Win32Interop
     {
         public int Width => Right - Left;
         public int Height => Bottom - Top;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct WINDOWPOS
+    {
+        public nint hwnd;
+        public nint hwndInsertAfter;
+        public int x;
+        public int y;
+        public int cx;
+        public int cy;
+        public uint flags;
     }
 
     [StructLayout(LayoutKind.Sequential)]

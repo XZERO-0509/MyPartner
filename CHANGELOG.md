@@ -2,6 +2,29 @@
 
 All notable changes, fixes, and releases for **MyPartner** are recorded in this file.
 
+## [3.0.0.0] - 2027-01-01
+### Added (Paket All-Rounder)
+- **Per-App Volume Mixer (`CoreAudioInterop.cs`, `AudioBrightnessService.cs`, `SystemTab.tsx`):**
+  - Native Windows Core Audio (`IAudioSessionManager2` / `ISimpleAudioVolume`) per-app volume sliders, active stream indicators, brand accent colors, and mute toggles directly in the Dynamic Island System tab.
+- **Native WPF Desktop Widgets Layer (`DesktopWidgetsWindow.cs`, `AppearanceSection.tsx`, `App.xaml.cs`):**
+  - Pure native WPF frosted-glass cards (`CornerRadius=22`, diagonal glass sheen, zero WebView2 overhead; 0 MB RAM when disabled) anchored strictly behind desktop windows at `HWND_BOTTOM` with `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` click-through when locked and drag-to-reposition Edit Mode when unlocked.
+  - Includes **Greeting + Digital Clock & Live Vector Analog Clock Dial**, **Rounded-Square Art & Waveform Music Widget**, and **Compact Weather & Pill-Rounded System Monitor** (`CPU / RAM / BAT`). Automatically pauses during fullscreen games/videos.
+- **On-Demand Full-Screen Kinetic Lyrics Stage (`KineticLyricsWindow.cs`, `KineticPosterComposer.cs`, `LiveTab.tsx`, `AppearanceSection.tsx`, `App.xaml.cs`):**
+  - Pure native WPF full-screen lyrics engine driven by `CompositionTarget.Rendering` VSync (`60–144 fps`, frame-rate-independent exponential damping; 0 MB RAM when closed), automatically hiding the Dynamic Island, Aura, and Desktop Widgets while open.
+  - Features Drapeo-inspired alternating **Hero Monument** & **Stacked Tower** poster compositions, dual parallax ghost watermark transitions, **4 selectable Looks** (`Kinetic Poster`, `Apple Sing`, `Minimal Studio`, `Vinyl Ambient`) × **4 Animations** (`Kinetic Pop`, `Word Glow`, `Typewriter`, `Cinematic Fade`), top-bar quick-switch pills + hotkeys (`L` / `A`, `Esc`, `Space`, `Left`/`Right`), **Settings → Appearance → Full-Screen Lyrics Stage** controls, and a sleek bottom **40-bar interactive vertical audio waveform scrubber pill**.
+- **Drapeo Dynamic Island Media & Glass Polish (`AudioWaveformScrubber.tsx`, `LiveTab.tsx`, `island.css`, `IslandShell.tsx`, `ExpandedCard.tsx`):**
+  - Upgraded the Now Playing card with a `74×74` rounded-square cover art, **36-bar interactive vertical audio waveform scrubber** (click & drag seeking + keyboard-accessible range input), and sleek monochrome transport controls.
+  - Refined `.island-surface` obsidian liquid-glass rim sheen (zero CSS `backdrop-filter`) and tuned Framer Motion spring presets & tab transitions.
+- **Send to Phone (Offline QR Local Wi-Fi Drop) (`LanDropSecurity.cs`, `LocalQrCodeGenerator.cs`, `LocalFileDropService.cs`, `ShelfTab.tsx`):**
+  - Ephemeral `TcpListener`-based local RFC1918 Wi-Fi file sharing (no Admin/URLACL, zero cloud) with an offline zero-dependency ISO/IEC 18004 QR Code SVG generator.
+  - Hardened with 256-bit CSPRNG constant-time tokens, RFC1918/loopback peer IP checks, symlink/reparse-point rejection, 2 GB size cap, `4`-slot concurrency cap, `5 s` header read timeout, header-injection-safe `Content-Disposition`, `nosniff`/`no-store`/`default-src 'none'` headers, 5-minute TTL auto-expiry, and max-3-download auto-revocation.
+- **Clipboard Category Filter Tabs & Quick Timer Presets (`clipboardFilter.ts`, `ShelfTab.tsx`, `FocusTab.tsx`):**
+  - Added `All / Text / Links / Images` filter tabs with live counts above Clipboard History and updated Focus quick timer pills to `5 / 10 / 25 / 45` minutes.
+- **1-Click Desktop "Looks" Presets (`looksPresets.ts`, `AppearanceSection.tsx`):**
+  - Added 5 coordinated visual presets (*Minimal Glass*, *Midnight Cyber*, *Cozy Lo-Fi*, *Pixel Retro*, *Clean Light*) syncing Island style, Aura/RGB halo, MP Workspace backdrop/theme, and Desktop Widgets theme.
+- **Full 9-Language Localization (`translations.ts`):**
+  - Localized all v3.0.0 UI labels across English, Bahasa Indonesia, 日本語, 한국어, 简体中文, Tiếng Việt, Español, Français, and Deutsch.
+
 ## [2.6.6.0] - 2026-12-31
 ### Fixed
 - **Aura Window Random Position Bug (`IslandAuraWindow.cs`, `Win32Interop.cs`, `App.xaml.cs`):**

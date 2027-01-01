@@ -240,6 +240,102 @@ public sealed class HostSettingsSnapshotTests
         Assert.Empty(nonArray.MutedNotificationApps);
     }
 
+    [Fact]
+    public void FromDictionary_ValidatesAndClampsDesktopWidgetSettings()
+    {
+        HostSettingsSnapshot defaults = HostSettingsSnapshot.FromDictionary(null);
+        Assert.False(defaults.DesktopWidgetsEnabled);
+        Assert.True(defaults.DesktopWidgetsLocked);
+        Assert.True(defaults.DesktopWidgetClockEnabled);
+        Assert.True(defaults.DesktopWidgetMusicEnabled);
+        Assert.True(defaults.DesktopWidgetStatsEnabled);
+        Assert.Equal("minimalGlass", defaults.DesktopWidgetTheme);
+        Assert.Equal(88, defaults.DesktopWidgetsOpacityPercent);
+        Assert.Equal(string.Empty, defaults.DesktopWidgetsLayoutJson);
+
+        HostSettingsSnapshot custom = HostSettingsSnapshot.FromDictionary(ParseDictionary(new
+        {
+            desktopWidgetsEnabled = true,
+            desktopWidgetsLocked = false,
+            desktopWidgetClockEnabled = false,
+            desktopWidgetMusicEnabled = true,
+            desktopWidgetStatsEnabled = false,
+            desktopWidgetTheme = "midnightCyber",
+            desktopWidgetsOpacityPercent = 10,
+            desktopWidgetsLayoutJson = new string('x', 3000),
+        }));
+
+        Assert.True(custom.DesktopWidgetsEnabled);
+        Assert.False(custom.DesktopWidgetsLocked);
+        Assert.False(custom.DesktopWidgetClockEnabled);
+        Assert.True(custom.DesktopWidgetMusicEnabled);
+        Assert.False(custom.DesktopWidgetStatsEnabled);
+        Assert.Equal("midnightCyber", custom.DesktopWidgetTheme);
+        Assert.Equal(30, custom.DesktopWidgetsOpacityPercent);
+        Assert.Equal(2048, custom.DesktopWidgetsLayoutJson.Length);
+
+        HostSettingsSnapshot badTheme = HostSettingsSnapshot.FromDictionary(ParseDictionary(new
+        {
+            desktopWidgetTheme = "hackedTheme",
+            desktopWidgetsOpacityPercent = 999,
+        }));
+        Assert.Equal("minimalGlass", badTheme.DesktopWidgetTheme);
+        Assert.Equal(100, badTheme.DesktopWidgetsOpacityPercent);
+    }
+
+    [Fact]
+    public void FromDictionary_ValidatesAndClampsLyricsStageSettings()
+    {
+        HostSettingsSnapshot defaults = HostSettingsSnapshot.FromDictionary(null);
+        Assert.Equal("kineticPoster", defaults.LyricsStageLayout);
+        Assert.Equal("kineticPop", defaults.LyricsStageAnimation);
+        Assert.True(defaults.LyricsStageVisualizerEnabled);
+        Assert.True(defaults.LyricsStageUppercase);
+        Assert.Equal(100, defaults.LyricsStageFontScalePercent);
+
+        HostSettingsSnapshot valid = HostSettingsSnapshot.FromDictionary(ParseDictionary(new
+        {
+            lyricsStageLayout = "vinylAmbient",
+            lyricsStageAnimation = "typewriter",
+            lyricsStageVisualizerEnabled = false,
+            lyricsStageUppercase = false,
+            lyricsStageFontScalePercent = 125,
+        }));
+        Assert.Equal("vinylAmbient", valid.LyricsStageLayout);
+        Assert.Equal("typewriter", valid.LyricsStageAnimation);
+        Assert.False(valid.LyricsStageVisualizerEnabled);
+        Assert.False(valid.LyricsStageUppercase);
+        Assert.Equal(125, valid.LyricsStageFontScalePercent);
+
+        foreach (string layout in new[] { "kineticPoster", "appleSing", "minimalStudio", "vinylAmbient" })
+        {
+            HostSettingsSnapshot parsed = HostSettingsSnapshot.FromDictionary(ParseDictionary(new { lyricsStageLayout = layout }));
+            Assert.Equal(layout, parsed.LyricsStageLayout);
+        }
+
+        foreach (string anim in new[] { "kineticPop", "wordGlow", "typewriter", "cinematicFade" })
+        {
+            HostSettingsSnapshot parsed = HostSettingsSnapshot.FromDictionary(ParseDictionary(new { lyricsStageAnimation = anim }));
+            Assert.Equal(anim, parsed.LyricsStageAnimation);
+        }
+
+        HostSettingsSnapshot low = HostSettingsSnapshot.FromDictionary(ParseDictionary(new
+        {
+            lyricsStageLayout = "unknownLayout",
+            lyricsStageAnimation = "unknownAnim",
+            lyricsStageFontScalePercent = 10,
+        }));
+        Assert.Equal("kineticPoster", low.LyricsStageLayout);
+        Assert.Equal("kineticPop", low.LyricsStageAnimation);
+        Assert.Equal(80, low.LyricsStageFontScalePercent);
+
+        HostSettingsSnapshot high = HostSettingsSnapshot.FromDictionary(ParseDictionary(new
+        {
+            lyricsStageFontScalePercent = 300,
+        }));
+        Assert.Equal(130, high.LyricsStageFontScalePercent);
+    }
+
     private static Dictionary<string, JsonElement> ParseDictionary(object source)
     {
         string json = JsonSerializer.Serialize(source);

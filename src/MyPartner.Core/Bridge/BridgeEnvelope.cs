@@ -151,6 +151,45 @@ public sealed record AudioOutputDeviceInfo(
     bool IsDefault,
     string Kind);
 
+public sealed record AppAudioSessionInfo(
+    string SessionId,
+    int ProcessId,
+    string DisplayName,
+    string ProcessName,
+    int VolumePercent,
+    bool IsMuted,
+    bool IsActive,
+    string AccentColor);
+
+public sealed record LanShareStatus(
+    bool Active,
+    string? ShareId,
+    string? FileName,
+    long FileSize,
+    string? Url,
+    string? LanIp,
+    int Port,
+    DateTimeOffset? ExpiresAtUtc,
+    int MaxDownloads,
+    int DownloadsUsed,
+    int QrSize,
+    string? QrModules)
+{
+    public static LanShareStatus Inactive { get; } = new(
+        Active: false,
+        ShareId: null,
+        FileName: null,
+        FileSize: 0,
+        Url: null,
+        LanIp: null,
+        Port: 0,
+        ExpiresAtUtc: null,
+        MaxDownloads: 0,
+        DownloadsUsed: 0,
+        QrSize: 0,
+        QrModules: null);
+}
+
 public sealed record QuickSystemActionResult(
     bool Executed,
     string Action,
@@ -168,6 +207,22 @@ public interface IAudioControlService
         Task.FromResult<IReadOnlyList<AudioOutputDeviceInfo>>([]);
     Task<bool> SetDefaultOutputDeviceAsync(string deviceId, CancellationToken cancellationToken = default) =>
         Task.FromResult(false);
+    Task<IReadOnlyList<AppAudioSessionInfo>> ListAppSessionsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<AppAudioSessionInfo>>([]);
+    Task<bool> SetAppSessionVolumeAsync(string sessionId, double normalizedVolume, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+    Task<bool> SetAppSessionMuteAsync(string sessionId, bool muted, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+}
+
+/// <summary>
+/// Ephemeral local Wi-Fi (RFC1918 LAN) file-drop server contract for Send to Phone QR sharing.
+/// </summary>
+public interface ILocalFileDropService
+{
+    Task<LanShareStatus> StartShareAsync(FileShelfItem item, CancellationToken cancellationToken = default);
+    Task<LanShareStatus> StopShareAsync(CancellationToken cancellationToken = default);
+    LanShareStatus GetStatus();
 }
 
 /// <summary>
@@ -250,6 +305,9 @@ public interface ISystemWindowActions
 
     Task<QuickSystemActionResult> ExecuteQuickSystemActionAsync(string action, CancellationToken cancellationToken = default) =>
         Task.FromResult(new QuickSystemActionResult(false, action, "Unsupported quick system action."));
+
+    Task OpenLyricsStageAsync(CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 }
 
 /// <summary>

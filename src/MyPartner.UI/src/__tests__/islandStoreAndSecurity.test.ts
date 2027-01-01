@@ -15,16 +15,20 @@ import { parseSafeMarkdown } from '../utils/safeMarkdown';
 import { installSmoothWheelScroll } from '../utils/smoothScroll';
 
 describe('bridge contract & hostBridge', () => {
-  it('defines the exact 63 allowlisted commands from BridgeSecurityGuard', () => {
+  it('defines the exact allowlisted commands from BridgeSecurityGuard', () => {
     const expected = [
       'island:setHitRects',
       'island:requestFocus',
       'island:releaseFocus',
       'media:control',
+      'media:openLyricsStage',
       'audio:setVolume',
       'audio:toggleMute',
       'audio:listOutputs',
       'audio:setDefaultOutput',
+      'audio:listAppSessions',
+      'audio:setAppSessionVolume',
+      'audio:setAppSessionMute',
       'system:quickAction',
       'display:setBrightness',
       'shelf:startDragOut',
@@ -32,6 +36,9 @@ describe('bridge contract & hostBridge', () => {
       'shelf:revealFile',
       'shelf:removeItem',
       'shelf:pickFiles',
+      'shelf:startLanShare',
+      'shelf:stopLanShare',
+      'shelf:getLanShareStatus',
       'clipboard:copyItem',
       'clipboard:togglePin',
       'clipboard:deleteItem',
@@ -97,7 +104,7 @@ describe('bridge contract & hostBridge', () => {
       'captions:clearHistory',
       'captions:sendTest',
     ];
-    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(79);
+    expect(ALLOWED_BRIDGE_COMMANDS).toHaveLength(86);
     expect([...ALLOWED_BRIDGE_COMMANDS].sort()).toEqual([...expected].sort());
   });
 

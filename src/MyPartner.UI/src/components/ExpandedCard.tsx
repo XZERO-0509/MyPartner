@@ -150,7 +150,7 @@ export function ExpandedCard() {
       className="relative w-[476px] p-3 text-white select-none"
     >
       {/* Top Pill-Tab Bar + Utilities */}
-      <div className="flex items-center justify-between gap-1.5 pb-2.5 border-b border-white/10">
+      <div className="flex items-center justify-between gap-1.5 pb-2.5 border-b border-white/[0.11] shadow-[0_1px_0_rgba(255,255,255,0.04)]">
         <div
           role="tablist"
           aria-label="Dynamic Island sections"
@@ -290,10 +290,10 @@ export function ExpandedCard() {
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={effectiveTab}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.14, ease: 'easeOut' }}
+              initial={{ opacity: 0, y: 5, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4, scale: 0.99 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             >
               {renderTabPanel()}
             </motion.div>

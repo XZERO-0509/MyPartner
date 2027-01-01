@@ -2,14 +2,18 @@ import { useState } from 'react';
 import type {
   AnimationFeel,
   AppLanguage,
+  DesktopWidgetTheme,
   IdleDisplayMode,
   IslandStyle,
+  LyricsStageAnimation,
+  LyricsStageLayout,
   RgbHaloMode,
   SettingsSnapshot,
 } from '../../bridge/types';
 import { APP_LANGUAGES, t } from '../../i18n/translations';
 import { buildUnifiedNotchPaths } from '../../components/IslandShell';
 import { WeatherConditionIcon } from '../../studio/WeatherWorkspaceView';
+import { DESKTOP_LOOK_PRESETS } from '../looksPresets';
 import {
   SectionHeader,
   SegmentedGroup,
@@ -46,6 +50,45 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
         title={t(lang, 'appearance.title')}
         description={t(lang, 'appearance.description')}
       />
+
+      {/* 1-Click Looks Presets */}
+      <SettingCard title={t(lang, 'looks.cardTitle')}>
+        <p className="text-xs text-zinc-400">{t(lang, 'looks.cardDesc')}</p>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          {DESKTOP_LOOK_PRESETS.map((preset) => {
+            const isSelected = settings.desktopWidgetTheme === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                data-testid={`look-preset-${preset.id}`}
+                aria-pressed={isSelected}
+                onClick={() => {
+                  (Object.entries(preset.patch) as Array<[keyof SettingsSnapshot, SettingsSnapshot[keyof SettingsSnapshot]]>).forEach(
+                    ([k, v]) => onUpdate(k, v),
+                  );
+                }}
+                className={`group rounded-xl border p-2 text-left transition-all ${
+                  isSelected
+                    ? 'border-sky-400 bg-sky-500/15 ring-1 ring-sky-400/40'
+                    : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.08]'
+                }`}
+              >
+                <div
+                  className="h-9 w-full rounded-lg border border-white/10 mb-1.5"
+                  style={{ background: preset.swatchGradient }}
+                />
+                <div className="text-[11px] font-semibold text-zinc-100 truncate">
+                  {t(lang, preset.nameKey)}
+                </div>
+                <div className="text-[9.5px] text-zinc-400 leading-tight line-clamp-2 mt-0.5">
+                  {t(lang, preset.descKey)}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </SettingCard>
 
       {/* Live miniature form-factor preview */}
       <div
@@ -343,6 +386,187 @@ export function AppearanceSection({ settings, onUpdate }: SettingsSectionProps) 
             { value: 'soft', label: t(lang, 'appearance.feelSoft'), hint: t(lang, 'appearance.feelSoftHint') },
           ]}
           onChange={(val) => onUpdate('animationFeel', val)}
+        />
+      </SettingCard>
+
+      {/* Native WPF Desktop Widgets */}
+      <SettingCard title={t(lang, 'widgets.cardTitle')}>
+        <p className="text-xs text-zinc-400">{t(lang, 'widgets.cardDesc')}</p>
+
+        <ToggleRow
+          id="setting-desktop-widgets-enabled"
+          label={t(lang, 'widgets.enable')}
+          description={t(lang, 'widgets.enableDesc')}
+          checked={settings.desktopWidgetsEnabled}
+          onChange={(val) => onUpdate('desktopWidgetsEnabled', val)}
+        />
+
+        <ToggleRow
+          id="setting-desktop-widgets-locked"
+          label={t(lang, 'widgets.lock')}
+          description={t(lang, 'widgets.lockDesc')}
+          checked={settings.desktopWidgetsLocked}
+          disabled={!settings.desktopWidgetsEnabled}
+          onChange={(val) => onUpdate('desktopWidgetsLocked', val)}
+        />
+
+        <ToggleRow
+          id="setting-desktop-widget-clock"
+          label={t(lang, 'widgets.clockToggle')}
+          description={t(lang, 'widgets.clockToggleDesc')}
+          checked={settings.desktopWidgetClockEnabled}
+          disabled={!settings.desktopWidgetsEnabled}
+          onChange={(val) => onUpdate('desktopWidgetClockEnabled', val)}
+        />
+
+        <ToggleRow
+          id="setting-desktop-widget-music"
+          label={t(lang, 'widgets.musicToggle')}
+          description={t(lang, 'widgets.musicToggleDesc')}
+          checked={settings.desktopWidgetMusicEnabled}
+          disabled={!settings.desktopWidgetsEnabled}
+          onChange={(val) => onUpdate('desktopWidgetMusicEnabled', val)}
+        />
+
+        <ToggleRow
+          id="setting-desktop-widget-stats"
+          label={t(lang, 'widgets.statsToggle')}
+          description={t(lang, 'widgets.statsToggleDesc')}
+          checked={settings.desktopWidgetStatsEnabled}
+          disabled={!settings.desktopWidgetsEnabled}
+          onChange={(val) => onUpdate('desktopWidgetStatsEnabled', val)}
+        />
+
+        <div className="flex items-center justify-between gap-4">
+          <label htmlFor="setting-desktop-widget-theme" className="text-sm font-medium text-zinc-100">
+            {t(lang, 'widgets.theme')}
+          </label>
+          <select
+            id="setting-desktop-widget-theme"
+            value={settings.desktopWidgetTheme}
+            disabled={!settings.desktopWidgetsEnabled}
+            onChange={(e) => onUpdate('desktopWidgetTheme', e.target.value as DesktopWidgetTheme)}
+            className="rounded-xl border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-100 disabled:opacity-50"
+          >
+            {DESKTOP_LOOK_PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {t(lang, p.nameKey)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <SliderRow
+          id="setting-desktop-widgets-opacity"
+          label={t(lang, 'widgets.opacity')}
+          description={t(lang, 'widgets.opacityDesc')}
+          value={settings.desktopWidgetsOpacityPercent}
+          min={30}
+          max={100}
+          step={1}
+          unit="%"
+          disabled={!settings.desktopWidgetsEnabled}
+          onChange={(val) => onUpdate('desktopWidgetsOpacityPercent', val)}
+        />
+
+        <div className="flex justify-end">
+          <button
+            type="button"
+            disabled={!settings.desktopWidgetsEnabled}
+            onClick={() => onUpdate('desktopWidgetsLayoutJson', '')}
+            className="rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 px-3 py-1.5 text-xs font-medium text-zinc-200 disabled:opacity-40 transition-colors"
+          >
+            {t(lang, 'widgets.resetLayout')}
+          </button>
+        </div>
+      </SettingCard>
+
+      {/* Full-Screen Lyrics Stage */}
+      <SettingCard title={t(lang, 'lyricsStage.cardTitle')}>
+        <p className="text-xs text-zinc-400">{t(lang, 'lyricsStage.cardDesc')}</p>
+
+        <SegmentedGroup<LyricsStageLayout>
+          label={t(lang, 'lyricsStage.layoutLabel')}
+          value={settings.lyricsStageLayout}
+          options={[
+            {
+              value: 'kineticPoster',
+              label: t(lang, 'lyricsStage.layoutKineticPoster'),
+              hint: t(lang, 'lyricsStage.layoutKineticPosterHint'),
+            },
+            {
+              value: 'appleSing',
+              label: t(lang, 'lyricsStage.layoutAppleSing'),
+              hint: t(lang, 'lyricsStage.layoutAppleSingHint'),
+            },
+            {
+              value: 'minimalStudio',
+              label: t(lang, 'lyricsStage.layoutMinimalStudio'),
+              hint: t(lang, 'lyricsStage.layoutMinimalStudioHint'),
+            },
+            {
+              value: 'vinylAmbient',
+              label: t(lang, 'lyricsStage.layoutVinylAmbient'),
+              hint: t(lang, 'lyricsStage.layoutVinylAmbientHint'),
+            },
+          ]}
+          onChange={(val) => onUpdate('lyricsStageLayout', val)}
+        />
+
+        <SegmentedGroup<LyricsStageAnimation>
+          label={t(lang, 'lyricsStage.animationLabel')}
+          value={settings.lyricsStageAnimation}
+          options={[
+            {
+              value: 'kineticPop',
+              label: t(lang, 'lyricsStage.animKineticPop'),
+              hint: t(lang, 'lyricsStage.animKineticPopHint'),
+            },
+            {
+              value: 'wordGlow',
+              label: t(lang, 'lyricsStage.animWordGlow'),
+              hint: t(lang, 'lyricsStage.animWordGlowHint'),
+            },
+            {
+              value: 'typewriter',
+              label: t(lang, 'lyricsStage.animTypewriter'),
+              hint: t(lang, 'lyricsStage.animTypewriterHint'),
+            },
+            {
+              value: 'cinematicFade',
+              label: t(lang, 'lyricsStage.animCinematicFade'),
+              hint: t(lang, 'lyricsStage.animCinematicFadeHint'),
+            },
+          ]}
+          onChange={(val) => onUpdate('lyricsStageAnimation', val)}
+        />
+
+        <ToggleRow
+          id="setting-lyrics-stage-visualizer"
+          label={t(lang, 'lyricsStage.visualizer')}
+          description={t(lang, 'lyricsStage.visualizerDesc')}
+          checked={settings.lyricsStageVisualizerEnabled}
+          onChange={(val) => onUpdate('lyricsStageVisualizerEnabled', val)}
+        />
+
+        <ToggleRow
+          id="setting-lyrics-stage-uppercase"
+          label={t(lang, 'lyricsStage.uppercase')}
+          description={t(lang, 'lyricsStage.uppercaseDesc')}
+          checked={settings.lyricsStageUppercase}
+          onChange={(val) => onUpdate('lyricsStageUppercase', val)}
+        />
+
+        <SliderRow
+          id="setting-lyrics-stage-font-scale"
+          label={t(lang, 'lyricsStage.fontScale')}
+          description={t(lang, 'lyricsStage.fontScaleDesc')}
+          value={settings.lyricsStageFontScalePercent}
+          min={80}
+          max={130}
+          step={5}
+          unit="%"
+          onChange={(val) => onUpdate('lyricsStageFontScalePercent', val)}
         />
       </SettingCard>
     </div>

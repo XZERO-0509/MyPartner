@@ -689,7 +689,7 @@ export function FocusTab() {
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-[11px] font-medium text-white/65">{tr('focus.quickTimers')}</span>
             <div className="flex items-center gap-1">
-              {[5, 10, 15, 30].map((mins) => (
+              {[5, 10, 25, 45].map((mins) => (
                 <button
                   key={mins}
                   type="button"

@@ -8,10 +8,14 @@ export const ALLOWED_BRIDGE_COMMANDS = [
   'island:requestFocus',
   'island:releaseFocus',
   'media:control',
+  'media:openLyricsStage',
   'audio:setVolume',
   'audio:toggleMute',
   'audio:listOutputs',
   'audio:setDefaultOutput',
+  'audio:listAppSessions',
+  'audio:setAppSessionVolume',
+  'audio:setAppSessionMute',
   'system:quickAction',
   'display:setBrightness',
   'shelf:startDragOut',
@@ -19,6 +23,9 @@ export const ALLOWED_BRIDGE_COMMANDS = [
   'shelf:revealFile',
   'shelf:removeItem',
   'shelf:pickFiles',
+  'shelf:startLanShare',
+  'shelf:stopLanShare',
+  'shelf:getLanShareStatus',
   'clipboard:copyItem',
   'clipboard:togglePin',
   'clipboard:deleteItem',
@@ -364,6 +371,51 @@ export interface AudioOutputDeviceInfo {
   isDefault: boolean;
   kind: 'bluetooth' | 'headphones' | 'hdmi' | 'speaker' | string;
 }
+
+export interface AppAudioSessionInfo {
+  sessionId: string;
+  processId: number;
+  displayName: string;
+  processName: string;
+  volumePercent: number;
+  isMuted: boolean;
+  isActive: boolean;
+  accentColor: string;
+}
+
+export interface LanShareStatus {
+  active: boolean;
+  shareId?: string | null;
+  fileName?: string | null;
+  fileSize: number;
+  url?: string | null;
+  lanIp?: string | null;
+  port: number;
+  expiresAtUtc?: string | null;
+  maxDownloads: number;
+  downloadsUsed: number;
+  qrSize: number;
+  qrModules?: string | null;
+}
+
+export type DesktopWidgetTheme =
+  | 'minimalGlass'
+  | 'midnightCyber'
+  | 'cozyLofi'
+  | 'pixelRetro'
+  | 'cleanLight';
+
+export type LyricsStageLayout =
+  | 'kineticPoster'
+  | 'appleSing'
+  | 'minimalStudio'
+  | 'vinylAmbient';
+
+export type LyricsStageAnimation =
+  | 'kineticPop'
+  | 'wordGlow'
+  | 'typewriter'
+  | 'cinematicFade';
 
 export interface BluetoothDevicePayload {
   id: string;
@@ -807,6 +859,19 @@ export interface SettingsSnapshot {
   weatherCustomLon?: number | null;
   weatherCustomTimezone: string;
   updateMode: UpdateMode;
+  desktopWidgetsEnabled: boolean;
+  desktopWidgetsLocked: boolean;
+  desktopWidgetClockEnabled: boolean;
+  desktopWidgetMusicEnabled: boolean;
+  desktopWidgetStatsEnabled: boolean;
+  desktopWidgetTheme: DesktopWidgetTheme;
+  desktopWidgetsOpacityPercent: number;
+  desktopWidgetsLayoutJson: string;
+  lyricsStageLayout: LyricsStageLayout;
+  lyricsStageAnimation: LyricsStageAnimation;
+  lyricsStageVisualizerEnabled: boolean;
+  lyricsStageUppercase: boolean;
+  lyricsStageFontScalePercent: number;
 }
 
 export const DEFAULT_SETTINGS: SettingsSnapshot = {
@@ -900,6 +965,19 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   weatherCustomLon: null,
   weatherCustomTimezone: 'auto',
   updateMode: 'ask',
+  desktopWidgetsEnabled: false,
+  desktopWidgetsLocked: true,
+  desktopWidgetClockEnabled: true,
+  desktopWidgetMusicEnabled: true,
+  desktopWidgetStatsEnabled: true,
+  desktopWidgetTheme: 'minimalGlass',
+  desktopWidgetsOpacityPercent: 88,
+  desktopWidgetsLayoutJson: '',
+  lyricsStageLayout: 'kineticPoster',
+  lyricsStageAnimation: 'kineticPop',
+  lyricsStageVisualizerEnabled: true,
+  lyricsStageUppercase: true,
+  lyricsStageFontScalePercent: 100,
 };
 
 export type DataCrudPayload =
@@ -993,10 +1071,14 @@ export interface BridgeCommandPayloadMap {
   'media:control':
     | { action: 'playPause' | 'next' | 'previous' }
     | { action: 'seek'; positionSec: number };
+  'media:openLyricsStage': Record<string, never>;
   'audio:setVolume': { volume: number };
   'audio:toggleMute': Record<string, never>;
   'audio:listOutputs': Record<string, never>;
   'audio:setDefaultOutput': { deviceId: string };
+  'audio:listAppSessions': Record<string, never>;
+  'audio:setAppSessionVolume': { sessionId: string; volume: number };
+  'audio:setAppSessionMute': { sessionId: string; muted: boolean };
   'system:quickAction': { action: QuickSystemActionKind };
   'display:setBrightness': { brightness: number };
   'shelf:startDragOut': { itemId: number };
@@ -1004,6 +1086,9 @@ export interface BridgeCommandPayloadMap {
   'shelf:revealFile': { itemId: number };
   'shelf:removeItem': { itemId: number };
   'shelf:pickFiles': Record<string, never>;
+  'shelf:startLanShare': { itemId: number };
+  'shelf:stopLanShare': Record<string, never>;
+  'shelf:getLanShareStatus': Record<string, never>;
   'clipboard:copyItem': { itemId: number };
   'clipboard:togglePin': { itemId: number };
   'clipboard:deleteItem': { itemId: number };
@@ -1134,10 +1219,14 @@ export interface BridgeCommandResponseMap {
   'island:requestFocus': undefined;
   'island:releaseFocus': undefined;
   'media:control': undefined;
+  'media:openLyricsStage': undefined;
   'audio:setVolume': { volume: number };
   'audio:toggleMute': undefined;
   'audio:listOutputs': { devices: AudioOutputDeviceInfo[] };
   'audio:setDefaultOutput': { switched: boolean; devices: AudioOutputDeviceInfo[] };
+  'audio:listAppSessions': { sessions: AppAudioSessionInfo[] };
+  'audio:setAppSessionVolume': { updated: boolean; sessionId: string; volume: number };
+  'audio:setAppSessionMute': { updated: boolean; sessionId: string; muted: boolean };
   'system:quickAction': QuickSystemActionResult;
   'display:setBrightness': { brightness: number; supported?: boolean };
   'shelf:startDragOut': undefined;
@@ -1145,6 +1234,9 @@ export interface BridgeCommandResponseMap {
   'shelf:revealFile': undefined;
   'shelf:removeItem': { removed: boolean };
   'shelf:pickFiles': { items: FileShelfItem[]; skipped: string[] };
+  'shelf:startLanShare': LanShareStatus;
+  'shelf:stopLanShare': LanShareStatus;
+  'shelf:getLanShareStatus': LanShareStatus;
   'clipboard:copyItem': undefined;
   'clipboard:togglePin': ClipboardEntry;
   'clipboard:deleteItem': { deleted: boolean };
@@ -1295,6 +1387,8 @@ export type HostPushMessage =
   | { type: 'app:updateState'; payload: AppUpdateStateSnapshot }
   | { type: 'shelf:dragState'; payload: { isDraggingOverDesktopTop: boolean } }
   | { type: 'shelf:updated'; payload: { items: FileShelfItem[] } }
+  | { type: 'shelf:lanShareStatus'; payload: LanShareStatus }
+  | { type: 'settings:updated'; payload: { key: keyof SettingsSnapshot | string; value: unknown } }
   | { type: 'clipboard:updated'; payload: { items: ClipboardEntry[] } }
   | { type: 'activities:updated'; payload: { activities: LiveActivity[] } }
   | { type: 'fullscreen:state'; payload: { isFullscreen: boolean } };

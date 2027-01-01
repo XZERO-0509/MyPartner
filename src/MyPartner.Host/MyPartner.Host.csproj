@@ -13,10 +13,10 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>MyPartner.Host</AssemblyName>
     <RootNamespace>MyPartner.Host</RootNamespace>
-    <Version>2.6.6.0</Version>
-    <AssemblyVersion>2.6.6.0</AssemblyVersion>
-    <FileVersion>2.6.6.0</FileVersion>
-    <InformationalVersion>2.6.6</InformationalVersion>
+    <Version>3.0.0.0</Version>
+    <AssemblyVersion>3.0.0.0</AssemblyVersion>
+    <FileVersion>3.0.0.0</FileVersion>
+    <InformationalVersion>3.0.0</InformationalVersion>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <RetainVMGarbageCollection>false</RetainVMGarbageCollection>

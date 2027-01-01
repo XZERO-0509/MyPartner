@@ -110,7 +110,7 @@ internal sealed class SystemStatusService : IDisposable
             return;
         }
 
-        // Baseline CPU & Network counters so first pulse sample is accurate.
+        // Baseline CPU counters (fast syscall) and hook Caps Lock (non-blocking BeginInvoke).
         if (TryReadSystemTimes(out ulong idle, out ulong kernel, out ulong user))
         {
             _prevIdleTicks = idle;
@@ -119,17 +119,55 @@ internal sealed class SystemStatusService : IDisposable
             _hasCpuBaseline = true;
         }
 
-        (long rx, long tx) = ReadTotalNetworkBytes();
-        _prevRxBytes = rx;
-        _prevTxBytes = tx;
-        _prevNetTimestamp = Stopwatch.GetTimestamp();
-        _hasNetBaseline = true;
-
         StartCapsLockKeyboardHook();
-        StartMicMuteMonitor();
-        StartBluetoothWatcher();
+
+        // Offload cross-process svchost RPCs (NetworkInterface, Core Audio, Bluetooth DeviceWatcher) off the UI thread.
+        _ = Task.Run(() => InitializeSlowMonitors(_lifeToken));
 
         _pulseLoopTask = RunSystemPulseLoopAsync(_lifeToken);
+    }
+
+    private void InitializeSlowMonitors(CancellationToken cancellationToken)
+    {
+        if (_disposed || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        try
+        {
+            (long rx, long tx) = ReadTotalNetworkBytes();
+            lock (_stateLock)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _prevRxBytes = rx;
+                _prevTxBytes = tx;
+                _prevNetTimestamp = Stopwatch.GetTimestamp();
+                _hasNetBaseline = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"SystemStatusService initial network baseline failed: {ex.Message}");
+        }
+
+        if (_disposed || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        StartMicMuteMonitor();
+
+        if (_disposed || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        StartBluetoothWatcher();
     }
 
     public void UpdateSettings(HostSettingsSnapshot settings)
@@ -1403,16 +1441,36 @@ internal sealed class SystemStatusService : IDisposable
 
         _disposeCts.Cancel();
 
-        if (watcher is not null)
+        // Offload potentially blocking cross-process COM/WinRT teardowns (Bluetooth DeviceWatcher / AudioSrv)
+        // so Dispose never stalls the UI thread or test runner when svchost.exe is slow.
+        if (watcher is not null || captureClient is not null)
         {
-            UnhookBluetoothWatcher(watcher);
-        }
+            Task cleanupTask = Task.Run(() =>
+            {
+                if (watcher is not null)
+                {
+                    UnhookBluetoothWatcher(watcher);
+                }
 
-        if (captureClient is not null)
-        {
-            captureClient.VolumeChanged -= OnCaptureVolumeChanged;
-            captureClient.DefaultDeviceChanged -= OnDefaultCaptureDeviceChanged;
-            captureClient.Dispose();
+                if (captureClient is not null)
+                {
+                    captureClient.VolumeChanged -= OnCaptureVolumeChanged;
+                    captureClient.DefaultDeviceChanged -= OnDefaultCaptureDeviceChanged;
+                    captureClient.Dispose();
+                }
+            });
+
+            if (!fastShutdown)
+            {
+                try
+                {
+                    _ = cleanupTask.Wait(TimeSpan.FromMilliseconds(350));
+                }
+                catch (Exception ex) when (ex is AggregateException or ObjectDisposedException)
+                {
+                    // Best-effort bounded wait elapsed.
+                }
+            }
         }
 
         if (!fastShutdown && WaitTaskSafely(_pulseLoopTask))

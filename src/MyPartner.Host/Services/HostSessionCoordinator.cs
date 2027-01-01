@@ -162,10 +162,14 @@ internal sealed class HostSessionCoordinator
                 "island:requestFocus" or
                 "island:releaseFocus" or
                 "media:control" or
+                "media:openLyricsStage" or
                 "audio:setVolume" or
                 "audio:toggleMute" or
                 "audio:listOutputs" or
                 "audio:setDefaultOutput" or
+                "audio:listAppSessions" or
+                "audio:setAppSessionVolume" or
+                "audio:setAppSessionMute" or
                 "system:quickAction" or
                 "display:setBrightness" or
                 "shelf:startDragOut" or
@@ -173,6 +177,9 @@ internal sealed class HostSessionCoordinator
                 "shelf:revealFile" or
                 "shelf:removeItem" or
                 "shelf:pickFiles" or
+                "shelf:startLanShare" or
+                "shelf:stopLanShare" or
+                "shelf:getLanShareStatus" or
                 "clipboard:copyItem" or
                 "clipboard:togglePin" or
                 "clipboard:deleteItem" or

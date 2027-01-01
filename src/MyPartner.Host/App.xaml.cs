@@ -42,6 +42,8 @@ public partial class App : WpfApplication
     private HostSessionCoordinator? _coordinator;
     private IslandWindow? _islandWindow;
     private IslandAuraWindow? _islandAuraWindow;
+    private DesktopWidgetsWindow? _desktopWidgetsWindow;
+    private KineticLyricsWindow? _kineticLyricsWindow;
     private SettingsWindow? _settingsWindow;
     private AiStudioWindow? _aiStudioWindow;
     private TrayIconManager? _trayIconManager;
@@ -56,6 +58,11 @@ public partial class App : WpfApplication
     private PrivacyIndicatorService? _privacyIndicatorService;
     private ClipboardWatcherService? _clipboardWatcherService;
     private FileShelfService? _fileShelfService;
+    private LocalFileDropService? _localFileDropService;
+    private SettingsRepository? _settingsRepo;
+    private MediaStatePayload? _latestMediaPayload;
+    private MediaLyricsPayload? _latestLyricsPayload;
+    private SystemPulsePayload? _latestPulsePayload;
     private NotificationBridgeService? _notificationBridgeService;
     private SchedulerService? _schedulerService;
     private StartupTaskService? _startupTaskService;
@@ -76,8 +83,12 @@ public partial class App : WpfApplication
     private HostSettingsSnapshot _currentSettings = HostSettingsSnapshot.Default;
     private bool _isManuallyHidden;
     private bool _isSummonedOverFullscreen;
+    private bool _isLyricsStageOpen;
     private volatile bool _isWindowsSessionEnding;
     private int _exitCleanupRan;
+    private HostSettingsSnapshot? _pendingSettingsApply;
+    private int _settingsApplyQueued;
+    private string _lastHotkeyKey = string.Empty;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -207,9 +218,25 @@ public partial class App : WpfApplication
             _aiStudioWindow?.PrepareFastShutdown();
             _settingsWindow?.PrepareFastShutdown();
             _islandWindow?.PrepareFastShutdown();
+            _desktopWidgetsWindow?.PrepareFastShutdown();
+            _kineticLyricsWindow?.PrepareFastShutdown();
+        }
+
+        // Stop any active ephemeral LAN file-drop TCP listener immediately during exit.
+        LocalFileDropService? localFileDrop = _localFileDropService;
+        _localFileDropService = null;
+        if (fast)
+        {
+            localFileDrop?.Dispose();
         }
 
         // Close all top-level HWNDs early so Windows sees every window dismissed promptly.
+        _kineticLyricsWindow?.Close();
+        _kineticLyricsWindow = null;
+
+        _desktopWidgetsWindow?.Close();
+        _desktopWidgetsWindow = null;
+
         _aiStudioWindow?.Close();
         _aiStudioWindow = null;
 
@@ -252,6 +279,7 @@ public partial class App : WpfApplication
             _translatorService,
             _liveCaptionService,
             _appUpdateService,
+            localFileDrop,
             _aiProviderRouter,
             _geminiAiProvider,
             _openAiCompatibleProvider,
@@ -403,6 +431,7 @@ public partial class App : WpfApplication
         _dbConnection = await MyPartnerDatabase.InitializeAsync(storagePaths.DbPath);
 
         var settingsRepo = new SettingsRepository(_dbConnection);
+        _settingsRepo = settingsRepo;
         var productivityRepo = new ProductivityRepository(_dbConnection);
         var calendarRepo = new CalendarRepository(_dbConnection);
         var shelfClipboardRepo = new ShelfClipboardRepository(_dbConnection, storagePaths.ClipboardImagesDir);
@@ -441,7 +470,8 @@ public partial class App : WpfApplication
             onBeforeClipboardWrite: () => _clipboardWatcherService?.NotifyHostCopyStarting(),
             onAfterClipboardWrite: seq => _clipboardWatcherService?.NotifyHostCopyCompleted(seq),
             localDataDir: storagePaths.BaseDir,
-            openAiStudioAsync: OpenOrFocusAiStudioWindowAsync);
+            openAiStudioAsync: OpenOrFocusAiStudioWindowAsync,
+            openLyricsStageAsync: ToggleOrOpenKineticLyricsStageAsync);
 
         var dispatcher = new HostCommandDispatcher(
             settingsRepo,
@@ -468,6 +498,8 @@ public partial class App : WpfApplication
         dispatcher.BindDisplayBrightnessService(_audioBrightnessService);
         dispatcher.BindAlarmActions(_schedulerService);
         dispatcher.BindScheduleDocumentScanner(new DocumentScheduleScannerService(Dispatcher, GetActiveDialogOwner));
+        _localFileDropService = new LocalFileDropService(status => PostToIslandSafely("shelf:lanShareStatus", status));
+        dispatcher.BindLocalFileDropService(_localFileDropService);
 
         _geminiAiProvider = new GeminiAiProvider();
         _openAiCompatibleProvider = new OpenAiCompatibleProvider();
@@ -520,6 +552,13 @@ public partial class App : WpfApplication
                 PostToIslandSafely(type, payload);
                 PostToWindowSafely(() => _settingsWindow, (w, t, p) => w.PostPushMessage(t, p), type, payload);
                 PostToWindowSafely(() => _aiStudioWindow, (w, t, p) => w.PostPushMessage(t, p), type, payload);
+                if (payload is MyPartner.Core.Weather.WeatherSnapshot weatherSnap)
+                {
+                    if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+                    {
+                        _ = Dispatcher.BeginInvoke(() => _desktopWidgetsWindow?.UpdateWeather(weatherSnap));
+                    }
+                }
             },
             dbGate: _dbGate);
 
@@ -667,6 +706,7 @@ public partial class App : WpfApplication
             {
                 _islandWindow?.PostPushMessage("media:beat", beat);
                 _islandAuraWindow?.PushBeat(beat.Energy, beat.Bass, beat.Pulse);
+                _kineticLyricsWindow?.PushBeat(beat.Energy, beat.Bass);
             });
         };
 
@@ -915,7 +955,30 @@ public partial class App : WpfApplication
 
         if (!Dispatcher.CheckAccess())
         {
-            _ = Dispatcher.BeginInvoke(() => ApplySettingsToHost(settings));
+            Volatile.Write(ref _pendingSettingsApply, settings);
+            if (Interlocked.Exchange(ref _settingsApplyQueued, 1) == 0)
+            {
+                _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+                {
+                    Interlocked.Exchange(ref _settingsApplyQueued, 0);
+                    HostSettingsSnapshot? pending = Interlocked.Exchange(ref _pendingSettingsApply, null);
+                    if (pending is not null)
+                    {
+                        ApplySettingsToHostCore(pending);
+                    }
+                }));
+            }
+
+            return;
+        }
+
+        ApplySettingsToHostCore(settings);
+    }
+
+    private void ApplySettingsToHostCore(HostSettingsSnapshot settings)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
             return;
         }
 
@@ -935,18 +998,27 @@ public partial class App : WpfApplication
                 _isSummonedOverFullscreen = false;
             }
 
-            _islandWindow?.SetFullscreenHidden(
-                _fullscreenDetector.IsFullscreen &&
-                settings.FullscreenAutoHide &&
-                !_isSummonedOverFullscreen);
+            _islandWindow?.SetFullscreenHidden(ShouldHideIsland());
         }
 
-        bool isFullscreenHidden = _fullscreenDetector?.IsFullscreen == true &&
-                                  settings.FullscreenAutoHide &&
-                                  !_isSummonedOverFullscreen;
+        bool isFullscreenHidden = ShouldHideIsland();
         _islandAuraWindow?.UpdateSettings(settings, _isManuallyHidden, isFullscreenHidden);
 
-        _ = _hotkeyManager?.RegisterBindings(settings.ToHotkeyBindings());
+        string hotkeyKey = string.Join('|',
+            settings.HotkeyToggleExpand,
+            settings.HotkeyToggleHide,
+            settings.HotkeyToggleFocus,
+            settings.HotkeyQuickNote,
+            settings.HotkeyPrivacyMode,
+            settings.HotkeyCalculator,
+            settings.HotkeyAiQuickOverlay,
+            settings.HotkeySelectTranslate,
+            settings.HotkeyScreenSnip);
+        if (!string.Equals(_lastHotkeyKey, hotkeyKey, StringComparison.Ordinal))
+        {
+            _lastHotkeyKey = hotkeyKey;
+            _ = _hotkeyManager?.RegisterBindings(settings.ToHotkeyBindings());
+        }
         _trayIconManager?.UpdateState(_isManuallyHidden, settings.DndMode, settings.PrivacyMode);
 
         _mediaSessionService?.UpdateSettings(settings);
@@ -969,6 +1041,13 @@ public partial class App : WpfApplication
             _aiStudioWindow.Topmost = settings.AiStudioTopmost;
         }
 
+        SyncDesktopWidgetsWindow(settings, _isLyricsStageOpen || (_fullscreenDetector?.IsFullscreen == true && settings.FullscreenAutoHide));
+        if (_kineticLyricsWindow is not null)
+        {
+            _kineticLyricsWindow.ApplySettings(settings);
+            _kineticLyricsWindow.PlaceOnMonitor(_targetMonitor);
+        }
+
         if (_aiOrchestratorService is not null)
         {
             _ = _aiOrchestratorService.BroadcastStatusAsync(_shutdownCts.Token);
@@ -986,6 +1065,7 @@ public partial class App : WpfApplication
             _islandWindow.WindowHandle,
             _islandWindow.DropOverlayHandle,
             _islandAuraWindow?.WindowHandle ?? nint.Zero,
+            _desktopWidgetsWindow?.WindowHandle ?? nint.Zero,
             _settingsWindow?.WindowHandle ?? nint.Zero,
             _aiStudioWindow?.WindowHandle ?? nint.Zero);
     }
@@ -1005,9 +1085,10 @@ public partial class App : WpfApplication
 
         _isSummonedOverFullscreen = false;
         _schedulerService?.SetVisibilityFlags(isFullscreen, _isManuallyHidden);
-        bool fullscreenHidden = isFullscreen && _currentSettings.FullscreenAutoHide;
+        bool fullscreenHidden = ShouldHideIsland();
         _islandWindow?.SetFullscreenHidden(fullscreenHidden);
         _islandAuraWindow?.SetHiddenState(_isManuallyHidden || fullscreenHidden);
+        _desktopWidgetsWindow?.SetFullscreenPaused(_isLyricsStageOpen || (isFullscreen && _currentSettings.FullscreenAutoHide));
         _islandWindow?.PostPushMessage("fullscreen:state", new { isFullscreen });
     }
 
@@ -1021,6 +1102,11 @@ public partial class App : WpfApplication
             _islandWindow?.ApplyMonitorPlacement(_targetMonitor, _currentSettings.ScalePercent);
             _fullscreenDetector?.SetTargetMonitor(_targetMonitor);
             _audioBrightnessService?.SetTargetMonitorHandle(_targetMonitor?.Handle ?? nint.Zero);
+            if (_desktopWidgetsWindow is not null)
+            {
+                _desktopWidgetsWindow.ApplySettings(_currentSettings, _targetMonitor);
+            }
+            _kineticLyricsWindow?.PlaceOnMonitor(_targetMonitor);
 
             if (_coordinator is not null)
             {
@@ -1193,6 +1279,185 @@ public partial class App : WpfApplication
         }
 
         _islandWindow?.PostPushMessage(type, payload);
+
+        switch (type)
+        {
+            case "media:state" when payload is MediaStatePayload media:
+                _latestMediaPayload = media;
+                _desktopWidgetsWindow?.UpdateMedia(media);
+                _kineticLyricsWindow?.UpdateMedia(media);
+                break;
+            case "media:lyrics" when payload is MediaLyricsPayload lyrics:
+                _latestLyricsPayload = lyrics;
+                _kineticLyricsWindow?.UpdateLyrics(lyrics);
+                break;
+            case "system:pulse" when payload is SystemPulsePayload pulse:
+                _latestPulsePayload = pulse;
+                _desktopWidgetsWindow?.UpdateSystemPulse(pulse);
+                break;
+        }
+    }
+
+    private void SyncDesktopWidgetsWindow(HostSettingsSnapshot settings, bool fullscreenPaused)
+    {
+        if (!settings.DesktopWidgetsEnabled)
+        {
+            if (_desktopWidgetsWindow is not null)
+            {
+                DesktopWidgetsWindow existing = _desktopWidgetsWindow;
+                _desktopWidgetsWindow = null;
+                existing.PrepareFastShutdown();
+                existing.Close();
+                UpdateExcludedHandles();
+                ProcessMemoryTrimmer.ScheduleTrim(800, compactManagedHeap: false, _shutdownCts.Token);
+            }
+
+            return;
+        }
+
+        if (_desktopWidgetsWindow is null)
+        {
+            var widgets = new DesktopWidgetsWindow(
+                onLayoutChanged: json => PersistWidgetSettingAsync("desktopWidgetsLayoutJson", json),
+                onRequestLock: () => PersistWidgetSettingAsync("desktopWidgetsLocked", true));
+            widgets.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_desktopWidgetsWindow, widgets))
+                {
+                    _desktopWidgetsWindow = null;
+                    UpdateExcludedHandles();
+                }
+            };
+            _desktopWidgetsWindow = widgets;
+            widgets.Show();
+            UpdateExcludedHandles();
+
+            if (_latestMediaPayload is not null)
+            {
+                widgets.UpdateMedia(_latestMediaPayload);
+            }
+
+            if (_weatherService?.LatestSnapshot is { } weather)
+            {
+                widgets.UpdateWeather(weather);
+            }
+
+            if (_latestPulsePayload is not null)
+            {
+                widgets.UpdateSystemPulse(_latestPulsePayload);
+            }
+        }
+
+        _desktopWidgetsWindow.ApplySettings(settings, _targetMonitor);
+        _desktopWidgetsWindow.SetFullscreenPaused(fullscreenPaused);
+    }
+
+    private void PersistWidgetSettingAsync(string key, object value)
+    {
+        if (_settingsRepo is null || _coordinator is null || _shutdownCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        RunGuardedAsync(async () =>
+        {
+            string rawJson = System.Text.Json.JsonSerializer.Serialize(value);
+            using var doc = System.Text.Json.JsonDocument.Parse(rawJson);
+            await _dbGate.WaitAsync(_shutdownCts.Token);
+            try
+            {
+                await _settingsRepo.SetAsync(key, doc.RootElement.Clone(), _shutdownCts.Token);
+            }
+            finally
+            {
+                _dbGate.Release();
+            }
+
+            _ = await _coordinator.LoadSettingsAsync(_shutdownCts.Token);
+            _islandWindow?.PostPushMessage("settings:updated", new { key, value });
+            _settingsWindow?.PostPushMessage("settings:updated", new { key, value });
+        });
+    }
+
+    private bool ShouldHideIsland() =>
+        _isLyricsStageOpen ||
+        (_fullscreenDetector?.IsFullscreen == true &&
+         _currentSettings.FullscreenAutoHide &&
+         !_isSummonedOverFullscreen);
+
+    private Task ToggleOrOpenKineticLyricsStageAsync()
+    {
+        if (_kineticLyricsWindow is not null)
+        {
+            _kineticLyricsWindow.Close();
+            _kineticLyricsWindow = null;
+            return Task.CompletedTask;
+        }
+
+        var stage = new KineticLyricsWindow(
+            onMediaAction: action =>
+            {
+                if (_mediaSessionService is null)
+                {
+                    return;
+                }
+
+                RunGuardedAsync(action switch
+                {
+                    "previous" => () => _mediaSessionService.PreviousAsync(_shutdownCts.Token),
+                    "next" => () => _mediaSessionService.NextAsync(_shutdownCts.Token),
+                    _ => () => _mediaSessionService.PlayPauseAsync(_shutdownCts.Token),
+                });
+            },
+            onSeek: targetSec =>
+            {
+                if (_mediaSessionService is null)
+                {
+                    return;
+                }
+
+                RunGuardedAsync(() => _mediaSessionService.SeekAsync(targetSec, _shutdownCts.Token));
+            },
+            onCloseRequested: () => _kineticLyricsWindow?.Close(),
+            onSettingChanged: PersistWidgetSettingAsync);
+
+        stage.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_kineticLyricsWindow, stage))
+            {
+                _kineticLyricsWindow = null;
+            }
+
+            _isLyricsStageOpen = false;
+            bool hideIsland = ShouldHideIsland();
+            _islandWindow?.SetFullscreenHidden(hideIsland);
+            _islandAuraWindow?.SetHiddenState(_isManuallyHidden || hideIsland);
+            _desktopWidgetsWindow?.SetFullscreenPaused(_fullscreenDetector?.IsFullscreen == true && _currentSettings.FullscreenAutoHide);
+
+            ProcessMemoryTrimmer.ScheduleTrim(800, compactManagedHeap: false, _shutdownCts.Token);
+        };
+
+        stage.ApplySettings(_currentSettings);
+        stage.PlaceOnMonitor(_targetMonitor);
+        if (_latestMediaPayload is not null)
+        {
+            stage.UpdateMedia(_latestMediaPayload);
+        }
+
+        if (_latestLyricsPayload is not null)
+        {
+            stage.UpdateLyrics(_latestLyricsPayload);
+        }
+
+        _isLyricsStageOpen = true;
+        _islandWindow?.SetFullscreenHidden(true);
+        _islandAuraWindow?.SetHiddenState(true);
+        _desktopWidgetsWindow?.SetFullscreenPaused(true);
+
+        _kineticLyricsWindow = stage;
+        stage.Show();
+        _ = stage.Activate();
+        return Task.CompletedTask;
     }
 
     private void RunGuardedAsync(Func<Task> asyncAction)
@@ -1222,9 +1487,7 @@ public partial class App : WpfApplication
     private void ToggleManualHideFromHost()
     {
         _isManuallyHidden = !_isManuallyHidden;
-        bool fullscreenHidden = _fullscreenDetector?.IsFullscreen == true &&
-                                _currentSettings.FullscreenAutoHide &&
-                                !_isSummonedOverFullscreen;
+        bool fullscreenHidden = ShouldHideIsland();
         _islandAuraWindow?.SetHiddenState(_isManuallyHidden || fullscreenHidden);
         _schedulerService?.SetVisibilityFlags(_fullscreenDetector?.IsFullscreen == true, _isManuallyHidden);
         _trayIconManager?.UpdateState(_isManuallyHidden, _currentSettings.DndMode, _currentSettings.PrivacyMode);

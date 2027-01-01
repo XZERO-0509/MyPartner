@@ -98,6 +98,19 @@ internal sealed record HostSettingsSnapshot
     public double? WeatherCustomLon { get; init; }
     public string WeatherCustomTimezone { get; init; } = "auto";
     public string UpdateMode { get; init; } = "ask";
+    public bool DesktopWidgetsEnabled { get; init; }
+    public bool DesktopWidgetsLocked { get; init; } = true;
+    public bool DesktopWidgetClockEnabled { get; init; } = true;
+    public bool DesktopWidgetMusicEnabled { get; init; } = true;
+    public bool DesktopWidgetStatsEnabled { get; init; } = true;
+    public string DesktopWidgetTheme { get; init; } = "minimalGlass";
+    public int DesktopWidgetsOpacityPercent { get; init; } = 88;
+    public string DesktopWidgetsLayoutJson { get; init; } = string.Empty;
+    public string LyricsStageLayout { get; init; } = "kineticPoster";
+    public string LyricsStageAnimation { get; init; } = "kineticPop";
+    public bool LyricsStageVisualizerEnabled { get; init; } = true;
+    public bool LyricsStageUppercase { get; init; } = true;
+    public int LyricsStageFontScalePercent { get; init; } = 100;
 
     public static HostSettingsSnapshot Default { get; } = new();
 
@@ -201,6 +214,19 @@ internal sealed record HostSettingsSnapshot
             WeatherCustomLon = ReadOptionalDouble(raw, "weatherCustomLon"),
             WeatherCustomTimezone = ReadString(raw, "weatherCustomTimezone", d.WeatherCustomTimezone),
             UpdateMode = ReadEnumString(raw, "updateMode", d.UpdateMode, "ask", "auto"),
+            DesktopWidgetsEnabled = ReadBool(raw, "desktopWidgetsEnabled", d.DesktopWidgetsEnabled),
+            DesktopWidgetsLocked = ReadBool(raw, "desktopWidgetsLocked", d.DesktopWidgetsLocked),
+            DesktopWidgetClockEnabled = ReadBool(raw, "desktopWidgetClockEnabled", d.DesktopWidgetClockEnabled),
+            DesktopWidgetMusicEnabled = ReadBool(raw, "desktopWidgetMusicEnabled", d.DesktopWidgetMusicEnabled),
+            DesktopWidgetStatsEnabled = ReadBool(raw, "desktopWidgetStatsEnabled", d.DesktopWidgetStatsEnabled),
+            DesktopWidgetTheme = ReadEnumString(raw, "desktopWidgetTheme", d.DesktopWidgetTheme, "minimalGlass", "midnightCyber", "cozyLofi", "pixelRetro", "cleanLight"),
+            DesktopWidgetsOpacityPercent = ReadClampedInt(raw, "desktopWidgetsOpacityPercent", d.DesktopWidgetsOpacityPercent, 30, 100),
+            DesktopWidgetsLayoutJson = ReadOptionalBoundedString(raw, "desktopWidgetsLayoutJson", 2048),
+            LyricsStageLayout = ReadEnumString(raw, "lyricsStageLayout", d.LyricsStageLayout, "kineticPoster", "appleSing", "minimalStudio", "vinylAmbient"),
+            LyricsStageAnimation = ReadEnumString(raw, "lyricsStageAnimation", d.LyricsStageAnimation, "kineticPop", "wordGlow", "typewriter", "cinematicFade"),
+            LyricsStageVisualizerEnabled = ReadBool(raw, "lyricsStageVisualizerEnabled", d.LyricsStageVisualizerEnabled),
+            LyricsStageUppercase = ReadBool(raw, "lyricsStageUppercase", d.LyricsStageUppercase),
+            LyricsStageFontScalePercent = ReadClampedInt(raw, "lyricsStageFontScalePercent", d.LyricsStageFontScalePercent, 80, 130),
         };
     }
 

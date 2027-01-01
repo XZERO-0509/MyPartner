@@ -457,7 +457,7 @@ describe('Dynamic Island UI Components', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Ship Phase 1 UI')).toBeTruthy();
-      expect(screen.getByText(/25m/)).toBeTruthy();
+      expect(screen.getByText(/^25m$/)).toBeTruthy();
     });
 
     fireEvent.click(screen.getByRole('button', { name: /start/i }));

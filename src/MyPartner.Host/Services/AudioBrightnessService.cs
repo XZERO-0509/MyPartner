@@ -113,8 +113,14 @@ internal sealed class AudioBrightnessService :
             client = _audioClient;
         }
 
-        IReadOnlyList<AudioOutputDeviceInfo> devices = client?.ListActiveRenderEndpoints() ?? [];
-        return Task.FromResult(devices);
+        if (client is null)
+        {
+            return Task.FromResult<IReadOnlyList<AudioOutputDeviceInfo>>([]);
+        }
+
+        return Task.Run<IReadOnlyList<AudioOutputDeviceInfo>>(
+            () => _disposed ? [] : client.ListActiveRenderEndpoints(),
+            cancellationToken);
     }
 
     public Task<bool> SetDefaultOutputDeviceAsync(string deviceId, CancellationToken cancellationToken = default)
@@ -141,19 +147,100 @@ internal sealed class AudioBrightnessService :
             return Task.FromResult(false);
         }
 
-        bool switched = client.TrySetDefaultRenderEndpoint(deviceId);
-        if (switched && client.TryGetVolumeState(out double vol, out bool muted))
+        return Task.Run(() =>
         {
-            lock (_stateLock)
+            if (_disposed)
             {
-                _lastVolume = vol;
-                _lastMuted = muted;
+                return false;
             }
 
-            NotifyStateUpdated();
+            bool switched = client.TrySetDefaultRenderEndpoint(deviceId);
+            if (switched && client.TryGetVolumeState(out double vol, out bool muted))
+            {
+                lock (_stateLock)
+                {
+                    _lastVolume = vol;
+                    _lastMuted = muted;
+                }
+
+                NotifyStateUpdated();
+            }
+
+            return switched;
+        }, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<AppAudioSessionInfo>> ListAppSessionsAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        CoreAudioEndpointClient? client;
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return Task.FromResult<IReadOnlyList<AppAudioSessionInfo>>([]);
+            }
+
+            client = _audioClient;
         }
 
-        return Task.FromResult(switched);
+        if (client is null)
+        {
+            return Task.FromResult<IReadOnlyList<AppAudioSessionInfo>>([]);
+        }
+
+        return Task.Run<IReadOnlyList<AppAudioSessionInfo>>(
+            () => _disposed ? [] : client.ListAppAudioSessions(),
+            cancellationToken);
+    }
+
+    public Task<bool> SetAppSessionVolumeAsync(string sessionId, double normalizedVolume, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        CoreAudioEndpointClient? client;
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return Task.FromResult(false);
+            }
+
+            client = _audioClient;
+        }
+
+        if (client is null)
+        {
+            return Task.FromResult(false);
+        }
+
+        double clamped = ClampNormalized(normalizedVolume);
+        return Task.Run(
+            () => !_disposed && client.TrySetAppSessionVolume(sessionId, clamped, _hostAudioEventContext),
+            cancellationToken);
+    }
+
+    public Task<bool> SetAppSessionMuteAsync(string sessionId, bool muted, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        CoreAudioEndpointClient? client;
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return Task.FromResult(false);
+            }
+
+            client = _audioClient;
+        }
+
+        if (client is null)
+        {
+            return Task.FromResult(false);
+        }
+
+        return Task.Run(
+            () => !_disposed && client.TrySetAppSessionMute(sessionId, muted, _hostAudioEventContext),
+            cancellationToken);
     }
 
     private void PublishAudioOutputsState()
@@ -194,37 +281,12 @@ internal sealed class AudioBrightnessService :
 
         if (_enableAudioHardware)
         {
-            try
+            // Offload COM/AudioSrv initialization off the WPF UI thread so startup never stalls on svchost.exe.
+            _ = Task.Run(() =>
             {
-                var client = new CoreAudioEndpointClient(EDataFlow.Render, ERole.Multimedia);
-                client.VolumeChanged += OnCoreAudioVolumeChanged;
-                client.DefaultDeviceChanged += OnDefaultRenderDeviceChanged;
-                client.DevicesChanged += OnAudioDevicesChanged;
-
-                if (client.Initialize() && client.TryGetVolumeState(out double vol, out bool muted))
-                {
-                    lock (_stateLock)
-                    {
-                        _lastVolume = vol;
-                        _lastMuted = muted;
-                    }
-                }
-
-                lock (_stateLock)
-                {
-                    if (_disposed)
-                    {
-                        client.Dispose();
-                        return;
-                    }
-
-                    _audioClient = client;
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"AudioBrightnessService audio init failed: {ex.Message}");
-            }
+                InitializeAudioClientBackground();
+                SubscribeBrightnessChangesCore();
+            });
         }
 
         nint initialMonitor;
@@ -245,6 +307,61 @@ internal sealed class AudioBrightnessService :
         if (shouldProbe)
         {
             TrackProbeTask(RefreshBrightnessSupportAsync(initialMonitor, probeSeq));
+        }
+
+        if (!_enableAudioHardware)
+        {
+            SubscribeBrightnessChangesCore();
+        }
+    }
+
+    private void InitializeAudioClientBackground()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            var client = new CoreAudioEndpointClient(EDataFlow.Render, ERole.Multimedia);
+            client.VolumeChanged += OnCoreAudioVolumeChanged;
+            client.DefaultDeviceChanged += OnDefaultRenderDeviceChanged;
+            client.DevicesChanged += OnAudioDevicesChanged;
+
+            if (client.Initialize() && client.TryGetVolumeState(out double vol, out bool muted))
+            {
+                lock (_stateLock)
+                {
+                    _lastVolume = vol;
+                    _lastMuted = muted;
+                }
+            }
+
+            lock (_stateLock)
+            {
+                if (_disposed)
+                {
+                    client.Dispose();
+                    return;
+                }
+
+                _audioClient = client;
+            }
+
+            PublishCurrentState();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"AudioBrightnessService audio init failed: {ex.Message}");
+        }
+    }
+
+    private void SubscribeBrightnessChangesCore()
+    {
+        if (_disposed)
+        {
+            return;
         }
 
         try
@@ -339,31 +456,37 @@ internal sealed class AudioBrightnessService :
             return Task.CompletedTask;
         }
 
-        try
+        return Task.Run(() =>
         {
-            if (clamped > 0 && client.TryGetVolumeState(out _, out bool currentlyMuted) && currentlyMuted)
+            if (_disposed)
             {
-                _ = client.TrySetMute(false, _hostAudioEventContext);
+                return;
             }
 
-            if (client.TrySetMasterVolumeScalar(clamped, _hostAudioEventContext))
+            try
             {
-                lock (_stateLock)
+                if (clamped > 0 && client.TryGetVolumeState(out _, out bool currentlyMuted) && currentlyMuted)
                 {
-                    _lastVolume = clamped;
-                    if (clamped > 0)
+                    _ = client.TrySetMute(false, _hostAudioEventContext);
+                }
+
+                if (client.TrySetMasterVolumeScalar(clamped, _hostAudioEventContext))
+                {
+                    lock (_stateLock)
                     {
-                        _lastMuted = false;
+                        _lastVolume = clamped;
+                        if (clamped > 0)
+                        {
+                            _lastMuted = false;
+                        }
                     }
                 }
             }
-        }
-        catch (Exception ex) when (ex is COMException or ObjectDisposedException or InvalidOperationException)
-        {
-            System.Diagnostics.Debug.WriteLine($"Core Audio SetVolume failed: {ex.Message}");
-        }
-
-        return Task.CompletedTask;
+            catch (Exception ex) when (ex is COMException or ObjectDisposedException or InvalidOperationException)
+            {
+                System.Diagnostics.Debug.WriteLine($"Core Audio SetVolume failed: {ex.Message}");
+            }
+        }, cancellationToken);
     }
 
     public Task ToggleMuteAsync(CancellationToken cancellationToken = default)
@@ -386,26 +509,32 @@ internal sealed class AudioBrightnessService :
             return Task.CompletedTask;
         }
 
-        try
+        return Task.Run(() =>
         {
-            if (client.TryGetVolumeState(out _, out bool currentlyMuted))
+            if (_disposed)
             {
-                bool nextMuted = !currentlyMuted;
-                if (client.TrySetMute(nextMuted, _hostAudioEventContext))
+                return;
+            }
+
+            try
+            {
+                if (client.TryGetVolumeState(out _, out bool currentlyMuted))
                 {
-                    lock (_stateLock)
+                    bool nextMuted = !currentlyMuted;
+                    if (client.TrySetMute(nextMuted, _hostAudioEventContext))
                     {
-                        _lastMuted = nextMuted;
+                        lock (_stateLock)
+                        {
+                            _lastMuted = nextMuted;
+                        }
                     }
                 }
             }
-        }
-        catch (Exception ex) when (ex is COMException or ObjectDisposedException or InvalidOperationException)
-        {
-            System.Diagnostics.Debug.WriteLine($"Core Audio ToggleMute failed: {ex.Message}");
-        }
-
-        return Task.CompletedTask;
+            catch (Exception ex) when (ex is COMException or ObjectDisposedException or InvalidOperationException)
+            {
+                System.Diagnostics.Debug.WriteLine($"Core Audio ToggleMute failed: {ex.Message}");
+            }
+        }, cancellationToken);
     }
 
     public Task SetBrightnessAsync(double normalizedBrightness, CancellationToken cancellationToken = default)

@@ -6,6 +6,7 @@ import {
   CalendarClock,
   Camera,
   Download,
+  Maximize2,
   Mic,
   Music2,
   Pause,
@@ -25,9 +26,9 @@ import { formatClockSeconds, formatCountdownShort } from '../../utils/formatters
 import {
   AlbumArtThumb,
   BluetoothBatteryGauge,
-  MediaWaveform,
   useResolvedMediaAccent,
 } from '../shared/IslandPrimitives';
+import { AudioWaveformScrubber } from '../shared/AudioWaveformScrubber';
 import { SyncedLyricsView } from './SyncedLyricsView';
 import { isBriefingDismissedToday, MorningBriefingCard } from '../MorningBriefingCard';
 
@@ -181,105 +182,118 @@ export function LiveTab() {
       {/* Glanceable Daily Briefing */}
       <MorningBriefingCard onVisibilityChange={setBriefingVisible} />
 
-      {/* Now Playing Card */}
+      {/* Now Playing Card (Drapeo-inspired glass waveform media card) */}
       <div
-        className="rounded-2xl border border-white/10 p-3 transition-colors"
+        className="rounded-[20px] border border-white/[0.12] p-3 transition-colors"
         style={{
           background:
             media && media.status !== 'stopped' && ambientGlow
-              ? `linear-gradient(135deg, ${hexToRgba(accent, 0.2)}, rgba(255,255,255,0.03))`
-              : 'rgba(255,255,255,0.04)',
+              ? `radial-gradient(circle at 12% 18%, ${hexToRgba(accent, 0.22)}, transparent 58%), linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.025) 100%)`
+              : 'linear-gradient(180deg, rgba(255,255,255,0.055) 0%, rgba(255,255,255,0.02) 100%)',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.14), 0 10px 26px rgba(0,0,0,0.3)',
         }}
       >
         {media && media.status !== 'stopped' ? (
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <AlbumArtThumb media={media} sizePx={42} />
-                <div className="min-w-0">
-                  <div className="text-[13px] font-semibold text-white truncate">
-                    {media.title || 'Unknown Track'}
+            <div className="flex items-stretch gap-3">
+              {/* Large Rounded-Square Album Art */}
+              <div className="rounded-[14px] overflow-hidden border border-white/10 shadow-[0_8px_22px_rgba(0,0,0,0.42)] shrink-0 self-center">
+                <AlbumArtThumb media={media} sizePx={74} />
+              </div>
+
+              {/* Right Column: Title/Actions + 36-Bar Waveform + Timestamps/Transport */}
+              <div className="flex flex-col justify-between min-w-0 flex-1 py-0.5 gap-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold tracking-[-0.01em] text-white truncate leading-tight">
+                      {media.title || 'Unknown Track'}
+                    </div>
+                    <div className="text-[11px] text-white/60 truncate mt-0.5 leading-tight">
+                      {media.artist || 'Unknown Artist'}
+                    </div>
                   </div>
-                  <div className="text-[11.5px] text-white/65 truncate">
-                    {media.artist || 'Unknown Artist'}
+                  {showLyricsFeature && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        aria-label="Toggle synced lyrics"
+                        aria-pressed={showLyrics}
+                        title={tr('live.lyricsButton')}
+                        onClick={() => setShowLyrics((v) => !v)}
+                        className={`cursor-pointer inline-flex items-center justify-center rounded-full p-1.5 border transition-all active:scale-95 ${
+                          showLyrics
+                            ? 'bg-white/20 text-white border-white/30'
+                            : 'bg-white/[0.06] text-white/65 border-white/10 hover:bg-white/15 hover:text-white'
+                        }`}
+                      >
+                        <Music2 className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={tr('live.lyricsStage')}
+                        title={tr('live.lyricsStage')}
+                        onClick={() => void hostBridge.send('media:openLyricsStage', {}).catch(() => {})}
+                        className="cursor-pointer inline-flex items-center justify-center rounded-full p-1.5 text-white/65 border border-white/10 bg-white/[0.06] hover:bg-white/15 hover:text-white transition-all active:scale-95"
+                      >
+                        <Maximize2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Drapeo 36-bar Interactive Vertical Audio Waveform Scrubber */}
+                <AudioWaveformScrubber
+                  positionSec={positionSec}
+                  durationSec={durationSec}
+                  playing={isPlaying}
+                  onSeek={(nextSec) => {
+                    void hostBridge
+                      .send('media:control', {
+                        action: 'seek',
+                        positionSec: nextSec,
+                      })
+                      .catch(() => {});
+                  }}
+                />
+
+                {/* Timestamps flanking sleek monochrome transport buttons */}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] text-white/55 tabular-nums w-8">
+                    {formatClockSeconds(positionSec)}
+                  </span>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-label="Previous track"
+                      onClick={() => void hostBridge.send('media:control', { action: 'previous' }).catch(() => {})}
+                      className="cursor-pointer p-1 rounded-full text-white/75 hover:text-white hover:bg-white/12 transition-all active:scale-95"
+                    >
+                      <SkipBack className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={isPlaying ? 'Pause' : 'Play'}
+                      onClick={() => void hostBridge.send('media:control', { action: 'playPause' }).catch(() => {})}
+                      className="cursor-pointer p-1.5 rounded-full bg-white/[0.14] border border-white/15 text-white hover:bg-white/25 transition-all active:scale-95"
+                    >
+                      {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Next track"
+                      onClick={() => void hostBridge.send('media:control', { action: 'next' }).catch(() => {})}
+                      className="cursor-pointer p-1 rounded-full text-white/75 hover:text-white hover:bg-white/12 transition-all active:scale-95"
+                    >
+                      <SkipForward className="h-3.5 w-3.5" />
+                    </button>
                   </div>
+
+                  <span className="text-[10px] text-white/55 tabular-nums w-8 text-right">
+                    {formatClockSeconds(durationSec)}
+                  </span>
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {showLyricsFeature && (
-                  <button
-                    type="button"
-                    aria-label="Toggle synced lyrics"
-                    aria-pressed={showLyrics}
-                    onClick={() => setShowLyrics((v) => !v)}
-                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium border transition-colors ${
-                      showLyrics
-                        ? 'bg-white/20 text-white border-white/25'
-                        : 'bg-white/5 text-white/60 border-white/10 hover:text-white'
-                    }`}
-                  >
-                    <Music2 className="h-3 w-3" />
-                    <span>{tr('live.lyricsButton')}</span>
-                  </button>
-                )}
-                <MediaWaveform
-                  playing={isPlaying}
-                  accentColor={ambientGlow ? accent : '#e5e5ea'}
-                />
-              </div>
-            </div>
-
-            {/* Scrub Bar */}
-            <div className="space-y-1">
-              <input
-                type="range"
-                aria-label="Seek media position"
-                min={0}
-                max={Math.max(1, Math.round(durationSec))}
-                value={Math.round(positionSec)}
-                onChange={(e) => {
-                  const nextSec = Number(e.target.value);
-                  void hostBridge
-                    .send('media:control', {
-                      action: 'seek',
-                      positionSec: nextSec,
-                    })
-                    .catch(() => {});
-                }}
-                className="island-slider w-full"
-              />
-              <div className="flex justify-between text-[10.5px] text-white/55 tabular-nums">
-                <span>{formatClockSeconds(positionSec)}</span>
-                <span>{formatClockSeconds(durationSec)}</span>
-              </div>
-            </div>
-
-            {/* Transport Controls */}
-            <div className="flex items-center justify-center gap-4 pt-0.5">
-              <button
-                type="button"
-                aria-label="Previous track"
-                onClick={() => void hostBridge.send('media:control', { action: 'previous' }).catch(() => {})}
-                className="p-1.5 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition-colors"
-              >
-                <SkipBack className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                aria-label={isPlaying ? 'Pause' : 'Play'}
-                onClick={() => void hostBridge.send('media:control', { action: 'playPause' }).catch(() => {})}
-                className="p-2 rounded-full bg-white text-black hover:bg-white/90 transition-colors"
-              >
-                {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-              </button>
-              <button
-                type="button"
-                aria-label="Next track"
-                onClick={() => void hostBridge.send('media:control', { action: 'next' }).catch(() => {})}
-                className="p-1.5 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition-colors"
-              >
-                <SkipForward className="h-4 w-4" />
-              </button>
             </div>
 
             {showLyricsFeature && showLyrics && (

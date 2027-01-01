@@ -1137,6 +1137,13 @@ export function createIslandStore(deps: IslandStoreDeps = {}) {
           case 'shelf:updated':
             set({ shelfItems: message.payload.items });
             break;
+          case 'settings:updated':
+            if (message.payload.key) {
+              get().updateSettings({
+                [message.payload.key]: message.payload.value,
+              } as Partial<SettingsSnapshot>);
+            }
+            break;
           case 'clipboard:updated':
             set({ clipboardEntries: message.payload.items });
             break;

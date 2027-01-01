@@ -41,6 +41,7 @@ public sealed class HostCommandDispatcher
     private INotebookHostService? _notebookHostService;
     private ILiveCaptionService? _liveCaptionService;
     private IAppUpdateService? _appUpdateService;
+    private ILocalFileDropService? _localFileDropService;
 
     public HostCommandDispatcher(
         SettingsRepository settingsRepository,
@@ -111,6 +112,9 @@ public sealed class HostCommandDispatcher
     public void BindAppUpdateService(IAppUpdateService appUpdateService) =>
         _appUpdateService = appUpdateService ?? throw new ArgumentNullException(nameof(appUpdateService));
 
+    public void BindLocalFileDropService(ILocalFileDropService localFileDropService) =>
+        _localFileDropService = localFileDropService ?? throw new ArgumentNullException(nameof(localFileDropService));
+
     /// <summary>
     /// Validates and routes <paramref name="envelope"/> against <see cref="BridgeSecurityGuard"/>,
     /// <paramref name="source"/> privilege boundaries, and registered repositories/services.
@@ -152,14 +156,20 @@ public sealed class HostCommandDispatcher
                 "island:requestFocus" => await HandleSystemWindowUnitAsync(envelope, a => a.RequestFocusAsync(cancellationToken)).ConfigureAwait(false),
                 "island:releaseFocus" => await HandleSystemWindowUnitAsync(envelope, a => a.ReleaseFocusAsync(cancellationToken)).ConfigureAwait(false),
                 "media:control" => await HandleMediaControlAsync(envelope, cancellationToken).ConfigureAwait(false),
+                "media:openLyricsStage" => await HandleSystemWindowUnitAsync(envelope, a => a.OpenLyricsStageAsync(cancellationToken)).ConfigureAwait(false),
                 "audio:setVolume" => await HandleSetVolumeAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "audio:toggleMute" => await HandleToggleMuteAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "audio:listOutputs" => await HandleListAudioOutputsAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "audio:setDefaultOutput" => await HandleSetDefaultAudioOutputAsync(envelope, cancellationToken).ConfigureAwait(false),
+                "audio:listAppSessions" => await HandleListAppAudioSessionsAsync(envelope, cancellationToken).ConfigureAwait(false),
+                "audio:setAppSessionVolume" => await HandleSetAppSessionVolumeAsync(envelope, cancellationToken).ConfigureAwait(false),
+                "audio:setAppSessionMute" => await HandleSetAppSessionMuteAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "system:quickAction" => await HandleQuickSystemActionAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "display:setBrightness" => await HandleSetBrightnessAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "shelf:startDragOut" or "shelf:openFile" or "shelf:revealFile" or "shelf:removeItem" or "shelf:pickFiles"
                     => await HandleShelfCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
+                "shelf:startLanShare" or "shelf:stopLanShare" or "shelf:getLanShareStatus"
+                    => await HandleLanShareCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "clipboard:copyItem" or "clipboard:togglePin" or "clipboard:deleteItem" or "clipboard:clearUnpinned"
                     => await HandleClipboardCommandAsync(envelope, cancellationToken).ConfigureAwait(false),
                 "data:crud" => await RunWithDbGateAsync(() => HandleDataCrudAsync(envelope, source, cancellationToken), cancellationToken).ConfigureAwait(false),
@@ -363,6 +373,107 @@ public sealed class HostCommandDispatcher
         bool switched = await _audioControlService.SetDefaultOutputDeviceAsync(deviceId, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<AudioOutputDeviceInfo> devices = await _audioControlService.ListOutputDevicesAsync(cancellationToken).ConfigureAwait(false);
         return BridgeResponse.Success(envelope.Id, envelope.Type, new { switched, devices });
+    }
+
+    private async Task<BridgeResponse> HandleListAppAudioSessionsAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)
+    {
+        if (_audioControlService is null)
+        {
+            return ServiceUnavailable(envelope, nameof(IAudioControlService));
+        }
+
+        IReadOnlyList<AppAudioSessionInfo> sessions = await _audioControlService.ListAppSessionsAsync(cancellationToken).ConfigureAwait(false);
+        return BridgeResponse.Success(envelope.Id, envelope.Type, new { sessions });
+    }
+
+    private async Task<BridgeResponse> HandleSetAppSessionVolumeAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)
+    {
+        if (_audioControlService is null)
+        {
+            return ServiceUnavailable(envelope, nameof(IAudioControlService));
+        }
+
+        if (!TryGetRequiredString(envelope.Payload, "sessionId", out string sessionId) || sessionId.Length > 512)
+        {
+            return InvalidPayload(envelope, "Missing or invalid 'sessionId' (max 512 chars).");
+        }
+
+        if (!TryGetDouble(envelope.Payload, "volume", out double volume) || volume < 0.0 || volume > 1.0)
+        {
+            return InvalidPayload(envelope, "Volume must be a finite number in [0.0, 1.0].");
+        }
+
+        bool updated = await _audioControlService.SetAppSessionVolumeAsync(sessionId, volume, cancellationToken).ConfigureAwait(false);
+        return BridgeResponse.Success(envelope.Id, envelope.Type, new { updated, sessionId, volume });
+    }
+
+    private async Task<BridgeResponse> HandleSetAppSessionMuteAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)
+    {
+        if (_audioControlService is null)
+        {
+            return ServiceUnavailable(envelope, nameof(IAudioControlService));
+        }
+
+        if (!TryGetRequiredString(envelope.Payload, "sessionId", out string sessionId) || sessionId.Length > 512)
+        {
+            return InvalidPayload(envelope, "Missing or invalid 'sessionId' (max 512 chars).");
+        }
+
+        if (!TryGetOptionalBoolStrict(envelope.Payload, "muted", out bool? mutedOpt) || mutedOpt is null)
+        {
+            return InvalidPayload(envelope, "Missing required boolean 'muted'.");
+        }
+
+        bool updated = await _audioControlService.SetAppSessionMuteAsync(sessionId, mutedOpt.Value, cancellationToken).ConfigureAwait(false);
+        return BridgeResponse.Success(envelope.Id, envelope.Type, new { updated, sessionId, muted = mutedOpt.Value });
+    }
+
+    private async Task<BridgeResponse> HandleLanShareCommandAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)
+    {
+        if (_localFileDropService is null)
+        {
+            return ServiceUnavailable(envelope, nameof(ILocalFileDropService));
+        }
+
+        switch (envelope.Type)
+        {
+            case "shelf:getLanShareStatus":
+                return BridgeResponse.Success(envelope.Id, envelope.Type, _localFileDropService.GetStatus());
+
+            case "shelf:stopLanShare":
+                LanShareStatus stopped = await _localFileDropService.StopShareAsync(cancellationToken).ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, stopped);
+
+            case "shelf:startLanShare":
+            {
+                if (!TryGetPositiveInt64(envelope.Payload, "itemId", out long itemId))
+                {
+                    return InvalidPayload(envelope, "Missing valid positive 'itemId'.");
+                }
+
+                FileShelfItem? item = await RunWithDbGateAsync(
+                    () => _shelfClipboardRepository.GetShelfItemByIdAsync(itemId, cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
+                if (item is null)
+                {
+                    return BridgeResponse.Failure(envelope.Id, envelope.Type, "not_found", $"Shelf item {itemId} was not found.");
+                }
+
+                PathValidationResult validation = FilePathValidator.ValidateLocalPath(item.FilePath);
+                if (!validation.IsValid)
+                {
+                    return BridgeResponse.Failure(envelope.Id, envelope.Type, "forbidden_path", validation.RejectionReason ?? "Invalid stored file path.");
+                }
+
+                LanShareStatus started = await _localFileDropService
+                    .StartShareAsync(item with { FilePath = validation.CanonicalPath }, cancellationToken)
+                    .ConfigureAwait(false);
+                return BridgeResponse.Success(envelope.Id, envelope.Type, started);
+            }
+
+            default:
+                return InvalidPayload(envelope, "Unsupported LAN share command.");
+        }
     }
 
     private async Task<BridgeResponse> HandleQuickSystemActionAsync(BridgeEnvelope envelope, CancellationToken cancellationToken)

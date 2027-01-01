@@ -889,6 +889,24 @@ public sealed class HostCoordinatorTests : IAsyncLifetime
         Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("notebook:create", HostOriginWindow.AiStudio));
         Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow("notebook:pickFiles", HostOriginWindow.AiStudio));
         Assert.False(HostSessionCoordinator.IsCommandAllowedForWindow("notebook:delete", HostOriginWindow.Island));
+
+        // v3.0 Paket All-Rounder commands: Island only (least-privilege)
+        string[] v3IslandCommands =
+        [
+            "media:openLyricsStage",
+            "audio:listAppSessions",
+            "audio:setAppSessionVolume",
+            "audio:setAppSessionMute",
+            "shelf:startLanShare",
+            "shelf:stopLanShare",
+            "shelf:getLanShareStatus",
+        ];
+        foreach (string cmd in v3IslandCommands)
+        {
+            Assert.True(HostSessionCoordinator.IsCommandAllowedForWindow(cmd, HostOriginWindow.Island));
+            Assert.False(HostSessionCoordinator.IsCommandAllowedForWindow(cmd, HostOriginWindow.Settings));
+            Assert.False(HostSessionCoordinator.IsCommandAllowedForWindow(cmd, HostOriginWindow.AiStudio));
+        }
     }
 
     [Fact]

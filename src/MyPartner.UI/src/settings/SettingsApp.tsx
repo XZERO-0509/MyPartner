@@ -151,6 +151,11 @@ export function SettingsApp() {
         setAiStatus(message.payload);
       } else if (message.type === 'app:updateState') {
         setAppUpdate(message.payload);
+      } else if (message.type === 'settings:updated') {
+        const { key, value } = message.payload;
+        if (key) {
+          setSettings((prev) => ({ ...prev, [key]: value }));
+        }
       } else if (message.type === 'island:command') {
         if (
           message.payload.command === 'setPrivacyMode' &&

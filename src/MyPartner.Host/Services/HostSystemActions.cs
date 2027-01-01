@@ -28,6 +28,7 @@ internal sealed class HostSystemActions : ISystemWindowActions
     private readonly Action _releaseFocus;
     private readonly Func<Task> _openSettingsWindowAsync;
     private readonly Func<string?, string?, string?, Task>? _openAiStudioAsync;
+    private readonly Func<Task>? _openLyricsStageAsync;
     private readonly Func<Window?> _getDialogOwner;
     private readonly StartupTaskService? _startupTaskService;
     private readonly Action? _onBeforeClipboardWrite;
@@ -45,7 +46,8 @@ internal sealed class HostSystemActions : ISystemWindowActions
         Action? onBeforeClipboardWrite = null,
         Action<uint>? onAfterClipboardWrite = null,
         string? localDataDir = null,
-        Func<string?, string?, string?, Task>? openAiStudioAsync = null)
+        Func<string?, string?, string?, Task>? openAiStudioAsync = null,
+        Func<Task>? openLyricsStageAsync = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _setHitRects = setHitRects ?? throw new ArgumentNullException(nameof(setHitRects));
@@ -53,6 +55,7 @@ internal sealed class HostSystemActions : ISystemWindowActions
         _releaseFocus = releaseFocus ?? throw new ArgumentNullException(nameof(releaseFocus));
         _openSettingsWindowAsync = openSettingsWindowAsync ?? throw new ArgumentNullException(nameof(openSettingsWindowAsync));
         _openAiStudioAsync = openAiStudioAsync;
+        _openLyricsStageAsync = openLyricsStageAsync;
         _getDialogOwner = getDialogOwner ?? throw new ArgumentNullException(nameof(getDialogOwner));
         _startupTaskService = startupTaskService;
         _onBeforeClipboardWrite = onBeforeClipboardWrite;
@@ -81,6 +84,11 @@ internal sealed class HostSystemActions : ISystemWindowActions
         CancellationToken cancellationToken = default) =>
         _openAiStudioAsync is not null
             ? RunOnUiAsync(() => _openAiStudioAsync(initialView, initialSessionId, initialText), cancellationToken)
+            : Task.CompletedTask;
+
+    public Task OpenLyricsStageAsync(CancellationToken cancellationToken = default) =>
+        _openLyricsStageAsync is not null
+            ? RunOnUiAsync(_openLyricsStageAsync, cancellationToken)
             : Task.CompletedTask;
 
     public async Task<bool> SetStartupAsync(bool enabled, CancellationToken cancellationToken = default)
